@@ -1,4 +1,4 @@
-name: CodeQL Swift
+name: CodeQL
 
 on:
   pull_request:
@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "27 3 * * 1"
 
 permissions:
   contents: read
@@ -16,7 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
+  swift:
+    name: Analyze Swift
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -50,3 +53,26 @@ jobs:
           path: ${{ runner.temp }}/codeql-swift-results/
           if-no-files-found: error
           retention-days: 7
+  interpreted:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - name: Analyze without uploading during validation
+        uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          category: /language:${{ matrix.language }}-manual
+          upload: false
