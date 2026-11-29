@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  upload-configuration:
+    name: Verify CodeQL uploads
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require advanced upload on main
+        env:
+          CODEQL_ADVANCED_UPLOAD: ${{ vars.CODEQL_ADVANCED_UPLOAD }}
+        run: |
+          if [ "$CODEQL_ADVANCED_UPLOAD" != true ]; then
+            echo "::error::CodeQL uploads are disabled; review the advanced setup."
+            exit 1
+          fi
   swift:
     name: Analyze Swift
     runs-on: macos-15
