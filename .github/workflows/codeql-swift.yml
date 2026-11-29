@@ -41,11 +41,11 @@ jobs:
           ln -s ../../src/swiftguard/deployment/Maintenance.swift build/codeql/main.swift
           xcrun swiftc -O -target arm64-apple-macosx13.0 -whole-module-optimization -framework SystemConfiguration src/swiftguard/deployment/pkg/Install.swift -o build/codeql/installer
           xcrun swiftc -O -target arm64-apple-macosx14.0 build/codeql/helpers.swift build/codeql/main.swift -o build/codeql/maintenance
-      - name: Analyze Swift without uploading during validation
+      - name: Analyze Swift
         uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
-          category: /language:swift-manual
-          upload: false
+          category: /language:swift
+          upload: ${{ vars.CODEQL_ADVANCED_UPLOAD == 'true' }}
           output: ${{ runner.temp }}/codeql-swift-results
       - name: Save Swift analysis for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -72,8 +72,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - name: Analyze without uploading during validation
+      - name: Analyze
         uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
-          category: /language:${{ matrix.language }}-manual
-          upload: false
+          category: /language:${{ matrix.language }}
+          upload: ${{ vars.CODEQL_ADVANCED_UPLOAD == 'true' }}

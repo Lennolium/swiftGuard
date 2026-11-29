@@ -121,6 +121,14 @@ Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
 
+The `CodeQL` workflow analyzes Python, Actions and manually compiled Swift.
+It uploads code-scanning results only when the repository variable
+`CODEQL_ADVANCED_UPLOAD` is set to `true` and GitHub's default CodeQL setup
+is disabled. Otherwise its results are validation only; the Swift SARIF is
+available as an Actions artifact. The Swift analysis includes a generated
+copy of installer helpers, so some locations can point to
+`build/codeql/helpers.swift` rather than the tracked installer source.
+
 `Draft signed release` is manually dispatched on `main`. It builds and tests
 each architecture separately, using the existing release checks and pinned
 signing identities. Both builds must succeed before a second job verifies
