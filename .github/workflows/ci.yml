@@ -52,6 +52,11 @@ jobs:
       - name: Check types
         working-directory: src/swiftguard
         run: python -m mypy --no-incremental
+      - name: Check Rust formatting and Clippy
+        working-directory: src/swiftguardhelper
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Run Python tests with branch coverage
         working-directory: src/swiftguard
         run: |

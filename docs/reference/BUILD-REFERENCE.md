@@ -115,8 +115,9 @@ exposing secret matches and flooding the console.
 ### GitHub Actions and draft releases
 
 The `CI` workflow runs isolated Python and Rust tests with coverage on ARM and
-Intel macOS, plus Python lint and type checks. A separate ARM job runs the
-existing advisory source and dependency analysis. Scanner findings are
+Intel macOS, plus Python lint and type checks and Rust formatting and Clippy.
+A separate ARM job runs the existing advisory source and dependency analysis.
+Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
 

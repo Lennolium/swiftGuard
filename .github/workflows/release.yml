@@ -69,12 +69,19 @@ jobs:
           cargo install cargo-llvm-cov --locked
           python -m venv src/swiftguard/.venv-python315
           src/swiftguard/.venv-python315/bin/python -m pip install -r src/swiftguard/requirements-build.txt
+          python -m venv src/swiftguard/.venv-analysis
+          src/swiftguard/.venv-analysis/bin/python -m pip install -r src/swiftguard/requirements-analysis.txt
       - name: Check Python formatting, lint and types
         working-directory: src/swiftguard
         run: |
           .venv-python315/bin/python -m ruff check --no-fix core presentation development scripts tests main.py ui.py resources/__init__.py
           .venv-python315/bin/python -m ruff format --check core presentation development scripts tests main.py ui.py resources/__init__.py
           .venv-python315/bin/python -m mypy --no-incremental
+      - name: Check Rust formatting and Clippy
+        working-directory: src/swiftguardhelper
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Import signing identities into isolated runner storage
         shell: bash
         env:
@@ -102,6 +109,8 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$KEYCHAIN"
           security find-certificate -c "Lennart Haack (swiftGuard Code Signing)" -p "$KEYCHAIN" > "$RUNNER_TEMP/signing-cert.pem"
+          certificate_fingerprint="$(openssl x509 -in "$RUNNER_TEMP/signing-cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')"
+          test "$certificate_fingerprint" = "C41DC4BFFC8BBF82286BAD901F5692E654623660"
           security add-trusted-cert -r trustRoot -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
           security list-keychains -d user -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc"
