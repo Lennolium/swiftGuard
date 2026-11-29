@@ -37,9 +37,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/codeql
-          python3 -c 'from pathlib import Path; p=Path("src/swiftguard/deployment/pkg/Install.swift"); t=p.read_text(); marker="\ndo {\n    let arguments = Array(CommandLine.arguments"; assert t.count(marker)==1; Path("build/codeql/main.swift").write_text("#sourceLocation(file: \"src/swiftguard/deployment/pkg/Install.swift\", line: 1)\n"+t.split(marker)[0]+"\n#sourceLocation(file: \"src/swiftguard/deployment/Maintenance.swift\", line: 1)\n"+Path("src/swiftguard/deployment/Maintenance.swift").read_text())'
+          python3 -c 'from pathlib import Path; t=Path("src/swiftguard/deployment/pkg/Install.swift").read_text(); marker="\ndo {\n    let arguments = Array(CommandLine.arguments"; assert t.count(marker)==1; Path("build/codeql/helpers.swift").write_text(t.split(marker)[0])'
+          ln -s ../../src/swiftguard/deployment/Maintenance.swift build/codeql/main.swift
           xcrun swiftc -O -target arm64-apple-macosx13.0 -whole-module-optimization -framework SystemConfiguration src/swiftguard/deployment/pkg/Install.swift -o build/codeql/installer
-          xcrun swiftc -O -target arm64-apple-macosx14.0 build/codeql/main.swift -o build/codeql/maintenance
+          xcrun swiftc -O -target arm64-apple-macosx14.0 build/codeql/helpers.swift build/codeql/main.swift -o build/codeql/maintenance
       - name: Analyze Swift without uploading during validation
         uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
