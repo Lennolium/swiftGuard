@@ -1336,7 +1336,9 @@ class MailTests(unittest.TestCase):
                         completed.count(), 1, f"SMTP commands: {commands}"
                     )
                     self.assertEqual(
-                        completed.at(0), ["test", True, "accepted"]
+                        completed.at(0),
+                        ["test", True, "accepted"],
+                        f"SMTP commands: {commands}",
                     )
                     self.assertEqual(len(messages), 1)
                     self.assertIn(b"No external message.", messages[0])

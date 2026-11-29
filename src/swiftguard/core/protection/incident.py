@@ -259,7 +259,10 @@ class IncidentLifecycle(QObject):
             return
         if self.current is None:
             raise RuntimeError("Active incident is missing")
-        remaining = max(0, math.ceil(self._deadline - self._clock()))
+        remaining = min(
+            self.current.rule.grace_seconds,
+            max(0, math.ceil(self._deadline - self._clock())),
+        )
         changed = remaining != self.remaining
         self.remaining = remaining
         if self.remaining:

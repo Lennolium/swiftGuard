@@ -582,3 +582,22 @@ class IncidentTests(unittest.TestCase):
         model.simulate("power")
         self.assertEqual(model.countdown, 120)
         self.assertEqual(model.active_rule.action, "Power off")
+
+    def test_float_rounding_never_increases_initial_countdown(self) -> None:
+        """
+        Preserve the deadline when clock arithmetic rounds upward.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.clock.now = 250.1
+        event = replace(self.event, rule=Rule(grace_seconds=120))
+        self.lifecycle.start(event)
+        self.assertEqual(self.lifecycle.remaining, 120)
+        self.clock.now += 119
+        self.lifecycle.tick()
+        self.assertEqual(self.lifecycle.remaining, 1)
+        self.clock.now += 1
+        self.lifecycle.tick()
+        self.assertEqual(self.lifecycle.phase, "expired")
