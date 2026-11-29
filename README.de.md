@@ -11,6 +11,7 @@
   </picture>
   <p>Überwachung physischer Veränderungen für macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
   <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard"><img src="https://app.codacy.com/project/badge/Grade/7e4271efc8894c9fab80e2f27f896a87" alt="Codacy-Codequalität"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
@@ -59,7 +60,6 @@ Bedrohungsmodell und Grenzen im Detail.
 - [Projektstatus](#project-status)
 - [Sicherheit und Codequalität](#sicherheit-und-codequalität)
 - [Community](#community)
-- [KI-Unterstützung](#ki-unterstützung)
 - [Danksagung](#danksagung)
 - [Lizenz](#lizenz)
 
@@ -317,19 +317,6 @@ das Projekt verbessern!
 <a href="https://github.com/Lennolium/swiftGuard/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=Lennolium/swiftguard" alt="Mitwirkende an swiftGuard">
 </a>
-
-&nbsp;
-
-## KI-Unterstützung
-
-KI-Werkzeuge wurden bei der Entwicklung vereinzelt als Unterstützung beim
-Schreiben und Prüfen von Code und Dokumentation eingesetzt. Jede Codezeile
-wurde überprüft, insbesondere im Hinblick auf sicherheitskritisches Verhalten,
-Fehlerbehandlung und die Konventionen des Projekts.
-
-Der Quellcode kann von allen eingesehen, diskutiert und verbessert werden.
-Das [Whitepaper](WHITEPAPER.md) und die technischen Referenzen erklären Aufbau
-und Grenzen für alle, die sich näher mit der Implementierung befassen möchten.
 
 &nbsp;
 
