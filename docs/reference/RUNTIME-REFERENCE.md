@@ -916,6 +916,11 @@ These diagnostics do not confirm the cause of an earlier generic `worker`
 failure in an installed build. Local TLS transport coverage includes HTML and the
 embedded logo, rather than testing plain-text-only delivery.
 Each request has a thirty-second absolute deadline and ten-second socket timeouts.
+The worker allows two seconds for the local hostname lookup used for SMTP
+EHLO. It uses smtplib's local FQDN or address-literal selection when available,
+and falls back to `[127.0.0.1]` if the lookup fails or times out. Some servers
+may reject that fallback. Mail-server name resolution still uses the system
+resolver and is bounded by the overall worker deadline, not the socket timeout.
 One worker runs at a time, with at most eight queued requests. Overload, partial
 recipient rejection, timeout and cancellation are visible; there is no silent
 drop or automatic retry. Process exit cancels outstanding mail, it does not leave

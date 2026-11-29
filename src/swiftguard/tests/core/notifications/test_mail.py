@@ -32,7 +32,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -51,6 +51,7 @@ from core.notifications.mail import (
     logo_png,
     prepare_photo,
     render_templates,
+    smtp_local_hostname,
     validated_smtp,
 )
 from core.protection.model import ProtectionModel
@@ -288,6 +289,52 @@ class MailTests(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_smtp_local_hostname_resolution_and_fallback(self) -> None:
+        """
+        Bound EHLO lookup while preserving smtplib's normal choices.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with patch("socket.getfqdn", return_value="mail.example.test"):
+            self.assertEqual(smtp_local_hostname(), "mail.example.test")
+        with (
+            patch("socket.getfqdn", return_value="local"),
+            patch("socket.gethostname", return_value="local"),
+            patch("socket.gethostbyname", return_value="192.0.2.1"),
+        ):
+            self.assertEqual(smtp_local_hostname(), "[192.0.2.1]")
+        with (
+            patch("socket.getfqdn", side_effect=socket.gaierror),
+            self.assertLogs("core.notifications.mail", level="WARNING"),
+        ):
+            self.assertEqual(smtp_local_hostname(), "[127.0.0.1]")
+
+        release = Event()
+
+        def delayed_lookup() -> str:
+            """
+            Hold the lookup until the timeout has been observed.
+
+            :return: Fixture hostname.
+            :rtype: str
+            """
+
+            release.wait()
+            return "mail.example.test"
+
+        try:
+            with (
+                patch("socket.getfqdn", side_effect=delayed_lookup),
+                self.assertLogs("core.notifications.mail", level="WARNING"),
+            ):
+                self.assertEqual(
+                    smtp_local_hostname(timeout=0.02), "[127.0.0.1]"
+                )
+        finally:
+            release.set()
+
     def test_verified_tls_and_recipient_envelopes(self) -> None:
         """
         Authenticate after STARTTLS and preserve separate recipients.
@@ -296,7 +343,13 @@ class MailTests(unittest.TestCase):
         :rtype: None
         """
 
-        with patch("smtplib.SMTP") as factory:
+        with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
+            patch("smtplib.SMTP") as factory,
+        ):
             smtp = factory.return_value.__enter__.return_value
             smtp.send_message.return_value = {}
             self.assertTrue(
@@ -310,6 +363,9 @@ class MailTests(unittest.TestCase):
             )
             context = smtp.starttls.call_args.kwargs["context"]
             self.assertTrue(context.check_hostname)
+            self.assertEqual(
+                factory.call_args.kwargs["local_hostname"], "fixture.local"
+            )
             message = smtp.send_message.call_args.args[0]
             self.assertEqual(message["Subject"], "swiftGuard test")
             self.assertEqual(
@@ -333,12 +389,21 @@ class MailTests(unittest.TestCase):
         """
 
         fields = {**FIELDS, "smtp_security": "TLS", "smtp_port": "465"}
-        with patch("smtplib.SMTP_SSL") as factory:
+        with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
+            patch("smtplib.SMTP_SSL") as factory,
+        ):
             smtp = factory.return_value.__enter__.return_value
             self.assertTrue(deliver(fields, "", "", connection_only=True))
             smtp.starttls.assert_not_called()
             smtp.send_message.assert_not_called()
             self.assertTrue(factory.call_args.kwargs["context"].check_hostname)
+            self.assertEqual(
+                factory.call_args.kwargs["local_hostname"], "fixture.local"
+            )
             smtp.send_message.return_value = {
                 "two@example.com": (550, b"rejected")
             }
@@ -356,6 +421,10 @@ class MailTests(unittest.TestCase):
 
         fields = {**FIELDS, "smtp_security": "No encryption"}
         with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
             patch("smtplib.SMTP") as factory,
             patch("smtplib.SMTP_SSL") as ssl_factory,
         ):
@@ -395,7 +464,13 @@ class MailTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 validated_smtp({**FIELDS, **changes})
-        with patch("smtplib.SMTP") as factory:
+        with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
+            patch("smtplib.SMTP") as factory,
+        ):
             with self.assertRaises(ValueError):
                 deliver(
                     FIELDS,
@@ -414,7 +489,13 @@ class MailTests(unittest.TestCase):
         """
 
         photo = b"\xff\xd8fixture-jpeg\xff\xd9"
-        with patch("smtplib.SMTP") as factory:
+        with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
+            patch("smtplib.SMTP") as factory,
+        ):
             smtp = factory.return_value.__enter__.return_value
             smtp.send_message.return_value = {}
             self.assertTrue(
@@ -479,7 +560,13 @@ class MailTests(unittest.TestCase):
         :rtype: None
         """
 
-        with patch("smtplib.SMTP") as factory:
+        with (
+            patch(
+                "core.notifications.mail.smtp_local_hostname",
+                return_value="fixture.local",
+            ),
+            patch("smtplib.SMTP") as factory,
+        ):
             smtp = factory.return_value.__enter__.return_value
             smtp.send_message.return_value = {}
             self.assertTrue(
@@ -1240,6 +1327,7 @@ class MailTests(unittest.TestCase):
             context.load_cert_chain(cert_path, key_path)
             messages: list[bytes] = []
             commands: list[bytes] = []
+            greetings: list[bytes] = []
             stages: list[str] = []
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
@@ -1271,6 +1359,7 @@ class MailTests(unittest.TestCase):
                                 )
                                 commands.append(command)
                                 if command == b"EHLO":
+                                    greetings.append(line.strip())
                                     reply = (
                                         b"250-localhost\r\n250 AUTH PLAIN\r\n"
                                     )
@@ -1301,7 +1390,7 @@ class MailTests(unittest.TestCase):
                 completed = QSignalSpy(service.completed)
                 try:
                     set_arguments = service.process.setArguments
-                    # Avoid runner DNS delays in smtplib's EHLO lookup.
+                    # Simulate a stuck local lookup in the worker.
                     with (
                         patch.dict(
                             os.environ, {"SSL_CERT_FILE": str(cert_path)}
@@ -1315,8 +1404,10 @@ class MailTests(unittest.TestCase):
                                     "-c",
                                     (
                                         "import runpy, socket, sys; "
+                                        "import threading; "
                                         "socket.getfqdn = "
-                                        "lambda *args: 'fixture.local'; "
+                                        "lambda *args: "
+                                        "threading.Event().wait(); "
                                         "sys.argv = sys.argv[1:]; "
                                         "runpy.run_path(sys.argv[0], "
                                         "run_name='__main__')"
@@ -1357,6 +1448,7 @@ class MailTests(unittest.TestCase):
                         f"SMTP stages: {stages}; commands: {commands}",
                     )
                     self.assertEqual(len(messages), 1)
+                    self.assertEqual(greetings, [b"ehlo [127.0.0.1]"])
                     self.assertIn(b"No external message.", messages[0])
                     self.assertIn(
                         b"Content-ID: <swiftguard-logo>", messages[0]

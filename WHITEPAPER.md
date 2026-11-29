@@ -425,7 +425,10 @@ shutdown cancels pending capture and prevents a late send.
 SMTP is a separate process: one job runs at a time with up to eight queued
 jobs. Each active job has a 30-second execution deadline, starting when its
 worker launches, and ten-second socket timeouts. Time waiting in the queue is
-not included in that worker deadline.
+not included in that worker deadline. The local EHLO hostname lookup is limited
+to two seconds, with a loopback address literal as fallback; some mail servers
+may reject it. Mail-server DNS resolution still uses the system resolver and
+the overall deadline.
 Credentials are passed via stdin, not command-line arguments. TLS and STARTTLS
 verify certificates and hostnames; STARTTLS does not fall back to plaintext,
 and explicitly selected unencrypted SMTP sends credentials and messages in

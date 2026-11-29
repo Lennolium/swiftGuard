@@ -141,6 +141,26 @@ yourself; never commit them or paste them into issues or chat:
   fingerprint, including the signing subkey if applicable.
 - `GPG_PASSPHRASE`: its passphrase.
 
+For example, after exporting the signing identity with its private key to a
+password-protected `.p12` outside the repository, use the GitHub CLI from a
+trusted Mac. Replace the path locally; do not put passwords in command
+arguments or shell history:
+
+```bash
+set -o pipefail
+base64 -i /absolute/path/to/signing-identity.p12 | gh secret set SIGNING_P12_BASE64 --env release --repo Lennolium/swiftGuard
+gh secret set SIGNING_P12_PASSWORD --env release --repo Lennolium/swiftGuard
+gpg --armor --export-secret-keys F452A2521A91043CA02D4C065BE3C31EF9DFCEA7 | gh secret set GPG_PRIVATE_KEY --env release --repo Lennolium/swiftGuard
+gh secret set GPG_PASSPHRASE --env release --repo Lennolium/swiftGuard
+gh secret list --env release --repo Lennolium/swiftGuard
+```
+
+The two password commands read their values interactively; the export may
+also require GPG's pinentry. The list command shows names, not values. Use
+`set -o pipefail` so an unsuccessful export is not masked by the following
+command; if an export fails, check and replace any incorrectly stored secret.
+Never paste keys or passwords into chat, workflow logs, or the repository.
+
 The hosted runners temporarily hold these private keys. Anyone able to change
 the release workflow, approve its environment, or administer its secrets can
 potentially compromise them. Protect `main`, release tags, environment
