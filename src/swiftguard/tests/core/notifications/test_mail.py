@@ -1341,10 +1341,32 @@ class MailTests(unittest.TestCase):
                         1,
                         f"SMTP stages: {stages}; commands: {commands}",
                     )
+                    hostname_probe = "not needed"
+                    if completed.at(0)[2] == "timeout":
+                        try:
+                            subprocess.run(
+                                [
+                                    sys.executable,
+                                    "-B",
+                                    "-c",
+                                    "import socket; socket.getfqdn()",
+                                ],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                check=True,
+                                timeout=5,
+                            )
+                        except subprocess.TimeoutExpired:
+                            hostname_probe = "timed out"
+                        except subprocess.CalledProcessError:
+                            hostname_probe = "failed"
+                        else:
+                            hostname_probe = "completed"
                     self.assertEqual(
                         completed.at(0),
                         ["test", True, "accepted"],
-                        f"SMTP stages: {stages}; commands: {commands}",
+                        f"SMTP stages: {stages}; commands: {commands}; "
+                        f"hostname lookup: {hostname_probe}",
                     )
                     self.assertEqual(len(messages), 1)
                     self.assertIn(b"No external message.", messages[0])
