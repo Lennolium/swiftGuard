@@ -9,6 +9,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
     <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="285" align="middle">
   </picture>
+  <br><br>
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
@@ -28,7 +29,9 @@
 
 <!-- README-I18N:END -->
 
-# swiftGuard
+<div align="center">
+  <h1></h1>
+</div>
 
 swiftGuard monitors USB, Bluetooth, Wi-Fi and power changes on your Mac.
 Choose which devices and networks to trust, then configure a countdown, an
@@ -103,14 +106,7 @@ A few reasons you might use swiftGuard:
 
 ## Screenshots
 
-The menu-bar interface brings together device approvals, incident history,
-sensor settings and response configuration.
-
-![Main swiftGuard window and device approvals with example devices](docs/screenshots/device-overview.png)
-
-*Example interface with synthetic devices; no live monitoring is shown.*
-
-![Response settings with a countdown and notification options](docs/screenshots/response-options.png)
+Screenshots coming soon.
 
 &nbsp;
 
