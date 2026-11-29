@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version of an existing vMAJOR.MINOR.PATCH tag on main"
+        description: "Version to release from main (MAJOR.MINOR.PATCH)"
         required: true
         type: string
 
@@ -46,12 +46,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate release tag and notes
+      - name: Validate release version and notes
         shell: bash
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$(git rev-parse HEAD)"
+          if git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" >/dev/null; then
+            test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$(git rev-parse HEAD)"
+          fi
           test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
           python3 -c 'import json, os; assert json.load(open("src/swiftguard/release-metadata.json"))["version"] == os.environ["VERSION"]'
           grep -Fq "## [$VERSION] - " CHANGELOG.md
@@ -179,7 +181,6 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$(git rev-parse HEAD)"
           umask 077
           mkdir "$GNUPGHOME" "$RUNNER_TEMP/release"
           printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/gpg-private.asc"
@@ -209,9 +210,25 @@ jobs:
           test -s "$RUNNER_TEMP/release-notes.md"
           printf '\nPackages are not Apple Developer ID signed or notarized. See INSTALL.md for verification and installation.\n' >> "$RUNNER_TEMP/release-notes.md"
       - name: Create draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          tag="v$VERSION"
+          remote_tag="$(git ls-remote --refs --tags origin "refs/tags/$tag")"
+          if test -n "$remote_tag"; then
+            git fetch origin "refs/tags/$tag:refs/tags/$tag"
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+          else
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "A conflicting local release tag exists" >&2
+              exit 1
+            fi
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$tag" -f message="Release swiftGuard $VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)"
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$tag_sha" >/dev/null
+          fi
           gh release create "v$VERSION" \
             "$RUNNER_TEMP/release/swiftGuard-arm64.pkg" \
             "$RUNNER_TEMP/release/swiftGuard-x86_64.pkg" \
