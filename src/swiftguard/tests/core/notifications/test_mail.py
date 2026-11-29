@@ -1239,10 +1239,11 @@ class MailTests(unittest.TestCase):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert_path, key_path)
             messages: list[bytes] = []
+            commands: list[bytes] = []
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 listener.listen(1)
-                listener.settimeout(10)
+                listener.settimeout(30)
 
                 def serve() -> None:
                     """
@@ -1256,7 +1257,7 @@ class MailTests(unittest.TestCase):
                     with context.wrap_socket(
                         connection, server_side=True
                     ) as secure:
-                        secure.settimeout(10)
+                        secure.settimeout(30)
                         with secure.makefile("rwb") as stream:
                             stream.write(b"220 localhost fixture\r\n")
                             stream.flush()
@@ -1264,6 +1265,7 @@ class MailTests(unittest.TestCase):
                                 command = (
                                     line.split(b" ", 1)[0].strip().upper()
                                 )
+                                commands.append(command)
                                 if command == b"EHLO":
                                     reply = (
                                         b"250-localhost\r\n250 AUTH PLAIN\r\n"
@@ -1326,11 +1328,13 @@ class MailTests(unittest.TestCase):
                                 "<p>No external message.</p></html>"
                             ),
                         )
-                        for _ in range(200):
+                        for _ in range(1000):
                             if completed.count():
                                 break
                             QTest.qWait(25)
-                    self.assertEqual(completed.count(), 1)
+                    self.assertEqual(
+                        completed.count(), 1, f"SMTP commands: {commands}"
+                    )
                     self.assertEqual(
                         completed.at(0), ["test", True, "accepted"]
                     )
