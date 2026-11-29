@@ -1,5 +1,5 @@
 <div align="center">
-  <picture>
+  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="110" align="middle"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
     <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="90" height="90" align="middle">
@@ -33,15 +33,16 @@
   <h1></h1>
 </div>
 
-swiftGuard überwacht USB-, Bluetooth-, WLAN- und Stromänderungen an deinem Mac.
-Wähle vertrauenswürdige Geräte und Netzwerke und richte über die Menüleiste
-einen Countdown, eine optionale E-Mail mit Webcam-Foto und eine lokale Reaktion
-ein. Anders als bei reiner USB-Überwachung kannst du auch ein getrenntes Gerät
-oder eine Netzwerkänderung als Signal nutzen.
-
-Du möchtest verstehen, wie swiftGuard funktioniert, statt dich auf mein Wort
-zu verlassen? Das [WHITEPAPER](WHITEPAPER.md) erklärt Architektur,
-Bedrohungsmodell und Grenzen im Detail.
+<div align="center">
+  <p>swiftGuard überwacht USB-, Bluetooth-, WLAN- und Stromänderungen an deinem
+  Mac. Wähle vertrauenswürdige Geräte und Netzwerke und richte über die
+  Menüleiste einen Countdown, eine optionale E-Mail-Benachrichtigung mit
+  Webcam-Foto und eine lokale Reaktion ein. Auch ein getrenntes Gerät oder
+  eine Netzwerkänderung kann als Signal dienen.</p>
+  <p>Du möchtest verstehen, wie swiftGuard funktioniert, statt dich auf mein
+  Wort zu verlassen? Das <a href="WHITEPAPER.md">WHITEPAPER</a> erklärt
+  Architektur, Bedrohungsmodell und Grenzen im Detail.</p>
+</div>
 
 <div align="center">
   <a href="https://www.paypal.me/smogg"><img src="https://img.shields.io/badge/Donate-Paypal-blue?style=flat-square&amp;logo=paypal" alt="Mit PayPal spenden"></a>
