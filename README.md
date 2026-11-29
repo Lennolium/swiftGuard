@@ -1,5 +1,5 @@
 <div align="center">
-  <picture>
+  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="110" align="middle"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
     <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="90" height="90" align="middle">
@@ -33,15 +33,16 @@
   <h1></h1>
 </div>
 
-swiftGuard monitors USB, Bluetooth, Wi-Fi and power changes on your Mac.
-Choose which devices and networks to trust, then configure a countdown, an
-optional email with a webcam photo, and a local response from the menu bar.
-Unlike USB-only monitoring, swiftGuard also lets you use a disconnected device
-or a network change as a signal.
-
-Want to understand how it works rather than take my word for it? The
-[WHITEPAPER](WHITEPAPER.md) explains the architecture, threat model
-and limitations in detail.
+<div align="center">
+  <p>swiftGuard monitors USB, Bluetooth, Wi-Fi and power changes on your Mac.
+  Choose which devices and networks to trust, then configure a countdown, an
+  optional email notification with a webcam photo, and a local response from
+  the menu bar. A disconnected device or a network change can also serve as a
+  signal.</p>
+  <p>Want to understand how it works rather than take my word for it? The
+  <a href="WHITEPAPER.md">WHITEPAPER</a> explains the architecture, threat
+  model and limitations in detail.</p>
+</div>
 
 <div align="center">
   <a href="https://www.paypal.me/smogg"><img src="https://img.shields.io/badge/Donate-Paypal-blue?style=flat-square&amp;logo=paypal" alt="Donate with PayPal"></a>
