@@ -9,6 +9,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
     <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="285" align="middle">
   </picture>
+  <br><br>
   <p>Überwachung physischer Veränderungen für macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
@@ -28,7 +29,9 @@
 
 <!-- README-I18N:END -->
 
-# swiftGuard
+<div align="center">
+  <h1></h1>
+</div>
 
 swiftGuard überwacht USB-, Bluetooth-, WLAN- und Stromänderungen an deinem Mac.
 Wähle vertrauenswürdige Geräte und Netzwerke und richte über die Menüleiste
@@ -107,14 +110,7 @@ Einige Gründe, swiftGuard zu nutzen:
 
 ## Screenshots
 
-Die Menüleistenoberfläche bündelt Gerätefreigaben, Ereignisse,
-Sensoreinstellungen und Reaktionen.
-
-![swiftGuard-Hauptfenster und Gerätefreigaben mit Beispielgeräten](docs/screenshots/device-overview.png)
-
-*Beispieloberfläche mit synthetischen Geräten; keine Live-Überwachung.*
-
-![Reaktionseinstellungen mit Countdown und Benachrichtigungen](docs/screenshots/response-options.png)
+Screenshots folgen.
 
 &nbsp;
 

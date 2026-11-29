@@ -239,8 +239,6 @@ enable protection when ready.
    A configured response does not prove execution.
 5. Complete setup and enable protection only when ready.
 
-![Example of response configuration in swiftGuard](docs/screenshots/response-options.png)
-
 For detailed sensor behavior and failure limits, see the
 [runtime reference](docs/reference/RUNTIME-REFERENCE.md). For helper status,
 authentication and response outcomes, see the

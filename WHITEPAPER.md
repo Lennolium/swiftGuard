@@ -857,14 +857,6 @@ with its normal access and lock checks rather than waiting indefinitely.
 
 ### How the response options are presented
 
-<img src="docs/screenshots/response-options.png" alt="Response options showing the local power action, email and camera choices, shredding, and the subordinate Close file-blocking apps option" width="650">
-
-*Figure 1. Response settings, captured from an isolated English-language test
-fixture on 14 November 2026. The synthetic selection contains one example path;
-monitoring and helper transport were disabled, and no email, camera, shredding
-or power action was executed. The selected email option is not configured in
-this example: a checkmark expresses a preference, not readiness.*
-
 **Close file-blocking apps** appears beneath **Shred selected files** to identify
 its scope: eligible user apps holding the selected files, not arbitrary apps
 running on the Mac. The tooltip warns about forced termination without a save
