@@ -1,0 +1,1259 @@
+use crate::policy::{MAX_SELECTED_PATHS, Policy, normal_absolute};
+use crate::{Error, Result, logging};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::ffi::{CStr, CString, OsStr, OsString};
+use std::fs::{File, Metadata};
+use std::io::Read;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{FileExt, MetadataExt};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+mod quarantine;
+use quarantine::Quarantine;
+
+pub(crate) struct Verification<'a> {
+    pub(crate) deadline: Instant,
+    pub(crate) stop: &'a AtomicBool,
+}
+
+impl Verification<'_> {
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.stop.load(Ordering::Acquire) || Instant::now() >= self.deadline {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+}
+
+fn c_name(name: &OsStr) -> Result<CString> {
+    CString::new(name.as_bytes()).map_err(|_| Error::Invalid)
+}
+
+pub(crate) fn open_at(parent: &File, name: &OsStr, flags: i32, mode: u32) -> Result<File> {
+    let name = c_name(name)?;
+    // SAFETY: CString and parent descriptor remain valid; openat returns an owned descriptor.
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            mode as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: Successful openat transferred this unique descriptor to the caller.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+pub(crate) fn open_absolute(
+    path: &Path,
+    directory: bool,
+    trusted_owner: Option<u32>,
+) -> Result<File> {
+    open_absolute_checked(path, directory, trusted_owner, None)
+}
+
+fn open_absolute_checked(
+    path: &Path,
+    directory: bool,
+    trusted_owner: Option<u32>,
+    verification: Option<&Verification<'_>>,
+) -> Result<File> {
+    if !normal_absolute(path) {
+        return Err(Error::Invalid);
+    }
+    let mut parent = File::open("/")?;
+    let components: Vec<_> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    for (index, name) in components.iter().enumerate() {
+        if let Some(verification) = verification {
+            verification.check()?;
+        }
+        if let Some(owner) = trusted_owner {
+            trusted(&parent, owner, verification)?;
+        }
+        let is_directory = directory || index + 1 < components.len();
+        parent = open_at(
+            &parent,
+            name,
+            libc::O_RDONLY | libc::O_NONBLOCK | if is_directory { libc::O_DIRECTORY } else { 0 },
+            0,
+        )?;
+    }
+    if let Some(owner) = trusted_owner {
+        trusted(&parent, owner, verification)?;
+    }
+    Ok(parent)
+}
+
+fn trusted(file: &File, owner: u32, verification: Option<&Verification<'_>>) -> Result<()> {
+    let metadata = file.metadata()?;
+    if metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
+        return Err(Error::Denied);
+    }
+    no_write_acl(file, verification)
+}
+
+pub(crate) fn no_write_acl(file: &File, verification: Option<&Verification<'_>>) -> Result<()> {
+    use std::ffi::c_void;
+    unsafe extern "C" {
+        fn acl_get_fd_np(fd: i32, kind: u32) -> *mut c_void;
+        fn acl_get_entry(acl: *mut c_void, id: i32, entry: *mut *mut c_void) -> i32;
+        fn acl_get_tag_type(entry: *mut c_void, tag: *mut u32) -> i32;
+        fn acl_get_permset(entry: *mut c_void, set: *mut *mut c_void) -> i32;
+        fn acl_get_perm_np(set: *mut c_void, permission: u32) -> i32;
+        fn acl_free(acl: *mut c_void) -> i32;
+    }
+    struct Acl(*mut c_void);
+    impl Drop for Acl {
+        fn drop(&mut self) {
+            // SAFETY: This ACL is owned by a successful acl_get_fd_np.
+            unsafe {
+                acl_free(self.0);
+            }
+        }
+    }
+    // SAFETY: ACL_TYPE_EXTENDED is the macOS ACL type; file is live.
+    let raw = unsafe { acl_get_fd_np(file.as_raw_fd(), 0x100) };
+    if raw.is_null() {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            return Ok(());
+        }
+        return Err(error.into());
+    }
+    let acl = Acl(raw);
+    let mut id = 0;
+    loop {
+        if let Some(verification) = verification {
+            verification.check()?;
+        }
+        let mut entry = std::ptr::null_mut();
+        // SAFETY: ACL and output entry pointer are valid.
+        let result = unsafe { acl_get_entry(acl.0, id, &mut entry) };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EINVAL) {
+                break;
+            }
+            return Err(error.into());
+        }
+        id = -1;
+        let mut tag = 0;
+        let mut set = std::ptr::null_mut();
+        // SAFETY: The entry belongs to the live ACL; both output pointers are correctly sized.
+        if unsafe { acl_get_tag_type(entry, &mut tag) } != 0
+            // SAFETY: The same live entry and a valid output pointer are used.
+            || unsafe { acl_get_permset(entry, &mut set) } != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if tag == 1 {
+            for permission in [
+                1 << 2,
+                1 << 4,
+                1 << 5,
+                1 << 6,
+                1 << 8,
+                1 << 10,
+                1 << 12,
+                1 << 13,
+            ] {
+                // SAFETY: The permission set belongs to the live ACL; these are macOS write permissions.
+                match unsafe { acl_get_perm_np(set, permission) } {
+                    0 => {}
+                    1 => return Err(Error::Denied),
+                    _ => return Err(std::io::Error::last_os_error().into()),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn unlink_at(parent: &File, name: &OsStr, directory: bool) -> Result<()> {
+    let name = c_name(name)?;
+    // SAFETY: Parent descriptor and NUL-terminated name are valid throughout unlinkat.
+    let result = unsafe {
+        libc::unlinkat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            if directory { libc::AT_REMOVEDIR } else { 0 },
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+fn names(directory: &File, limit: usize) -> Result<Vec<OsString>> {
+    names_checked(directory, limit, None)
+}
+
+fn names_checked(
+    directory: &File,
+    limit: usize,
+    verification: Option<&Verification<'_>>,
+) -> Result<Vec<OsString>> {
+    let duplicate = directory.try_clone()?;
+    // SAFETY: fdopendir takes ownership only on success; forget is used only then.
+    let raw = unsafe { libc::fdopendir(duplicate.as_raw_fd()) };
+    if raw.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    std::mem::forget(duplicate);
+    struct Directory(*mut libc::DIR);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            // SAFETY: This unique DIR pointer came from a successful fdopendir.
+            unsafe {
+                libc::closedir(self.0);
+            }
+        }
+    }
+    let directory = Directory(raw);
+    let mut entries = Vec::new();
+    loop {
+        if let Some(verification) = verification {
+            verification.check()?;
+        }
+        // SAFETY: __error returns the calling thread's errno location on macOS.
+        unsafe {
+            *libc::__error() = 0;
+        }
+        // SAFETY: DIR is live; entry is consumed before calling readdir again.
+        let entry = unsafe { libc::readdir(directory.0) };
+        if entry.is_null() {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(0) {
+                return Err(error.into());
+            }
+            break;
+        }
+        // SAFETY: readdir provides a NUL-terminated d_name for a non-null entry.
+        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+        if name != b"." && name != b".." {
+            if entries.len() >= limit {
+                return Err(Error::Capacity);
+            }
+            entries.push(OsString::from_vec(name.to_vec()));
+        }
+    }
+    Ok(entries)
+}
+
+/// Verifies an entire root-owned installation tree without following symlinks.
+///
+/// # Errors
+/// Rejects untrusted metadata, ACLs, limits, timeout and filesystem failures.
+pub fn immutable_installation(path: &Path) -> Result<()> {
+    let stop = AtomicBool::new(false);
+    immutable_installation_checked(
+        path,
+        &Verification {
+            deadline: Instant::now() + Duration::from_secs(3),
+            stop: &stop,
+        },
+    )
+}
+
+pub(crate) fn immutable_installation_checked(
+    path: &Path,
+    verification: &Verification<'_>,
+) -> Result<()> {
+    verification.check()?;
+    let file = open_absolute_checked(path, false, Some(0), Some(verification))?;
+    let mut remaining = 100_000;
+    fn check(
+        file: File,
+        remaining: &mut usize,
+        depth: usize,
+        verification: &Verification<'_>,
+    ) -> Result<()> {
+        verification.check()?;
+        if *remaining == 0 || depth > 64 {
+            return Err(Error::Capacity);
+        }
+        *remaining -= 1;
+        let metadata = file.metadata()?;
+        no_write_acl(&file, Some(verification))?;
+        if metadata.uid() != 0
+            || metadata.mode() & 0o022 != 0
+            || (!metadata.is_dir() && !metadata.is_file())
+            || (metadata.is_file() && metadata.nlink() != 1)
+        {
+            return Err(Error::Denied);
+        }
+        if metadata.is_dir() {
+            for name in names_checked(&file, *remaining, Some(verification))? {
+                verification.check()?;
+                let child = open_at(&file, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+                check(child, remaining, depth + 1, verification)?;
+            }
+        }
+        verification.check()?;
+        Ok(())
+    }
+    check(file, &mut remaining, 0, verification)
+}
+
+struct Node {
+    file: File,
+    parent: File,
+    name: OsString,
+    original: Metadata,
+}
+
+#[derive(Clone, Copy)]
+struct ResourceBudget {
+    entries: usize,
+    bytes: u64,
+}
+
+impl From<&Policy> for ResourceBudget {
+    fn from(policy: &Policy) -> Self {
+        Self {
+            entries: policy.max_entries,
+            bytes: policy.max_bytes,
+        }
+    }
+}
+
+fn same(left: &Metadata, right: &Metadata) -> bool {
+    left.dev() == right.dev() && left.ino() == right.ino()
+}
+
+fn check_owner(metadata: &Metadata, uid: u32) -> Result<()> {
+    if metadata.uid() != uid
+        || (!metadata.is_dir() && (!metadata.is_file() || metadata.nlink() != 1))
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+struct Plan<'a> {
+    policy: &'a Policy,
+    budget: ResourceBudget,
+    nodes: Vec<Node>,
+    seen: HashSet<(u64, u64)>,
+    bytes: u64,
+    roots: Vec<usize>,
+    lock: bool,
+    deadline: Instant,
+    best_effort: bool,
+    incomplete: bool,
+}
+
+impl Plan<'_> {
+    fn visit(
+        &mut self,
+        parent: File,
+        name: OsString,
+        path: PathBuf,
+        device: u64,
+        depth: usize,
+    ) -> Result<()> {
+        if Instant::now() >= self.deadline {
+            return Err(Error::Deadline {
+                phase: "filesystem_preflight",
+            });
+        }
+        if !self.policy.permits_path(&path) {
+            return Err(Error::Denied);
+        }
+        if depth > 64 {
+            return Err(Error::DepthLimit);
+        }
+        if self.nodes.len() >= self.budget.entries {
+            return Err(Error::EntryLimit);
+        }
+        writable_directory(&parent)?;
+        let probe = open_at(&parent, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+        let metadata = probe.metadata()?;
+        check_owner(&metadata, self.policy.uid)?;
+        if metadata.dev() != device || !self.seen.insert((metadata.dev(), metadata.ino())) {
+            return Err(Error::Denied);
+        }
+        let file = if metadata.is_file() {
+            let writable = open_at(&parent, &name, libc::O_RDWR | libc::O_NONBLOCK, 0)?;
+            if !same(&metadata, &writable.metadata()?) {
+                return Err(Error::Denied);
+            }
+            if self.lock
+                // SAFETY: The live descriptor is locked without blocking; this coordinates cooperative writers.
+                && unsafe { libc::flock(writable.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0
+            {
+                return Err(Error::Busy);
+            }
+            let bytes = self
+                .bytes
+                .checked_add(metadata.len())
+                .ok_or(Error::SizeLimit)?;
+            if bytes > self.budget.bytes {
+                return Err(Error::SizeLimit);
+            }
+            self.bytes = bytes;
+            writable
+        } else {
+            writable_directory(&probe)?;
+            probe
+        };
+        // macOS may change ctime on O_RDWR open without a content write.
+        // Bind subsequent checks to that opened descriptor, not the probe.
+        let opened = file.metadata()?;
+        check_owner(&opened, self.policy.uid)?;
+        if !same(&metadata, &opened)
+            || metadata.len() != opened.len()
+            || metadata.mtime() != opened.mtime()
+            || metadata.mtime_nsec() != opened.mtime_nsec()
+        {
+            return Err(Error::Denied);
+        }
+        self.nodes.push(Node {
+            parent,
+            name,
+            original: opened,
+            file: file.try_clone()?,
+        });
+        if file.metadata()?.is_dir() {
+            let children = names(&file, self.budget.entries).map_err(|error| {
+                if matches!(error, Error::Capacity) {
+                    Error::EntryLimit
+                } else {
+                    error
+                }
+            })?;
+            for name in children {
+                let child_path = path.join(&name);
+                if let Err(error) =
+                    self.visit(file.try_clone()?, name, child_path, device, depth + 1)
+                {
+                    if !self.best_effort {
+                        return Err(error);
+                    }
+                    self.incomplete = true;
+                    logging::event(&format!(
+                        "shred_child_preflight_failed code={} {}",
+                        error.code(),
+                        error.diagnostic()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn writable_directory(directory: &File) -> Result<()> {
+    // SAFETY: faccessat checks the live directory with the worker's effective credentials, including ACLs.
+    if unsafe {
+        libc::faccessat(
+            directory.as_raw_fd(),
+            c".".as_ptr(),
+            libc::W_OK | libc::X_OK,
+            libc::AT_EACCESS,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+fn stable(expected: &Metadata, current: &Metadata) -> bool {
+    same(expected, current)
+        && expected.len() == current.len()
+        && expected.mtime() == current.mtime()
+        && expected.mtime_nsec() == current.mtime_nsec()
+        && expected.ctime() == current.ctime()
+        && expected.ctime_nsec() == current.ctime_nsec()
+}
+
+fn verify(node: &Node, uid: u32, expected: &Metadata) -> Result<()> {
+    let metadata = node.file.metadata()?;
+    check_owner(&metadata, uid)?;
+    let current = open_at(
+        &node.parent,
+        &node.name,
+        libc::O_RDONLY | libc::O_NONBLOCK,
+        0,
+    )?;
+    if !same(&metadata, &node.original) || !same(&metadata, &current.metadata()?) {
+        return Err(Error::Denied);
+    }
+    if metadata.is_file() && (!stable(expected, &metadata) || metadata.len() != node.original.len())
+    {
+        return Err(Error::Unknown);
+    }
+    Ok(())
+}
+
+fn preflight<'a>(policy: &'a Policy, paths: &[String]) -> Result<Plan<'a>> {
+    preflight_until(
+        policy,
+        paths,
+        ResourceBudget::from(policy),
+        true,
+        false,
+        Instant::now() + Duration::from_secs(policy.action_timeout_seconds),
+    )
+}
+
+fn preflight_until<'a>(
+    policy: &'a Policy,
+    paths: &[String],
+    budget: ResourceBudget,
+    lock: bool,
+    best_effort: bool,
+    deadline: Instant,
+) -> Result<Plan<'a>> {
+    preflight_until_scoped(policy, paths, budget, lock, best_effort, deadline, None)
+}
+
+fn preflight_until_scoped<'a>(
+    policy: &'a Policy,
+    paths: &[String],
+    budget: ResourceBudget,
+    lock: bool,
+    best_effort: bool,
+    deadline: Instant,
+    scope: Option<&'a crate::session::FilesystemScope>,
+) -> Result<Plan<'a>> {
+    if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
+        return Err(Error::Invalid);
+    }
+    if let Some(scope) = scope {
+        scope.validate(policy)?;
+    }
+    let mut plan = Plan {
+        policy,
+        budget,
+        nodes: Vec::new(),
+        seen: HashSet::new(),
+        bytes: 0,
+        roots: Vec::new(),
+        lock,
+        deadline,
+        best_effort,
+        incomplete: false,
+    };
+    for path in paths {
+        let path = Path::new(path);
+        if !policy.permits_path(path) {
+            return Err(Error::Denied);
+        }
+        let parent = open_absolute(path.parent().ok_or(Error::Invalid)?, true, None)?;
+        if let Some(scope) = scope {
+            scope.verify_target_parent(path, &parent)?;
+        }
+        let device = parent.metadata()?.dev();
+        plan.roots.push(plan.nodes.len());
+        plan.visit(
+            parent,
+            path.file_name().ok_or(Error::Invalid)?.to_owned(),
+            path.to_owned(),
+            device,
+            0,
+        )?;
+    }
+    for node in &plan.nodes {
+        if Instant::now() >= deadline {
+            return Err(Error::Deadline {
+                phase: "filesystem_preflight",
+            });
+        }
+        verify(node, policy.uid, &node.original)?;
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Deadline {
+            phase: "filesystem_preflight",
+        });
+    }
+    Ok(plan)
+}
+
+fn overwrite(
+    node: &Node,
+    uid: u32,
+    random: &mut impl Read,
+    buffer: &mut [u8],
+    deadline: Instant,
+) -> Result<Metadata> {
+    let mut expected = node.original.clone();
+    let passes = if expected.len() >= 100 * 1024 * 1024 {
+        1
+    } else {
+        3
+    };
+    for pass in 0..passes {
+        let mut written = Sha256::new();
+        let mut position = 0;
+        while position < node.original.len() {
+            check_deadline(deadline)?;
+            verify(node, uid, &expected)?;
+            let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
+            random.read_exact(&mut buffer[..size])?;
+            node.file.write_all_at(&buffer[..size], position)?;
+            written.update(&buffer[..size]);
+            expected = node.file.metadata()?;
+            check_owner(&expected, uid)?;
+            if expected.len() != node.original.len() {
+                return Err(Error::Unknown);
+            }
+            position += size as u64;
+        }
+        node.file.sync_all()?;
+        verify(node, uid, &expected)?;
+        if pass + 1 == passes {
+            let mut observed = Sha256::new();
+            let mut position = 0;
+            while position < node.original.len() {
+                check_deadline(deadline)?;
+                let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
+                node.file.read_exact_at(&mut buffer[..size], position)?;
+                observed.update(&buffer[..size]);
+                position += size as u64;
+            }
+            if written.finalize() != observed.finalize() {
+                return Err(Error::Unknown);
+            }
+            verify(node, uid, &expected)?;
+        }
+    }
+    Ok(expected)
+}
+
+/// Overwrites and removes a validated selection with all-or-error preflight.
+///
+/// # Errors
+/// Rejects invalid policy or unsafe paths and reports incomplete operations.
+pub fn shred(policy: &Policy, paths: &[String]) -> Result<()> {
+    policy.validate()?;
+    execute_plan(preflight(policy, paths)?)
+}
+
+fn check_deadline(deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        return Err(Error::Unknown);
+    }
+    Ok(())
+}
+
+fn execute_plan(mut plan: Plan<'_>) -> Result<()> {
+    let mut quarantines = Vec::new();
+    let result = execute_claimed_plan(&mut plan, &mut quarantines);
+    if result.is_err() {
+        let mut recovery_failed = false;
+        for quarantine in quarantines.iter_mut().rev() {
+            if quarantine.recover().is_err() {
+                recovery_failed = true;
+                logging::event("quarantine_recovery_failed_recovery_required");
+            }
+        }
+        if recovery_failed {
+            return Err(Error::Unknown);
+        }
+    }
+    result
+}
+
+fn execute_claimed_plan(plan: &mut Plan<'_>, quarantines: &mut Vec<Quarantine>) -> Result<()> {
+    let policy = plan.policy;
+    for index in &plan.roots {
+        check_deadline(plan.deadline)?;
+        quarantines.push(Quarantine::claim(&mut plan.nodes[*index], policy.uid)?);
+    }
+    let mut random = File::open("/dev/urandom")?;
+    let mut buffer = vec![0; 64 * 1024];
+    let mut incomplete = plan.incomplete;
+    let mut files_left = plan
+        .nodes
+        .iter()
+        .filter(|node| node.original.is_file())
+        .count();
+    for node in &plan.nodes {
+        if node.original.is_file() {
+            let file_deadline = if plan.best_effort {
+                Instant::now()
+                    + plan.deadline.saturating_duration_since(Instant::now())
+                        / files_left.max(1) as u32
+            } else {
+                plan.deadline
+            };
+            files_left = files_left.saturating_sub(1);
+            let result = (|| -> Result<()> {
+                check_deadline(file_deadline)?;
+                verify(node, policy.uid, &node.original)?;
+                let expected =
+                    overwrite(node, policy.uid, &mut random, &mut buffer, file_deadline)?;
+                verify(node, policy.uid, &expected)?;
+                unlink_at(&node.parent, &node.name, false)?;
+                node.parent.sync_all()?;
+                Ok(())
+            })();
+            if let Err(error) = result {
+                if !plan.best_effort {
+                    return Err(error);
+                }
+                incomplete = true;
+                logging::event(&format!(
+                    "shred_child_execution_failed code={} {}",
+                    error.code(),
+                    error.diagnostic()
+                ));
+            }
+        }
+    }
+    for node in plan.nodes.iter().rev().filter(|n| n.original.is_dir()) {
+        let result = (|| -> Result<()> {
+            check_deadline(plan.deadline)?;
+            verify(node, policy.uid, &node.original)?;
+            unlink_at(&node.parent, &node.name, true)?;
+            node.parent.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            if !plan.best_effort {
+                return Err(error);
+            }
+            incomplete = true;
+            logging::event(&format!(
+                "shred_directory_not_completed code={} {}",
+                error.code(),
+                error.diagnostic()
+            ));
+        }
+    }
+    if incomplete {
+        return Err(Error::Unknown);
+    }
+    for quarantine in quarantines {
+        quarantine.finish()?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+/// Completion status indexed by the original target order.
+pub struct ShredReport {
+    /// Targets fully completed.
+    pub completed_indices: Vec<usize>,
+    /// Targets not fully completed; do not retry automatically.
+    pub failed_indices: Vec<usize>,
+    /// Sanitized reasons in the same order as failed_indices.
+    #[serde(default)]
+    pub failure_reasons: Vec<String>,
+}
+
+fn shred_failure_reason(error: &Error) -> &'static str {
+    match error {
+        Error::Context { source, .. } => shred_failure_reason(source),
+        Error::Io(source) | Error::ContextIo { source, .. }
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            "missing"
+        }
+        Error::Io(_) | Error::ContextIo { .. } => "io_error",
+        _ => "other",
+    }
+}
+
+fn node_path(node: &Node) -> Result<std::path::PathBuf> {
+    let mut bytes = [0i8; 1024];
+    // SAFETY: F_GETPATH fills a MAXPATHLEN-sized buffer for the live directory descriptor.
+    if unsafe { libc::fcntl(node.parent.as_raw_fd(), libc::F_GETPATH, bytes.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: Successful F_GETPATH returns a NUL-terminated path.
+    let bytes = unsafe { CStr::from_ptr(bytes.as_ptr()) }.to_bytes();
+    Ok(Path::new(OsStr::from_bytes(bytes)).join(&node.name))
+}
+
+fn shred_deadline(start: Instant, policy: &Policy) -> Instant {
+    start + Duration::from_secs(policy.action_timeout_seconds.saturating_sub(1))
+}
+
+/// Processes targets independently under one aggregate resource budget.
+///
+/// # Errors
+/// Rejects invalid policy or selection before processing; individual failures
+/// are reported by index and may have partially modified data.
+pub fn shred_batch(
+    policy: &Policy,
+    paths: &[String],
+    force: bool,
+    client_pid: u32,
+) -> Result<ShredReport> {
+    shred_batch_scoped(policy, paths, force, client_pid, None)
+}
+
+/// Processes targets using a root-derived mount identity snapshot.
+///
+/// # Errors
+/// Rejects invalid policy/scope or reports per-target incomplete operations.
+pub fn shred_batch_scoped(
+    policy: &Policy,
+    paths: &[String],
+    force: bool,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<ShredReport> {
+    policy.validate()?;
+    if let Some(scope) = scope {
+        scope.validate(policy)?;
+    }
+    if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
+        return Err(Error::Invalid);
+    }
+    let mut unique = HashSet::new();
+    for path in paths {
+        if !policy.permits_path(Path::new(path))
+            || !unique.insert(path)
+            || paths
+                .iter()
+                .any(|other| other != path && Path::new(path).starts_with(other))
+        {
+            return Err(Error::Denied);
+        }
+    }
+    let start = Instant::now();
+    // Leave room for serialization and the parent's kill/reap margin.
+    let deadline = shred_deadline(start, policy);
+    let kill_deadline = start + Duration::from_millis(1500);
+    let excluded = if force {
+        match crate::holders::protected(client_pid) {
+            Ok(excluded) => Some(excluded),
+            Err(_) => {
+                logging::event("force_shred_protection_lookup_failed_killing_disabled");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let mut report = ShredReport::default();
+    let mut remaining = ResourceBudget::from(policy);
+    for (index, path) in paths.iter().enumerate() {
+        let left = paths.len() - index;
+        let budget = deadline.saturating_duration_since(Instant::now()) / left as u32;
+        let target_deadline = Instant::now() + budget;
+        let result = (|| -> Result<()> {
+            check_deadline(target_deadline)?;
+            let selection = std::slice::from_ref(path);
+            if let Some(excluded) = &excluded {
+                let plan = preflight_until_scoped(
+                    policy,
+                    selection,
+                    remaining,
+                    false,
+                    true,
+                    target_deadline,
+                    scope,
+                )?;
+                for node in &plan.nodes {
+                    if Instant::now() >= kill_deadline {
+                        logging::event("force_shred_holder_budget_exhausted");
+                        break;
+                    }
+                    if crate::holders::terminate(
+                        &node_path(node)?,
+                        policy.uid,
+                        (node.original.dev(), node.original.ino()),
+                        excluded,
+                        kill_deadline.min(target_deadline),
+                    )
+                    .is_err()
+                    {
+                        logging::event("force_shred_holder_scan_failed");
+                    }
+                }
+            }
+            let plan = preflight_until_scoped(
+                policy,
+                selection,
+                remaining,
+                true,
+                true,
+                target_deadline,
+                scope,
+            )?;
+            remaining.bytes = remaining.bytes.saturating_sub(plan.bytes);
+            remaining.entries = remaining.entries.saturating_sub(plan.nodes.len());
+            execute_plan(plan)
+        })();
+        match result {
+            Ok(()) => report.completed_indices.push(index),
+            Err(error) => {
+                logging::event(&format!(
+                    "shred_target_not_completed index={index} code={} {}",
+                    error.code(),
+                    error.diagnostic()
+                ));
+                report.failed_indices.push(index);
+                report
+                    .failure_reasons
+                    .push(shred_failure_reason(&error).to_owned());
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Checks whether a selection passes filesystem preflight without modifying it.
+///
+/// # Errors
+/// Rejects invalid policy, inaccessible targets and unsafe metadata.
+pub fn permissions(policy: &Policy, paths: &[String]) -> Result<()> {
+    permissions_scoped(policy, paths, None)
+}
+
+pub(crate) fn privacy_access(home: &Path) -> &'static str {
+    // Fixed protected directories only; never enumerate or read their data.
+    for (index, relative) in ["Library/Safari", "Library/Mail", "Library/Messages"]
+        .iter()
+        .enumerate()
+    {
+        match open_absolute(&home.join(relative), true, None) {
+            Ok(_) => return "accessible",
+            Err(error) => {
+                logging::event(&format!(
+                    "privacy_probe_failed candidate={index} code={} {}",
+                    error.code(),
+                    error.diagnostic()
+                ));
+                if matches!(
+                    error,
+                    Error::Io(ref source) | Error::ContextIo { ref source, .. }
+                        if source.kind() == std::io::ErrorKind::PermissionDenied
+                ) {
+                    return "denied";
+                }
+            }
+        }
+    }
+    "unavailable"
+}
+
+/// Checks a selection against a root-derived mount identity snapshot.
+///
+/// # Errors
+/// Rejects invalid policy/scope, inaccessible targets or unsafe metadata.
+pub fn permissions_scoped(
+    policy: &Policy,
+    paths: &[String],
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
+    policy.validate()?;
+    if let Some(scope) = scope {
+        scope.validate(policy)?;
+    }
+    let _plan = preflight_until_scoped(
+        policy,
+        paths,
+        ResourceBudget::from(policy),
+        true,
+        false,
+        Instant::now() + Duration::from_secs(policy.action_timeout_seconds),
+        scope,
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn privacy_probe_opens_only_fixed_directory_without_reading_contents() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        assert_eq!(privacy_access(&root), "unavailable");
+        let directory = root.join("Library/Safari");
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("unchanged");
+        std::fs::write(&file, b"private fixture").unwrap();
+        assert_eq!(privacy_access(&root), "accessible");
+        assert_eq!(std::fs::read(file).unwrap(), b"private fixture");
+        std::fs::remove_dir_all(&directory).unwrap();
+        std::os::unix::fs::symlink(&root, &directory).unwrap();
+        assert_eq!(privacy_access(&root), "unavailable");
+    }
+
+    #[test]
+    fn privacy_probe_uses_fixed_protected_fallbacks_without_reading_data() {
+        for relative in ["Library/Mail", "Library/Messages"] {
+            let home = tempfile::tempdir().unwrap();
+            let root = home.path().canonicalize().unwrap();
+            let directory = root.join(relative);
+            std::fs::create_dir_all(&directory).unwrap();
+            let file = directory.join("unchanged");
+            std::fs::write(&file, b"private fixture").unwrap();
+            assert_eq!(privacy_access(&root), "accessible");
+            assert_eq!(std::fs::read(&file).unwrap(), b"private fixture");
+            std::fs::remove_dir_all(&directory).unwrap();
+            std::os::unix::fs::symlink(&root, &directory).unwrap();
+            assert_eq!(privacy_access(&root), "unavailable");
+        }
+    }
+
+    #[test]
+    fn privacy_probe_does_not_bypass_denial_using_an_accessible_fallback() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let safari = root.join("Library/Safari");
+        std::fs::create_dir_all(&safari).unwrap();
+        std::fs::create_dir_all(root.join("Library/Mail")).unwrap();
+        std::fs::set_permissions(&safari, std::fs::Permissions::from_mode(0o0)).unwrap();
+        let result = privacy_access(&root);
+        std::fs::set_permissions(&safari, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(result, "denied");
+    }
+
+    #[test]
+    fn shred_work_deadline_reserves_reporting_time_from_policy_budget() {
+        let mut policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let start = Instant::now();
+        for seconds in [5, 20, 21, 120] {
+            policy.action_timeout_seconds = seconds;
+            assert_eq!(
+                shred_deadline(start, &policy).duration_since(start),
+                Duration::from_secs(seconds - 1)
+            );
+        }
+    }
+
+    #[test]
+    fn installation_verification_rejects_expired_or_cancelled_work() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let file = File::open(directory.path()).unwrap();
+        let stop = AtomicBool::new(false);
+        let expired = Verification {
+            deadline: Instant::now(),
+            stop: &stop,
+        };
+        assert!(names_checked(&file, 100, Some(&expired)).is_err());
+        assert!(immutable_installation_checked(directory.path(), &expired).is_err());
+        stop.store(true, Ordering::Release);
+        let cancelled = Verification {
+            deadline: Instant::now() + Duration::from_secs(30),
+            stop: &stop,
+        };
+        assert!(names_checked(&file, 100, Some(&cancelled)).is_err());
+    }
+
+    #[test]
+    fn explicit_quarantine_recovery_reports_conflicts_without_replacement() {
+        let (_directory, policy, path) = fixture();
+        let mut plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        let mut quarantine = Quarantine::claim(&mut plan.nodes[0], policy.uid).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        assert!(quarantine.recover().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+        assert!(open_at(&quarantine.directory, OsStr::new("item"), libc::O_RDONLY, 0).is_ok());
+    }
+
+    fn fixture() -> (tempfile::TempDir, Policy, String) {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let mut policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        // SAFETY: Identity queries have no preconditions or side effects.
+        (policy.uid, policy.gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        assert_ne!(policy.uid, 0, "Never run filesystem tests as root");
+        policy.filesystem_roots = vec![directory.path().to_owned()];
+        let path = directory.path().join("selected");
+        std::fs::write(&path, vec![0x5a; 131_123]).unwrap();
+        (directory, policy, path.to_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn append_or_same_size_mutation_after_preflight_fails_before_claiming() {
+        for append in [true, false] {
+            let (_directory, policy, path) = fixture();
+            let mut plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+            let mut writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            if append {
+                writer.set_len(131_124).unwrap();
+            } else {
+                writer.write_all(b"changed").unwrap();
+            }
+
+            assert!(Quarantine::claim(&mut plan.nodes[0], policy.uid).is_err());
+            assert!(Path::new(&path).exists());
+        }
+    }
+
+    #[test]
+    fn permission_preflight_accepts_old_dated_files_without_changing_content() {
+        let (_directory, policy, path) = fixture();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_times(
+            std::fs::FileTimes::new()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_713_703_119)),
+        )
+        .unwrap();
+        drop(file);
+        let before = std::fs::read(&path).unwrap();
+        permissions(&policy, std::slice::from_ref(&path)).unwrap();
+        let plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        let node = &plan.nodes[0];
+        assert!(stable(&node.original, &node.file.metadata().unwrap()));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn later_content_changes_do_not_invalidate_an_earlier_permission_check() {
+        let (_directory, policy, path) = fixture();
+        permissions(&policy, std::slice::from_ref(&path)).unwrap();
+        std::fs::write(&path, b"edited after GUI selection").unwrap();
+        permissions(&policy, std::slice::from_ref(&path)).unwrap();
+        let plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        assert_eq!(plan.nodes[0].original.len(), 26);
+        assert_eq!(std::fs::read(&path).unwrap(), b"edited after GUI selection");
+    }
+
+    #[test]
+    fn replacement_at_the_original_name_is_not_overwritten_or_unlinked() {
+        let (directory, policy, path) = fixture();
+        let mut plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        let mut quarantine = Quarantine::claim(&mut plan.nodes[0], policy.uid).unwrap();
+        std::fs::write(&path, b"replacement must survive").unwrap();
+        let node = &plan.nodes[0];
+        let mut random = File::open("/dev/urandom").unwrap();
+        overwrite(
+            node,
+            policy.uid,
+            &mut random,
+            &mut [0; 65536],
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap();
+        unlink_at(&node.parent, &node.name, false).unwrap();
+        quarantine.finish().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement must survive");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    struct MutatingRandom {
+        writer: File,
+        calls: usize,
+        append: bool,
+    }
+
+    impl Read for MutatingRandom {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            if self.append && self.calls == 1 {
+                self.writer.set_len(131_124)?;
+            } else if !self.append && self.calls == 9 {
+                self.writer.write_all_at(b"concurrent modification", 0)?;
+            }
+            buffer.fill(0x33);
+            Ok(buffer.len())
+        }
+    }
+
+    #[test]
+    fn growth_and_same_size_modification_during_overwrite_are_unknown_not_completed() {
+        for append in [true, false] {
+            let (_directory, policy, path) = fixture();
+            let mut plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+            let quarantine = Quarantine::claim(&mut plan.nodes[0], policy.uid).unwrap();
+            let mut random = MutatingRandom {
+                writer: plan.nodes[0].file.try_clone().unwrap(),
+                calls: 0,
+                append,
+            };
+            assert!(matches!(
+                overwrite(
+                    &plan.nodes[0],
+                    policy.uid,
+                    &mut random,
+                    &mut [0; 65536],
+                    Instant::now() + Duration::from_secs(5)
+                ),
+                Err(Error::Unknown)
+            ));
+            drop(quarantine);
+            assert!(Path::new(&path).exists());
+        }
+    }
+
+    #[test]
+    fn rollback_restores_the_original_name_but_never_replaces_new_data() {
+        for conflict in [true, false] {
+            let (directory, policy, path) = fixture();
+            let original = std::fs::read(&path).unwrap();
+            let mut plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+            let quarantine = Quarantine::claim(&mut plan.nodes[0], policy.uid).unwrap();
+            if conflict {
+                std::fs::write(&path, b"new data").unwrap();
+            }
+            drop(quarantine);
+            if conflict {
+                assert_eq!(std::fs::read(&path).unwrap(), b"new data");
+                assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+            } else {
+                assert_eq!(std::fs::read(&path).unwrap(), original);
+                assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn cooperative_locks_fail_closed_instead_of_waiting() {
+        let (_directory, policy, path) = fixture();
+        let _held = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        assert!(matches!(preflight(&policy, &[path]), Err(Error::Busy)));
+    }
+
+    #[test]
+    fn extended_acls_cannot_bypass_installation_write_checks() {
+        let (_directory, _policy, path) = fixture();
+        let file = File::open(&path).unwrap();
+        no_write_acl(&file, None).unwrap();
+        assert!(
+            std::process::Command::new("/bin/chmod")
+                .args(["+a", "everyone allow read", &path])
+                .status()
+                .unwrap()
+                .success()
+        );
+        no_write_acl(&file, None).unwrap();
+        assert!(
+            std::process::Command::new("/bin/chmod")
+                .args(["+a", "everyone allow write", &path])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(matches!(no_write_acl(&file, None), Err(Error::Denied)));
+    }
+
+    #[test]
+    fn system_executable_satisfies_root_ancestor_and_acl_checks() {
+        open_absolute(Path::new("/usr/bin/true"), false, Some(0)).unwrap();
+    }
+}

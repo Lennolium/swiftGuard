@@ -1,0 +1,355 @@
+# Independently authored local checks, not a vendored Registry ruleset.
+# Common checks follow the CWE guidance linked in their metadata.
+# Project checks protect selected regressions, not complete trust proofs.
+rules:
+  - id: python-shell-command
+    languages: [python]
+    severity: WARNING
+    message: Shell execution requires a reviewed trust boundary; prefer argv.
+    metadata:
+      cwe: CWE-78
+    pattern-either:
+      - pattern: subprocess.$METHOD(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+  - id: python-dynamic-code
+    languages: [python]
+    severity: WARNING
+    message: Review dynamic code execution; do not evaluate external input.
+    metadata:
+      cwe: CWE-95
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: python-pickle-input
+    languages: [python]
+    severity: WARNING
+    message: Pickle input can execute code; use a validated data format.
+    metadata:
+      cwe: CWE-502
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+  - id: rust-shell-command
+    languages: [rust]
+    severity: WARNING
+    message: Review shell execution; prefer a fixed executable and argv.
+    metadata:
+      cwe: CWE-78
+    pattern-either:
+      - pattern: Command::new("sh")
+      - pattern: Command::new("/bin/sh")
+      - pattern: Command::new("bash")
+      - pattern: Command::new("/bin/bash")
+      - pattern: Command::new("zsh")
+      - pattern: Command::new("/bin/zsh")
+  - id: rust-unchecked-utf8
+    languages: [rust]
+    severity: WARNING
+    message: Validate UTF-8 before interpreting external bytes as text.
+    metadata:
+      cwe: CWE-20
+    pattern-either:
+      - pattern: std::str::from_utf8_unchecked(...)
+      - pattern: String::from_utf8_unchecked(...)
+  - id: python-unverified-tls-context
+    languages: [python]
+    severity: ERROR
+    message: Use ssl.create_default_context; do not bypass certificate checks.
+    metadata:
+      cwe: CWE-295
+      references: [https://cwe.mitre.org/data/definitions/295.html]
+    pattern: ssl._create_unverified_context(...)
+  - id: python-tls-certificates-disabled
+    languages: [python]
+    severity: ERROR
+    message: TLS connections must verify the server certificate.
+    metadata:
+      cwe: CWE-295
+    pattern: $CONTEXT.verify_mode = ssl.CERT_NONE
+  - id: python-tls-hostname-disabled
+    languages: [python]
+    severity: ERROR
+    message: Keep TLS hostname verification enabled.
+    metadata:
+      cwe: CWE-297
+    pattern: $CONTEXT.check_hostname = False
+  - id: python-http-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: Do not disable certificate verification in HTTP clients.
+    metadata:
+      cwe: CWE-295
+    pattern-either:
+      - pattern: requests.$METHOD(..., verify=False, ...)
+      - pattern: httpx.$METHOD(..., verify=False, ...)
+      - pattern: httpx.Client(..., verify=False, ...)
+      - pattern: httpx.AsyncClient(..., verify=False, ...)
+  - id: python-qt-tls-errors-ignored
+    languages: [python]
+    severity: ERROR
+    message: Abort Qt network replies on TLS errors; do not ignore them.
+    metadata:
+      cwe: CWE-295
+    pattern: $REPLY.ignoreSslErrors(...)
+  - id: python-unsafe-yaml
+    languages: [python]
+    severity: WARNING
+    message: Use yaml.safe_load or SafeLoader for untrusted YAML.
+    metadata:
+      cwe: CWE-502
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load($DATA, yaml.SafeLoader)
+          - pattern-not: yaml.load($DATA, yaml.CSafeLoader)
+  - id: python-racy-temporary-name
+    languages: [python]
+    severity: WARNING
+    message: Create temporary files atomically with mkstemp or TemporaryFile.
+    metadata:
+      cwe: CWE-377
+      references: [https://cwe.mitre.org/data/definitions/377.html]
+    pattern: tempfile.mktemp(...)
+  - id: python-unfiltered-tar-extraction
+    languages: [python]
+    severity: WARNING
+    message: Use the data extraction filter and review archive destinations.
+    metadata:
+      cwe: CWE-22
+    patterns:
+      - pattern-inside: |
+          with tarfile.open(...) as $ARCHIVE:
+              ...
+      - pattern-either:
+          - pattern: $ARCHIVE.extract(...)
+          - pattern: $ARCHIVE.extractall(...)
+      - pattern-not: $ARCHIVE.extract(..., filter="data", ...)
+      - pattern-not: $ARCHIVE.extractall(..., filter="data", ...)
+      - pattern-not: $ARCHIVE.extract(..., filter=tarfile.data_filter, ...)
+      - pattern-not: $ARCHIVE.extractall(..., filter=tarfile.data_filter, ...)
+  - id: python-ecb-encryption
+    languages: [python]
+    severity: ERROR
+    message: ECB leaks plaintext structure; use authenticated encryption.
+    metadata:
+      cwe: CWE-327
+    pattern: cryptography.hazmat.primitives.ciphers.modes.ECB(...)
+  - id: python-fixed-aead-nonce
+    languages: [python]
+    severity: ERROR
+    message: AES-GCM and ChaCha20-Poly1305 require a unique nonce per key.
+    metadata:
+      cwe: CWE-323
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $CIPHER = cryptography.hazmat.primitives.ciphers.aead.AESGCM(...)
+              ...
+          - pattern-inside: |
+              $CIPHER = cryptography.hazmat.primitives.ciphers.aead.ChaCha20Poly1305(...)
+              ...
+      - pattern: $CIPHER.encrypt($NONCE, ...)
+      - metavariable-regex:
+          metavariable: $NONCE
+          regex: '^(b["'']|bytes\(12\))'
+  - id: python-world-writable-mode
+    languages: [python]
+    severity: ERROR
+    message: Do not make runtime files or directories world-writable.
+    metadata:
+      cwe: CWE-732
+    pattern-either:
+      - pattern: os.chmod($PATH, 0o777, ...)
+      - pattern: os.chmod($PATH, 0o666, ...)
+      - pattern: os.fchmod($FD, 0o777)
+      - pattern: os.fchmod($FD, 0o666)
+      - pattern: $PATH.chmod(0o777)
+      - pattern: $PATH.chmod(0o666)
+  - id: python-environment-executable
+    languages: [python]
+    severity: WARNING
+    message: Do not let environment input choose an executable without validation.
+    metadata:
+      cwe: CWE-426
+    mode: taint
+    pattern-sources:
+      - pattern: os.getenv(...)
+      - pattern: os.environ.get(...)
+      - pattern: os.environ[$KEY]
+    pattern-sinks:
+      - patterns:
+          - pattern: subprocess.$METHOD([$PROGRAM, ...], ...)
+          - focus-metavariable: $PROGRAM
+      - patterns:
+          - pattern: subprocess.$METHOD($PROGRAM, ...)
+          - pattern-not: subprocess.$METHOD([...], ...)
+          - focus-metavariable: $PROGRAM
+  - id: swiftguard-update-redirect-policy
+    languages: [python]
+    severity: ERROR
+    message: Update checks must keep redirects manual, preserving the fixed endpoint.
+    metadata:
+      category: security
+      cwe: CWE-601
+    paths:
+      include: ["/core/platform/updates.py", "**/core/platform/updates.py"]
+    pattern-either:
+      - pattern: $REQUEST.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
+      - pattern: $REQUEST.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.SameOriginRedirectPolicy)
+      - pattern: $REQUEST.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.UserVerifiedRedirectPolicy)
+  - id: swiftguard-update-version-disclosure
+    languages: [python]
+    severity: WARNING
+    message: Keep the update User-Agent fixed; do not disclose the installed version.
+    metadata:
+      category: privacy
+    paths:
+      include: ["/core/platform/updates.py", "**/core/platform/updates.py"]
+    pattern: $REQUEST.setRawHeader(b"User-Agent", f"...{CURRENT_VERSION}...".encode(...))
+  - id: swiftguard-helper-forced-simulation
+    languages: [python]
+    severity: ERROR
+    message: The production helper client must not force the simulation trust bypass.
+    metadata:
+      category: security
+      cwe: CWE-287
+    paths:
+      include: ["/core/platform/helper_client.py", "**/core/platform/helper_client.py"]
+    pattern: $CALL(..., simulation=True, ...)
+  - id: swiftguard-helper-json-validation
+    languages: [python]
+    severity: ERROR
+    message: Helper JSON must reject duplicate keys and non-JSON constants.
+    metadata:
+      category: security
+      cwe: CWE-20
+    paths:
+      include: ["/core/platform/helper_client.py", "**/core/platform/helper_client.py"]
+    patterns:
+      - pattern: json.loads(...)
+      - pattern-not: json.loads(..., object_pairs_hook=$HOOK, parse_constant=$CONSTANT, ...)
+  - id: swiftguard-unbounded-security-read
+    languages: [python]
+    severity: ERROR
+    message: Bound helper frames and configuration reads before decoding.
+    metadata:
+      category: security
+      cwe: CWE-400
+    paths:
+      include:
+        - "/core/platform/helper_client.py"
+        - "**/core/platform/helper_client.py"
+        - "/core/storage/settings.py"
+        - "**/core/storage/settings.py"
+    pattern-either:
+      - pattern: $STREAM.read()
+      - pattern: $STREAM.read(-1)
+      - pattern: $STREAM.readexactly(-1)
+  - id: swiftguard-blocking-qt-process-wait
+    languages: [python]
+    severity: WARNING
+    message: UI and protection paths require asynchronous process completion.
+    metadata:
+      category: reliability
+      cwe: CWE-400
+    paths:
+      include:
+        - "/presentation/**/*.py"
+        - "**/presentation/**/*.py"
+        - "/core/protection/**/*.py"
+        - "**/core/protection/**/*.py"
+    pattern-either:
+      - pattern: $PROCESS.waitForFinished(...)
+      - pattern: $PROCESS.waitForStarted(...)
+  - id: rust-unchecked-c-string
+    languages: [rust]
+    severity: ERROR
+    message: Validate interior NUL bytes before passing strings to native APIs.
+    metadata:
+      cwe: CWE-20
+    pattern: std::ffi::CString::from_vec_unchecked(...)
+  - id: rust-unchecked-option-result
+    languages: [rust]
+    severity: ERROR
+    message: Unchecked unwrap invokes undefined behavior for None or Err.
+    metadata:
+      cwe: CWE-908
+    pattern: $VALUE.unwrap_unchecked()
+  - id: rust-world-writable-mode
+    languages: [rust]
+    severity: ERROR
+    message: Do not make helper runtime files or directories world-writable.
+    metadata:
+      cwe: CWE-732
+    pattern-either:
+      - pattern: std::fs::Permissions::from_mode(0o777)
+      - pattern: std::fs::Permissions::from_mode(0o666)
+      - pattern: $OPTIONS.mode(0o777)
+      - pattern: $OPTIONS.mode(0o666)
+  - id: swiftguard-helper-open-no-follow
+    languages: [rust]
+    severity: ERROR
+    message: Keep O_NOFOLLOW in the descriptor-relative helper open primitive.
+    metadata:
+      category: security
+      cwe: CWE-61
+    paths:
+      include: ["**/filesystem.rs"]
+    patterns:
+      - pattern-inside: |
+          fn open_at(...) -> $RETURN {
+              ...
+          }
+      - pattern: libc::openat($PARENT, $NAME, $FLAGS, $MODE)
+      - metavariable-regex:
+          metavariable: $FLAGS
+          regex: '^(?![\s\S]*O_NOFOLLOW)[\s\S]*$'
+  - id: swiftguard-helper-open-close-on-exec
+    languages: [rust]
+    severity: ERROR
+    message: Keep O_CLOEXEC so helper file descriptors do not leak to children.
+    metadata:
+      category: security
+      cwe: CWE-403
+    paths:
+      include: ["**/filesystem.rs"]
+    patterns:
+      - pattern-inside: |
+          fn open_at(...) -> $RETURN {
+              ...
+          }
+      - pattern: libc::openat($PARENT, $NAME, $FLAGS, $MODE)
+      - metavariable-regex:
+          metavariable: $FLAGS
+          regex: '^(?![\s\S]*O_CLOEXEC)[\s\S]*$'
+  - id: swiftguard-worker-inherited-environment
+    languages: [rust]
+    severity: ERROR
+    message: The filesystem worker function must explicitly clear its environment.
+    metadata:
+      category: security
+      cwe: CWE-426
+      limitations: Presence check only; does not prove execution order or coverage.
+    paths:
+      include: ["**/actions.rs"]
+    patterns:
+      - pattern: |
+          fn worker_with_executable(...) -> $RETURN {
+              ...
+          }
+      - pattern-not: |
+          fn worker_with_executable(...) -> $RETURN {
+              ...
+              $PROCESS.env_clear();
+              ...
+          }
+      - pattern-not: |
+          fn worker_with_executable(...) -> $RETURN {
+              ...
+              $PROCESS. ... .env_clear(). ... ;
+              ...
+          }

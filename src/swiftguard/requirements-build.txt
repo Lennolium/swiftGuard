@@ -1,0 +1,6 @@
+-r requirements.txt
+-r requirements-test.txt
+Nuitka>=4.3.5,<5
+ordered-set>=4.1,<5
+zstandard>=0.25,<1
+coverage>=7.17,<8

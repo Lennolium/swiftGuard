@@ -1,0 +1,4 @@
+# ruleid: swiftguard-blocking-qt-process-wait
+process.waitForFinished(3000)
+# ok: swiftguard-blocking-qt-process-wait
+process.finished.connect(completed)

@@ -1,0 +1,801 @@
+#!/usr/bin/env python3
+
+"""
+storage/test_settings.py: Verify encrypted settings persistence.
+
+Use isolated files and an in-memory password store. Never access the
+real Keychain or production configuration.
+"""
+
+from __future__ import annotations
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+# Imports.
+import hashlib
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+from core.exceptions import ConfigurationIntegrityError
+from core.protection.model import Device, DeviceIdentity, ProtectionModel
+from core.protection.monitor import usb_devices
+from core.storage.preferences import (
+    Preferences,
+    decode_preferences,
+    encode_preferences,
+)
+from core.storage.settings import (
+    CONFIGURATION_ACCOUNT,
+    ConfigurationStore,
+    SettingsTransferError,
+    read_settings,
+)
+from tests.core.protection.test_monitor import snapshot
+
+
+class MemoryPasswords:
+    """
+    Keep fixture keys in memory and record every attempted key write.
+    """
+
+    def __init__(self) -> None:
+        """
+        Initialize an empty fixture store.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.values: dict[tuple[str, str], str] = {}
+        self.writes: list[tuple[str, str]] = []
+
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Retrieve an existing fixture value.
+
+        :param service: Fixture service name.
+        :type service: str
+        :param username: Fixture account name.
+        :type username: str
+        :return: Stored fixture value, if present.
+        :rtype: str or None
+        """
+
+        return self.values.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        """
+        Record a fixture write without accessing the OS.
+
+        :param service: Fixture service name.
+        :type service: str
+        :param username: Fixture account name.
+        :type username: str
+        :param password: Fixture secret value.
+        :type password: str
+        :return: None.
+        :rtype: None
+        """
+
+        self.writes.append((service, username))
+        self.values[service, username] = password
+
+
+class ConfigurationStoreTests(unittest.TestCase):
+    """
+    Exercise current settings persistence and fail-closed behavior.
+    """
+
+    def test_approval_requires_identity_even_without_assertions(self) -> None:
+        """
+        Refuse to resolve an unidentified device as approved.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        device = Device("Unknown", "USB", "", True)
+        self.assertFalse(store.is_approved(device))
+        with self.assertRaisesRegex(ValueError, "identity is required"):
+            store.resolve_approval(device)
+
+    def test_forgotten_device_rows_are_optional_and_strictly_typed(
+        self,
+    ) -> None:
+        """
+        Read old settings and reject malformed presentation filters.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        del encoded["forgotten_device_rows"]
+        self.assertEqual(
+            decode_preferences({"Redesign": encoded}).forgotten_device_rows,
+            (),
+        )
+        for value in ("device", [1], [""], ["bad\x00name"]):
+            with self.subTest(value=value):
+                encoded["forgotten_device_rows"] = value
+                with self.assertRaises((ValueError, TypeError)):
+                    decode_preferences({"Redesign": encoded})
+        encoded["forgotten_device_rows"] = ["B", "A", "B"]
+        decoded = decode_preferences({"Redesign": encoded})
+        self.assertEqual(decoded.forgotten_device_rows, ("A", "B"))
+        self.assertEqual(decoded.approvals, ())
+        self.assertEqual(decoded.dead_man_switches, ())
+
+    def test_first_start_defaults_preserve_saved_choices(self) -> None:
+        """
+        Apply new defaults only when no authenticated document exists.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from dataclasses import replace
+
+        store = self.store()
+        self.assertFalse(store.preferences.rule.email)
+        self.assertFalse(store.preferences.require_auth)
+        self.assertTrue(store.preferences.countdown_sound)
+        self.assertFalse(store.preferences.armed)
+        self.assertFalse(store.preferences.setup_completed)
+        store.update(
+            preferences=replace(
+                store.preferences,
+                rule=replace(store.preferences.rule, email=True),
+                require_auth=True,
+                countdown_sound=False,
+            )
+        )
+        restored = self.store()
+        self.assertTrue(restored.preferences.rule.email)
+        self.assertTrue(restored.preferences.require_auth)
+        self.assertFalse(restored.preferences.countdown_sound)
+
+    def setUp(self) -> None:
+        """
+        Create private temporary configuration paths and fixture keys.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.path = self.root / "settings" / "swiftguard.enc"
+        self.passwords = MemoryPasswords()
+
+    def test_dead_man_switch_persists_and_excludes_approval(self) -> None:
+        """
+        Commit policies atomically and retain disconnected rows.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        devices = usb_devices(snapshot())
+        first = devices[0]
+        second = Device(
+            "Fixture network",
+            "Wi-Fi",
+            "en7",
+            True,
+            DeviceIdentity("Wi-Fi", (("name", "Fixture network"),)),
+        )
+        store.update(approval=(first, True))
+        store.update(dead_man_switch=(first, True))
+        self.assertFalse(store.is_approved(first))
+        self.assertEqual(store.preferences.approvals, ())
+        reloaded = self.store()
+        self.assertEqual(
+            reloaded.preferences.dead_man_switches,
+            (replace(first, connected=False),),
+        )
+        reloaded.update(dead_man_switch=(second, True))
+        self.assertEqual(len(reloaded.preferences.dead_man_switches), 2)
+        reloaded.update(approval=(first, True))
+        self.assertTrue(reloaded.is_approved(first))
+        self.assertEqual(
+            reloaded.preferences.dead_man_switches,
+            (replace(second, connected=False),),
+        )
+        reloaded.update(dead_man_switch=(second, False))
+        self.assertFalse(reloaded.is_approved(second))
+        self.assertEqual(self.store().preferences.dead_man_switches, ())
+
+    def store(self) -> ConfigurationStore:
+        """
+        Open the isolated current configuration.
+
+        :return: Configuration store with in-memory key storage.
+        :rtype: ConfigurationStore
+        """
+
+        return ConfigurationStore(self.path, self.passwords)
+
+    def test_dead_man_switch_schema_and_failed_edit_fail_closed(self) -> None:
+        """
+        Reject conflicting policies and never publish an unsaved switch.
+
+        :return: None.
+        :rtype: None
+        """
+
+        device = usb_devices(snapshot())[0]
+        for value in (None, {}, "device", [False]):
+            extension = encode_preferences(Preferences())
+            extension["dead_man_switches"] = value
+            with (
+                self.subTest(value=value),
+                self.assertRaises((TypeError, ValueError, KeyError)),
+            ):
+                decode_preferences({"Redesign": extension})
+        conflicting = encode_preferences(
+            Preferences(approvals=(device,), dead_man_switches=(device,))
+        )
+        with self.assertRaises(ValueError):
+            decode_preferences({"Redesign": conflicting})
+        store = self.store()
+        model = ProtectionModel(configuration_store=store)
+        self.addCleanup(model.close)
+        model.devices[device.name] = device
+        model.set_trusted(device.name, True)
+        with patch.object(store, "write", side_effect=OSError("fixture")):
+            model.set_dead_man_switch(device.name, True)
+        self.assertIn(device.name, model.trusted)
+        self.assertNotIn(device.name, model.dead_man_switches)
+        self.assertTrue(model.configuration_error)
+
+    def test_dead_man_switch_restart_and_usb_port_changes(self) -> None:
+        """
+        Restore switches and match devices on another USB port.
+
+        :return: None.
+        :rtype: None
+        """
+
+        device = usb_devices(snapshot())[0]
+        store = self.store()
+        store.update(dead_man_switch=(device, True))
+        model = ProtectionModel(configuration_store=self.store())
+        self.addCleanup(model.close)
+        self.assertIn(device.name, model.dead_man_switches)
+        self.assertFalse(model.devices[device.name].connected)
+        assert device.identity is not None
+        attributes = dict(device.identity.attributes)
+        attributes["location"] = "different port"
+        moved = replace(
+            device,
+            name="Same device on new port",
+            identity=DeviceIdentity("USB", tuple(attributes.items())),
+        )
+        model.enable_usb_observation()
+        model.armed = True
+        model.apply_usb_snapshot((moved,))
+        self.assertIn(moved.name, model.dead_man_switches)
+        self.assertFalse(model.alarm)
+        model.apply_usb_snapshot(())
+        self.assertTrue(model.alarm)
+
+    def write_document(self, document: dict[str, object]) -> bytes:
+        """
+        Replace the fixture ciphertext and its integrity anchor.
+
+        :param document: JSON-compatible test document.
+        :type document: dict[str, object]
+        :return: Encrypted fixture bytes.
+        :rtype: bytes
+        """
+
+        key = self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT]
+        contents = Fernet(key.encode()).encrypt(json.dumps(document).encode())
+        self.path.write_bytes(contents)
+        self.passwords.values["swiftGuard-hash", CONFIGURATION_ACCOUNT] = (
+            hashlib.blake2b(contents, person=b"swiftGuard-2024").hexdigest()
+        )
+        return contents
+
+    def test_empty_configuration_uses_defaults_until_first_update(
+        self,
+    ) -> None:
+        """
+        Start with defaults without writes and persist only on change.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        self.assertEqual(
+            store.preferences,
+            replace(Preferences(), armed=False, setup_completed=False),
+        )
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.passwords.writes, [])
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        restored = self.store()
+        self.assertFalse(restored.preferences.sensors["USB"])
+        self.assertEqual(
+            self.passwords.writes,
+            [
+                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
+                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+            ],
+        )
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_retired_sleep_selection_migrates_without_rewriting_on_read(
+        self,
+    ) -> None:
+        """
+        Load the retired selection as Hibernate without altering
+        history.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        original = replace(Preferences().rule, action="Sleep")
+        document = encode_preferences(replace(Preferences(), rule=original))
+        self.write_document({"Redesign": document})
+        before = self.path.read_bytes()
+        with self.assertLogs("core.protection.model", level="WARNING"):
+            reopened = self.store()
+        self.assertEqual(reopened.preferences.rule.action, "Hibernate")
+        self.assertEqual(original.action, "Sleep")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_retired_lock_selection_migrates_without_enabling_power(
+        self,
+    ) -> None:
+        """
+        Read old screen-lock settings safely without rewriting history.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        original = replace(Preferences().rule, action="Lock screen")
+        document = encode_preferences(replace(Preferences(), rule=original))
+        self.write_document({"Redesign": document})
+        before = self.path.read_bytes()
+        with self.assertLogs("core.protection.model", level="WARNING"):
+            reopened = self.store()
+        self.assertEqual(reopened.preferences.rule.action, "Log only")
+        self.assertEqual(original.action, "Lock screen")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_redesign_schema_ignores_old_sections_and_preserves_unknowns(
+        self,
+    ) -> None:
+        """
+        Load Redesign v1 values and preserve unrelated document data.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(
+            preferences=replace(
+                store.preferences,
+                sensors={**store.preferences.sensors, "USB": False},
+                rule=replace(store.preferences.rule, action="Hibernate"),
+            )
+        )
+        document = encode_preferences(store.preferences)
+        full_document: dict[str, object] = {
+            "Redesign": document,
+            "Monitoring": {"usb_enabled": True, "action": "hibernate"},
+            "E-Mail": {"smtp_password": "old-secret"},
+            "Whitelist": {"usb": [{"allowed": True}]},
+            "Shred": {"shred_enabled": True, "shred_paths": ["/old"]},
+            "Unknown": {"retained": [1, None, "value"]},
+        }
+        self.write_document(full_document)
+        reopened = self.store()
+        self.assertFalse(reopened.preferences.sensors["USB"])
+        self.assertEqual(reopened.preferences.rule.action, "Hibernate")
+        self.assertFalse(reopened.preferences.shred_enabled)
+        self.assertEqual(reopened.preferences.shred_paths, ())
+        device = usb_devices(snapshot())[0]
+        self.assertFalse(reopened.is_approved(device))
+        reopened.update(
+            sensors={**reopened.preferences.sensors, "Bluetooth": False}
+        )
+        persisted = self.store()
+        self.assertEqual(
+            persisted.document["Unknown"], {"retained": [1, None, "value"]}
+        )
+        self.assertEqual(
+            persisted.document["Monitoring"], full_document["Monitoring"]
+        )
+        self.assertEqual(
+            persisted.document["Whitelist"], full_document["Whitelist"]
+        )
+        self.assertFalse(persisted.preferences.sensors["Bluetooth"])
+        self.assertNotIn(b"old-secret", self.path.read_bytes())
+
+    def test_nonempty_old_only_schema_is_rejected_without_reset(self) -> None:
+        """
+        Reject old-only data rather than replacing it with defaults.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        legacy_only = {
+            "Monitoring": {"usb_enabled": True, "action": "hibernate"},
+            "Whitelist": {"usb": [{"allowed": True}]},
+            "E-Mail": {"smtp_password": "fixture secret"},
+        }
+        original = self.write_document(legacy_only)
+        writes = list(self.passwords.writes)
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.passwords.writes, writes)
+
+    def test_empty_existing_document_cannot_reset_setup(self) -> None:
+        """
+        Reject empty existing settings instead of re-entering setup.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        self.write_document({})
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+
+    def test_current_approvals_use_exact_structured_identity(self) -> None:
+        """
+        Persist current approvals and revoke only their exact identity.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        device = usb_devices(snapshot())[0]
+        store.update(approval=(device, True))
+        reopened = self.store()
+        self.assertTrue(
+            reopened.is_approved(replace(device, name="New label"))
+        )
+        self.assertFalse(
+            reopened.is_approved(usb_devices(snapshot(serial="other"))[0])
+        )
+        self.assertFalse(
+            reopened.is_approved(Device(device.name, "USB", "", True))
+        )
+        reopened.update(approval=(device, False))
+        self.assertFalse(self.store().is_approved(device))
+
+    def test_usb_approval_follows_device_across_ports_and_revocation(
+        self,
+    ) -> None:
+        """
+        Match stored USB approvals without the bus location.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for serial in ("serial-1", ""):
+            with self.subTest(serial=serial):
+                store = self.store()
+                original = usb_devices(snapshot(serial=serial))[0]
+                assert original.identity is not None
+                moved = replace(
+                    original,
+                    name="Moved device",
+                    identity=replace(
+                        original.identity,
+                        attributes=tuple(
+                            (key, "other-port" if key == "location" else value)
+                            for key, value in original.identity.attributes
+                        ),
+                    ),
+                )
+                store.update(approval=(original, True))
+                self.assertTrue(store.is_approved(moved))
+                store.update(approval=(moved, False))
+                self.assertFalse(self.store().is_approved(original))
+
+    def test_shredding_preferences_round_trip_in_redesign_schema(self) -> None:
+        """
+        Persist editable shredding paths only in the current schema.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(
+            preferences=replace(
+                store.preferences,
+                shred_enabled=True,
+                shred_paths=("/private/fixture-file", "/private/folder"),
+                shred_force=True,
+                shred_access_notice_hidden=True,
+            )
+        )
+        restored = self.store()
+        self.assertTrue(restored.preferences.shred_enabled)
+        self.assertTrue(restored.preferences.shred_force)
+        self.assertTrue(restored.preferences.shred_access_notice_hidden)
+        self.assertEqual(
+            restored.preferences.shred_paths,
+            ("/private/fixture-file", "/private/folder"),
+        )
+        self.assertNotIn(b"/private/fixture-file", self.path.read_bytes())
+
+    def test_access_guidance_defaults_visible_and_requires_boolean(
+        self,
+    ) -> None:
+        """
+        Keep legacy preferences compatible without inferring access.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.storage.preferences import decode_preferences
+
+        document = encode_preferences(Preferences())
+        shred = document["shred"]
+        assert isinstance(shred, dict)
+        del shred["access_notice_hidden"]
+        self.assertFalse(
+            decode_preferences(
+                {"Redesign": document}
+            ).shred_access_notice_hidden
+        )
+        for invalid in ("true", 1, None):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                shred["access_notice_hidden"] = invalid
+                decode_preferences({"Redesign": document})
+
+    def test_missing_or_changed_anchor_fails_closed(self) -> None:
+        """
+        Reject missing and mismatched integrity anchors.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        ciphertext = self.path.read_bytes()
+        entry = ("swiftGuard-hash", CONFIGURATION_ACCOUNT)
+        original_anchor = self.passwords.values[entry]
+        for anchor in (None, "wrong", "not-ascii-ä"):
+            with self.subTest(anchor=anchor):
+                if anchor is None:
+                    self.passwords.values.pop(entry, None)
+                else:
+                    self.passwords.values[entry] = anchor
+                with self.assertRaises(SettingsTransferError):
+                    self.store()
+        self.passwords.values[entry] = original_anchor
+        self.assertEqual(self.path.read_bytes(), ciphertext)
+
+    def test_missing_or_corrupt_key_and_malformed_json_are_not_reset(
+        self,
+    ) -> None:
+        """
+        Reject absent keys, wrong keys and malformed authenticated JSON.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        ciphertext = self.path.read_bytes()
+        key_entry = ("swiftGuard-key", CONFIGURATION_ACCOUNT)
+        original_key = self.passwords.values[key_entry]
+        self.passwords.values.pop(key_entry)
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+        self.passwords.values[key_entry] = Fernet.generate_key().decode()
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+        self.passwords.values[key_entry] = original_key
+        for plaintext in (b"not-json", b"[]", b"\xff"):
+            with self.subTest(plaintext=plaintext):
+                malformed = Fernet(original_key.encode()).encrypt(plaintext)
+                self.path.write_bytes(malformed)
+                self.passwords.values[
+                    "swiftGuard-hash", CONFIGURATION_ACCOUNT
+                ] = hashlib.blake2b(
+                    malformed, person=b"swiftGuard-2024"
+                ).hexdigest()
+                with self.assertRaises(SettingsTransferError):
+                    self.store()
+        self.assertEqual(
+            self.passwords.writes,
+            [
+                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
+                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+            ],
+        )
+        self.assertNotEqual(self.path.read_bytes(), ciphertext)
+
+    def test_bad_anchor_is_detected_before_decryption(self) -> None:
+        """
+        Report integrity failure before attempting decryption.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        self.path.write_bytes(self.path.read_bytes()[:-1] + b"!")
+        with self.assertRaises(ConfigurationIntegrityError):
+            read_settings(self.path, self.passwords)
+
+    def test_symlink_and_missing_file_with_keys_are_rejected(self) -> None:
+        """
+        Do not follow symlinks or initialize over missing keyed data.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        alias = self.root / "alias.enc"
+        alias.symlink_to(self.path)
+        with self.assertRaises(OSError):
+            read_settings(alias, self.passwords)
+        self.path.unlink()
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+        self.assertEqual(
+            self.passwords.writes,
+            [
+                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
+                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+            ],
+        )
+
+    def test_competing_writers_and_deleted_configuration_fail_closed(
+        self,
+    ) -> None:
+        """
+        Reject stale writers and missing files without resetting keys.
+
+        :return: None.
+        :rtype: None
+        """
+
+        first = self.store()
+        first.update(sensors={**first.preferences.sensors, "USB": False})
+        second = self.store()
+        first.update(sensors={**first.preferences.sensors, "Wi-Fi": False})
+        ciphertext = self.path.read_bytes()
+        with self.assertRaises(SettingsTransferError):
+            second.update(
+                sensors={**second.preferences.sensors, "Bluetooth": False}
+            )
+        self.assertEqual(self.path.read_bytes(), ciphertext)
+        self.path.unlink()
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+
+    def test_anchor_write_failure_blocks_reopen_without_reset(self) -> None:
+        """
+        Surface interrupted file and Keychain writes without resetting.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        store = self.store()
+        original = store.preferences
+        with (
+            patch.object(
+                self.passwords,
+                "set_password",
+                side_effect=SettingsTransferError("fixture Keychain failure"),
+            ),
+            self.assertRaises(SettingsTransferError),
+        ):
+            store.update(sensors={**original.sensors, "Bluetooth": False})
+        self.assertEqual(store.preferences, original)
+        self.assertTrue(store.failed)
+        self.assertTrue(self.path.exists())
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+
+    def test_failed_save_does_not_publish_model_or_approval_changes(
+        self,
+    ) -> None:
+        """
+        Keep model state unchanged when settings cannot be committed.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        model = ProtectionModel(configuration_store=store)
+        self.addCleanup(model.close)
+        device = usb_devices(snapshot())[0]
+        model.devices[device.name] = device
+        failures: list[str] = []
+        model.configuration_failed.connect(failures.append)
+        with patch.object(
+            store, "write", side_effect=OSError("fixture failure")
+        ):
+            model.set_sensor("USB", False)
+            model.set_trusted(device.name, True)
+        self.assertTrue(model.sensors["USB"])
+        self.assertNotIn(device.name, model.trusted)
+        self.assertEqual(model.events, [])
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(store.failed)
+
+    def test_live_development_does_not_seed_fixture_approvals(self) -> None:
+        """
+        Keep simulation separate from live devices and saved approvals.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        model = ProtectionModel(
+            simulation_enabled=True, configuration_store=store
+        )
+        self.addCleanup(model.close)
+        self.assertEqual(model.devices, {})
+        self.assertEqual(model.events, [])
+        model.enable_usb_observation()
+        model.apply_usb_snapshot(usb_devices(snapshot()))
+        live = dict(model.devices)
+        model.simulate("trusted_usb")
+        for key, device in live.items():
+            self.assertEqual(model.devices[key], device)
+        model.apply_usb_snapshot(usb_devices(snapshot()))
+        self.assertTrue(model.devices["DataTraveler"].connected)
+        model.set_trusted("Demo Device", True)
+        self.assertEqual(store.preferences.approvals, ())
+        self.assertEqual(self.passwords.writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

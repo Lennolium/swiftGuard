@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="200" viewBox="0 0 900 200" role="img" aria-labelledby="title description">
+  <title id="title">Installation overview</title>
+  <desc id="description">Verify the release, approve installation, then review settings before enabling protection.</desc>
+  <rect width="900" height="200" rx="18" fill="#f5f6f8"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, sans-serif">
+    <text x="32" y="39" font-size="21" font-weight="600" fill="#22282f">From download to setup</text>
+    <g fill="#fff" stroke="#dce1e7" stroke-width="2">
+      <rect x="30" y="62" width="260" height="106" rx="12"/>
+      <rect x="320" y="62" width="260" height="106" rx="12"/>
+      <rect x="610" y="62" width="260" height="106" rx="12"/>
+    </g>
+    <g fill="#236aa6" font-size="16" font-weight="600">
+      <text x="48" y="100">1 · Verify</text>
+      <text x="338" y="100">2 · Install</text>
+      <text x="628" y="100">3 · Set up</text>
+    </g>
+    <g fill="#22282f" font-size="15">
+      <text x="48" y="133">Authenticate key and PKG</text>
+      <text x="338" y="133">Review and authorize</text>
+      <text x="628" y="133">Review before enabling</text>
+    </g>
+  </g>
+</svg>

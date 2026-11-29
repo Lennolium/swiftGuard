@@ -1,0 +1,6 @@
+fn open_at(parent: i32, name: *const i8, flags: i32, mode: u32) -> i32 {
+    // ruleid: swiftguard-helper-open-no-follow, swiftguard-helper-open-close-on-exec
+    unsafe { libc::openat(parent, name, flags, mode) }
+    // ok: swiftguard-helper-open-no-follow, swiftguard-helper-open-close-on-exec
+    unsafe { libc::openat(parent, name, flags | libc::O_NOFOLLOW | libc::O_CLOEXEC, mode) }
+}

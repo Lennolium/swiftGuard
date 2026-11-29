@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "uid": 501,
+  "gid": 20,
+  "identity": {
+    "mode": "development_user",
+    "acknowledge_same_user_trust": true
+  },
+  "allow_shutdown": false,
+  "allow_hibernate": false,
+  "allow_exit": true,
+  "filesystem_roots": [],
+  "max_bytes": 1073741824,
+  "max_entries": 256,
+  "action_timeout_seconds": 120
+}

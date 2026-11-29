@@ -1,0 +1,601 @@
+//! Production request authentication. This layer does not encrypt socket traffic.
+
+use crate::protocol::{Command, Request};
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::sync::Mutex;
+
+const DOMAIN: &[u8] = b"swiftGuard/helper-request/v1\0";
+pub(crate) const MAX_PAYLOAD: usize = 32_000;
+const MAX_RECORD: u64 = 512;
+static ENROLLMENT: Mutex<()> = Mutex::new(());
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    signing: u32,
+    sequence: u64,
+    public_key: String,
+    payload: String,
+    signature: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    version: u32,
+    uid: u32,
+    public_key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Permit {
+    version: u32,
+    uid: u32,
+}
+
+pub(crate) struct Connection {
+    challenge: [u8; 32],
+    sequence: u64,
+    key: Option<Vec<u8>>,
+}
+
+impl Connection {
+    pub(crate) fn new() -> Result<Self> {
+        let mut challenge = [0; 32];
+        native::random(&mut challenge)?;
+        Ok(Self {
+            challenge,
+            sequence: 0,
+            key: None,
+        })
+    }
+
+    pub(crate) fn challenge(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(&serde_json::json!({
+            "signing": 1, "challenge": hex(&self.challenge), "sequence": 0
+        }))
+        .map_err(|_| Error::Invalid)
+    }
+
+    pub(crate) fn verify(&mut self, frame: &[u8]) -> Result<(Request, Vec<u8>)> {
+        let envelope: Envelope = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
+        if envelope.signing != 1
+            || self.sequence != envelope.sequence
+            || envelope.payload.is_empty()
+            || envelope.payload.len() > MAX_PAYLOAD * 2
+        {
+            return Err(Error::Denied);
+        }
+        let key = unhex(&envelope.public_key, 65)?;
+        if key.len() != 65
+            || key[0] != 4
+            || self.key.as_ref().is_some_and(|previous| previous != &key)
+        {
+            return Err(Error::Denied);
+        }
+        let payload = unhex(&envelope.payload, MAX_PAYLOAD)?;
+        let signature = unhex(&envelope.signature, 72)?;
+        let mut message = Vec::with_capacity(DOMAIN.len() + 40 + payload.len());
+        message.extend_from_slice(DOMAIN);
+        message.extend_from_slice(&self.challenge);
+        message.extend_from_slice(&envelope.sequence.to_be_bytes());
+        message.extend_from_slice(&payload);
+        native::verify(&key, &signature, &message)?;
+        let request: Request = serde_json::from_slice(&payload).map_err(|_| Error::Invalid)?;
+        request.validate()?;
+        if self.sequence == 0 && !matches!(request.command, Command::Login { .. }) {
+            return Err(Error::Denied);
+        }
+        self.sequence = self.sequence.checked_add(1).ok_or(Error::Denied)?;
+        self.key = Some(key.clone());
+        Ok((request, key))
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdef";
+    let mut result = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        result.push(DIGITS[(byte >> 4) as usize] as char);
+        result.push(DIGITS[(byte & 15) as usize] as char);
+    }
+    result
+}
+
+fn unhex(text: &str, max: usize) -> Result<Vec<u8>> {
+    if text.len() > max * 2
+        || !text.len().is_multiple_of(2)
+        || !text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(Error::Invalid);
+    }
+    text.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
+            Ok(digit(pair[0]) * 16 + digit(pair[1]))
+        })
+        .collect()
+}
+
+pub(crate) struct Store {
+    directory: File,
+    owner: u32,
+}
+
+impl Store {
+    pub(crate) fn open() -> Result<Self> {
+        let directory =
+            crate::filesystem::open_absolute(Path::new(crate::policy::STATE), true, Some(0))?;
+        if directory.metadata()?.mode() & 0o077 != 0 {
+            return Err(Error::Denied);
+        }
+        Ok(Self {
+            directory,
+            owner: 0,
+        })
+    }
+
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let mut file = match crate::filesystem::open_at(
+            &self.directory,
+            OsStr::new(name),
+            libc::O_RDONLY | libc::O_NONBLOCK,
+            0,
+        ) {
+            Ok(file) => file,
+            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let metadata = file.metadata()?;
+        if !metadata.is_file()
+            || metadata.uid() != self.owner
+            || metadata.mode() & 0o077 != 0
+            || metadata.nlink() != 1
+            || metadata.len() > MAX_RECORD
+        {
+            return Err(Error::Denied);
+        }
+        crate::filesystem::no_write_acl(&file, None)?;
+        let mut bytes = Vec::new();
+        Read::by_ref(&mut file)
+            .take(MAX_RECORD + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_RECORD {
+            return Err(Error::Capacity);
+        }
+        Ok(Some(bytes))
+    }
+
+    /// Called only after kernel identity, signature, request validation and LOGIN checks.
+    pub(crate) fn authorize(&self, uid: u32, key: &[u8]) -> Result<()> {
+        let _lock = ENROLLMENT.lock().map_err(|_| Error::Denied)?;
+        let record = format!("request-key-{uid}.json");
+        let permit = format!("enrollment-permit-{uid}.json");
+        let pending = format!("enrollment-pending-{uid}.json");
+        let staged = format!("request-key-pending-{uid}.json");
+        // Any interrupted transaction requires explicit administrator recovery.
+        if self.read(&pending)?.is_some() || self.read(&staged)?.is_some() {
+            return Err(Error::Denied);
+        }
+        if let Some(bytes) = self.read(&record)? {
+            let saved: Record = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+            if saved.version != 1
+                || saved.uid != uid
+                || unhex(&saved.public_key, 65)? != key
+                || self.read(&permit)?.is_some()
+            {
+                return Err(Error::Denied);
+            }
+            return Ok(());
+        }
+        let bytes = self.read(&permit)?.ok_or(Error::Denied)?;
+        let approved: Permit = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+        if approved.version != 1 || approved.uid != uid || key.len() != 65 || key[0] != 4 {
+            return Err(Error::Denied);
+        }
+        rename(&self.directory, &permit, &pending)?;
+        crate::journal::full_sync(&self.directory)?;
+        let mut file = crate::filesystem::open_at(
+            &self.directory,
+            OsStr::new(&staged),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )?;
+        file.write_all(
+            &serde_json::to_vec(&Record {
+                version: 1,
+                uid,
+                public_key: hex(key),
+            })
+            .map_err(|_| Error::Invalid)?,
+        )?;
+        crate::journal::full_sync(&file)?;
+        rename(&self.directory, &staged, &record)?;
+        crate::journal::full_sync(&self.directory)?;
+        crate::filesystem::unlink_at(&self.directory, OsStr::new(&pending), false)?;
+        crate::journal::full_sync(&self.directory)?;
+        Ok(())
+    }
+}
+
+fn rename(directory: &File, from: &str, to: &str) -> Result<()> {
+    let from = std::ffi::CString::new(from).map_err(|_| Error::Invalid)?;
+    let to = std::ffi::CString::new(to).map_err(|_| Error::Invalid)?;
+    // SAFETY: Both names are fixed generated single components in the root-protected directory.
+    if unsafe {
+        libc::renameat(
+            directory.as_raw_fd(),
+            from.as_ptr(),
+            directory.as_raw_fd(),
+            to.as_ptr(),
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+mod native {
+    use crate::{Error, Result};
+    use std::ffi::c_void;
+    use std::ptr;
+    type CF = *const c_void;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataCreate(allocator: CF, bytes: *const u8, length: isize) -> CF;
+        fn CFDictionaryCreate(
+            allocator: CF,
+            keys: *const CF,
+            values: *const CF,
+            count: isize,
+            key_callbacks: CF,
+            value_callbacks: CF,
+        ) -> CF;
+        fn CFRelease(value: CF);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use crate::signing::*;
+        use serde_json::{Value, json};
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        fn fixture() -> Value {
+            serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap()
+        }
+
+        fn connection() -> Connection {
+            let challenge = unhex(fixture()["challenge"].as_str().unwrap(), 32).unwrap();
+            Connection {
+                challenge: challenge.try_into().unwrap(),
+                sequence: 0,
+                key: None,
+            }
+        }
+
+        fn bytes(value: &Value) -> Vec<u8> {
+            serde_json::to_vec(value).unwrap()
+        }
+
+        #[test]
+        fn python_p256_vectors_verify_with_native_security_and_replay_fails() {
+            let fixture = fixture();
+            let mut connection = connection();
+            let login = bytes(&fixture["requests"][0]);
+            let status = bytes(&fixture["requests"][1]);
+            let (request, key) = connection.verify(&login).unwrap();
+            assert!(matches!(request.command, Command::Login { .. }));
+            assert_eq!(hex(&key), fixture["public_key"].as_str().unwrap());
+            assert!(connection.verify(&login).is_err());
+            assert!(matches!(
+                connection.verify(&status).unwrap().0.command,
+                Command::Status {}
+            ));
+            assert!(connection.verify(&status).is_err());
+            connection.sequence = u64::MAX;
+            assert!(connection.verify(&status).is_err());
+        }
+
+        #[test]
+        fn app_generated_public_only_fixture_verifies_with_native_security() {
+            let payload =
+                br#"{"protocol":2,"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":{"name":"LOGIN"}}"#;
+            let envelope = json!({
+                "signing": 1,
+                "sequence": 0,
+                "public_key": "0495be05a97899b6307260983c6d4fbd50e3df88a1d78a4a2514cd7b8969e3b443dc9b8bed57748b5807a1efd56b54dff789c1e0b88aebf24eb57fd18aac660f1e",
+                "payload": hex(payload),
+                "signature": "3046022100b689fbe506d435bad1c68aa061f568c5aab043434f453db531396131070bc849022100d875ed8bc8522a7cc6781ac8829c2327fa4bbf881cc42fb4d02c39db15b5d4a5",
+            });
+            let (request, _) = connection().verify(&bytes(&envelope)).unwrap();
+            assert!(matches!(request.command, Command::Login { .. }));
+            assert_eq!(request.id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        }
+
+        #[test]
+        fn tampering_downgrade_bad_encodings_challenge_and_unknown_fields_fail() {
+            let fixture = fixture();
+            let login = &fixture["requests"][0];
+            for (field, value) in [
+                ("signing", json!(0)),
+                ("signing", json!(true)),
+                ("sequence", json!(1)),
+                ("sequence", json!(-1)),
+                ("sequence", json!(0.0)),
+                ("sequence", json!(true)),
+                ("payload", json!("00")),
+                ("payload", json!("a".repeat(MAX_PAYLOAD * 2 + 2))),
+                (
+                    "payload",
+                    json!(format!("{}20", login["payload"].as_str().unwrap())),
+                ),
+                (
+                    "payload",
+                    json!(login["payload"].as_str().unwrap().to_uppercase()),
+                ),
+                ("public_key", json!("04".to_owned() + &"00".repeat(64))),
+                ("public_key", json!("00".repeat(65))),
+                ("public_key", json!("04")),
+                ("public_key", json!("G".repeat(130))),
+                ("signature", json!("00".repeat(70))),
+                ("signature", json!("30440220")),
+                ("signature", json!("00".repeat(73))),
+                ("challenge", json!(fixture["challenge"])),
+                ("allow_unsigned", json!(true)),
+            ] {
+                let mut input = login.clone();
+                input[field] = value;
+                assert!(connection().verify(&bytes(&input)).is_err(), "{field}");
+            }
+            for input in [
+                b"{}".as_slice(),
+                b"null",
+                b"{\"signing\":1,\"signing\":1}",
+                b"{\"protocol\":2,\"id\":\"00000000000000000000000000000000\",\"command\":{\"name\":\"LOGIN\"}}",
+            ] {
+                assert!(connection().verify(input).is_err());
+            }
+            let mut wrong_challenge = connection();
+            wrong_challenge.challenge[0] ^= 1;
+            assert!(wrong_challenge.verify(&bytes(login)).is_err());
+            let mut wrong_key = connection();
+            wrong_key.key = Some(vec![4; 65]);
+            assert!(wrong_key.verify(&bytes(login)).is_err());
+            // Even a valid signature cannot enroll through STATUS.
+            assert!(
+                connection()
+                    .verify(&bytes(&fixture["requests"][2]))
+                    .is_err()
+            );
+        }
+
+        #[test]
+        fn each_connection_gets_a_fresh_system_challenge() {
+            let a = Connection::new().unwrap();
+            let b = Connection::new().unwrap();
+            assert_ne!(a.challenge, b.challenge);
+            assert_ne!(a.challenge, [0; 32]);
+            let challenge: Value = serde_json::from_slice(&a.challenge().unwrap()).unwrap();
+            assert_eq!(
+                challenge,
+                json!({"signing":1,"sequence":0,"challenge":hex(&a.challenge)})
+            );
+        }
+
+        fn store(directory: &Path) -> Store {
+            // SAFETY: geteuid has no preconditions or side effects.
+            let owner = unsafe { libc::geteuid() };
+            assert_ne!(owner, 0, "Never run helper tests as root");
+            Store {
+                directory: File::open(directory).unwrap(),
+                owner,
+            }
+        }
+
+        fn write_record(directory: &Path, name: &str, value: &Value) {
+            let path = directory.join(name);
+            std::fs::write(&path, bytes(value)).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        #[test]
+        fn enrollment_requires_explicit_permit_preserves_key_and_never_replaces_it() {
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let store = store(directory.path());
+            let key = unhex(fixture()["public_key"].as_str().unwrap(), 65).unwrap();
+            assert!(store.authorize(501, &key).is_err());
+            write_record(
+                directory.path(),
+                "enrollment-permit-501.json",
+                &json!({"version":1,"uid":501}),
+            );
+            assert!(store.authorize(502, &key).is_err());
+            store.authorize(501, &key).unwrap();
+            let record = directory.path().join("request-key-501.json");
+            let before = std::fs::read(&record).unwrap();
+            let inode = record.metadata().unwrap().ino();
+            store.authorize(501, &key).unwrap();
+            assert!(store.authorize(501, &[4; 65]).is_err());
+            assert_eq!(before, std::fs::read(&record).unwrap());
+            assert_eq!(inode, record.metadata().unwrap().ino());
+            assert!(!directory.path().join("enrollment-permit-501.json").exists());
+            assert!(
+                !directory
+                    .path()
+                    .join("enrollment-pending-501.json")
+                    .exists()
+            );
+            write_record(
+                directory.path(),
+                "enrollment-permit-501.json",
+                &json!({"version":1,"uid":501}),
+            );
+            assert!(
+                store.authorize(501, &key).is_err(),
+                "key+permit conflict fails closed"
+            );
+        }
+
+        #[test]
+        fn malformed_unsafe_and_interrupted_enrollment_is_not_repaired() {
+            let key = unhex(fixture()["public_key"].as_str().unwrap(), 65).unwrap();
+            for (name, value) in [
+                ("enrollment-permit-501.json", json!({"version":1,"uid":502})),
+                (
+                    "enrollment-permit-501.json",
+                    json!({"version":1,"uid":501,"public_key":"04"}),
+                ),
+                (
+                    "enrollment-permit-501.json",
+                    json!({"version":true,"uid":501}),
+                ),
+                (
+                    "request-key-501.json",
+                    json!({"version":1,"uid":501,"public_key":"04"}),
+                ),
+                ("enrollment-pending-501.json", json!({})),
+                ("request-key-pending-501.json", json!({})),
+            ] {
+                let directory =
+                    tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+                write_record(directory.path(), name, &value);
+                assert!(
+                    store(directory.path()).authorize(501, &key).is_err(),
+                    "{name}"
+                );
+                assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+            }
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let permit = directory.path().join("enrollment-permit-501.json");
+            write_record(
+                directory.path(),
+                "original",
+                &json!({"version":1,"uid":501}),
+            );
+            symlink("original", &permit).unwrap();
+            assert!(store(directory.path()).authorize(501, &key).is_err());
+            std::fs::remove_file(&permit).unwrap();
+            std::fs::hard_link(directory.path().join("original"), &permit).unwrap();
+            assert!(store(directory.path()).authorize(501, &key).is_err());
+            std::fs::remove_file(&permit).unwrap();
+            write_record(
+                directory.path(),
+                "enrollment-permit-501.json",
+                &json!({"version":1,"uid":501}),
+            );
+            std::fs::set_permissions(&permit, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(store(directory.path()).authorize(501, &key).is_err());
+            std::fs::set_permissions(&permit, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::process::Command::new("/bin/chmod")
+                .args(["+a", "everyone allow write"])
+                .arg(&permit)
+                .status()
+                .unwrap();
+            assert!(store(directory.path()).authorize(501, &key).is_err());
+        }
+    }
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        static kSecAttrKeyType: CF;
+        static kSecAttrKeyTypeECSECPrimeRandom: CF;
+        static kSecAttrKeyClass: CF;
+        static kSecAttrKeyClassPublic: CF;
+        static kSecKeyAlgorithmECDSASignatureMessageX962SHA256: CF;
+        fn SecKeyCreateWithData(data: CF, attributes: CF, error: *mut CF) -> CF;
+        fn SecKeyVerifySignature(
+            key: CF,
+            algorithm: CF,
+            data: CF,
+            signature: CF,
+            error: *mut CF,
+        ) -> bool;
+        fn SecRandomCopyBytes(random: CF, count: usize, bytes: *mut u8) -> i32;
+    }
+
+    struct Owned(CF);
+    impl Owned {
+        fn new(raw: CF) -> Result<Self> {
+            if raw.is_null() {
+                Err(Error::Denied)
+            } else {
+                Ok(Self(raw))
+            }
+        }
+        fn data(bytes: &[u8]) -> Result<Self> {
+            // SAFETY: The byte slice is live and CFDataCreate copies it.
+            Self::new(unsafe { CFDataCreate(ptr::null(), bytes.as_ptr(), bytes.len() as isize) })
+        }
+    }
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: This non-null reference is owned by a Create function.
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    pub(super) fn random(bytes: &mut [u8]) -> Result<()> {
+        // SAFETY: Null selects the system RNG; the writable buffer has count bytes.
+        if unsafe { SecRandomCopyBytes(ptr::null(), bytes.len(), bytes.as_mut_ptr()) } == 0 {
+            Ok(())
+        } else {
+            Err(Error::Denied)
+        }
+    }
+
+    pub(super) fn verify(public: &[u8], signature: &[u8], message: &[u8]) -> Result<()> {
+        if public.len() != 65 || public[0] != 4 || !(8..=72).contains(&signature.len()) {
+            return Err(Error::Denied);
+        }
+        let public = Owned::data(public)?;
+        let message = Owned::data(message)?;
+        let signature = Owned::data(signature)?;
+        // SAFETY: Security constants are live CFStrings; the non-retaining dictionary
+        // borrows only process-lifetime constants. All Create results are owned.
+        unsafe {
+            let keys = [kSecAttrKeyType, kSecAttrKeyClass];
+            let values = [kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClassPublic];
+            let attributes = Owned::new(CFDictionaryCreate(
+                ptr::null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                2,
+                ptr::null(),
+                ptr::null(),
+            ))?;
+            let key = Owned::new(SecKeyCreateWithData(
+                public.0,
+                attributes.0,
+                ptr::null_mut(),
+            ))?;
+            if !SecKeyVerifySignature(
+                key.0,
+                kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+                message.0,
+                signature.0,
+                ptr::null_mut(),
+            ) {
+                return Err(Error::Denied);
+            }
+        }
+        Ok(())
+    }
+}

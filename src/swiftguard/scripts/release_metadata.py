@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+
+"""
+scripts/release_metadata.py: Allocate shared release metadata.
+"""
+
+from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+import ast
+import json
+import re
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+
+VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+
+
+@dataclass(frozen=True)
+class ReleaseMetadata:
+    """
+    Keep one release identity across sources, app and installer.
+    """
+
+    version: str
+    build: str
+    date: str
+
+
+def read_metadata(root: Path) -> ReleaseMetadata:
+    """
+    Read and validate the central release identity without imports.
+
+    :param root: Application source root.
+    :type root: pathlib.Path
+    :return: Validated release identity.
+    :rtype: ReleaseMetadata
+    """
+
+    data = json.loads((root / "release-metadata.json").read_text("utf-8"))
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"version", "build", "date"}
+        or not all(isinstance(value, str) for value in data.values())
+        or re.fullmatch(VERSION_PATTERN, data["version"]) is None
+        or re.fullmatch(r"[1-9][0-9]{3}\.[1-9][0-9]*", data["build"]) is None
+    ):
+        raise ValueError("Invalid release metadata")
+    date.fromisoformat(data["date"])
+    return ReleaseMetadata(**data)
+
+
+def prepare_metadata(
+    root: Path,
+    version: str | None,
+    architecture: str,
+    today: date,
+) -> ReleaseMetadata:
+    """
+    Increment only ARM releases and synchronize first-party headers.
+
+    Intel reuses the saved version, build and date without incrementing.
+    Generated resources, dependencies and old build trees are excluded.
+
+    :param root: Application source root.
+    :type root: pathlib.Path
+    :param version: Optional explicit release version.
+    :type version: str or None
+    :param architecture: Native build architecture.
+    :type architecture: str
+    :param today: Release allocation date.
+    :type today: datetime.date
+    :return: Shared release identity.
+    :rtype: ReleaseMetadata
+    """
+
+    previous = read_metadata(root)
+    if version is not None and re.fullmatch(VERSION_PATTERN, version) is None:
+        raise ValueError("--version must have the form MAJOR.MINOR.PATCH")
+    if architecture not in ("arm64", "x86_64"):
+        raise ValueError("Unsupported release architecture")
+    if architecture == "x86_64":
+        if version is not None and version != previous.version:
+            raise ValueError("Set a new --version on the ARM build first")
+        metadata = previous
+    else:
+        year, counter = map(int, previous.build.split("."))
+        if year > today.year:
+            raise ValueError("Release year is newer than the system date")
+        counter = counter + 1 if year == today.year else 1
+        metadata = ReleaseMetadata(
+            version or previous.version,
+            f"{today.year}.{counter}",
+            today.isoformat(),
+        )
+    replacements = {
+        "__version__": metadata.version,
+        "__build__": metadata.build,
+        "__date__": metadata.date,
+    }
+    files = list(root.glob("*.py"))
+    for name in (
+        "core",
+        "presentation",
+        "development",
+        "resources",
+        "scripts",
+        "tests",
+    ):
+        files.extend((root / name).rglob("*.py"))
+    updates: list[tuple[Path, str]] = []
+    for path in sorted(files):
+        if path.name == "resources_rc.py":
+            continue
+        if path.is_symlink() or not path.resolve().is_relative_to(
+            root.resolve()
+        ):
+            raise ValueError(f"Symlink in metadata source tree: {path}")
+        original = path.read_text("utf-8")
+        lines = original.splitlines(keepends=True)
+        for node in ast.parse(original).body:
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id in replacements
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+                and node.lineno == node.end_lineno
+            ):
+                field = node.targets[0].id
+                lines[node.lineno - 1] = f'{field} = "{replacements[field]}"\n'
+        updated = "".join(lines)
+        if original != updated:
+            updates.append((path, updated))
+    for path, text in updates:
+        path.write_text(text, encoding="utf-8")
+    destination = root / "release-metadata.json"
+    temporary = destination.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(asdict(metadata), indent=2) + "\n", encoding="utf-8"
+    )
+    temporary.replace(destination)
+    return metadata
+
+
+def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
+    """
+    Reject source headers inconsistent with the committed release.
+
+    :param root: Application source root.
+    :type root: pathlib.Path
+    :param metadata: Committed release identity.
+    :type metadata: ReleaseMetadata
+    :return: None.
+    :rtype: None
+    """
+
+    expected = {
+        "__version__": metadata.version,
+        "__build__": metadata.build,
+        "__date__": metadata.date,
+    }
+    files = list(root.glob("*.py"))
+    for name in (
+        "core",
+        "presentation",
+        "development",
+        "resources",
+        "scripts",
+        "tests",
+    ):
+        files.extend((root / name).rglob("*.py"))
+    for path in sorted(files):
+        if path.name == "resources_rc.py":
+            continue
+        if path.is_symlink() or not path.resolve().is_relative_to(
+            root.resolve()
+        ):
+            raise ValueError(f"Symlink in metadata source tree: {path}")
+        for node in ast.parse(path.read_text("utf-8")).body:
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id in expected
+                and (
+                    not isinstance(node.value, ast.Constant)
+                    or not isinstance(node.value.value, str)
+                    or node.value.value != expected[node.targets[0].id]
+                )
+            ):
+                raise ValueError(f"Inconsistent release metadata: {path}")

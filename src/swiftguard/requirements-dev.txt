@@ -1,0 +1,3 @@
+-r requirements.txt
+-r requirements-test.txt
+mypy>=2.4,<3

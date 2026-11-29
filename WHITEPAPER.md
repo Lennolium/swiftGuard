@@ -1,0 +1,1095 @@
+<img src="src/swiftguard/resources/assets/branding/banner-template.svg" alt="swiftGuard" width="360">
+
+# Architecture and security whitepaper
+
+> Physical-change detection is useful only when the response
+> path is available and its outcome is reported honestly. swiftGuard separates
+> observation, incident decisions and privileged execution; none replaces
+> macOS encryption or physical access control.
+
+This paper covers the redesigned macOS application and Rust helper in this
+source tree, not the legacy application. It describes implemented behavior
+and its limits, not a security certification or
+a promise that every attack will be detected or stopped.
+
+**Audience:** Mac users assessing the protection they can expect, administrators
+reviewing helper permissions, and developers maintaining the response pipeline.
+**Initial implementation review:** 15 November 2026.
+**Documentation revision:** 26 November 2026. Source review does not establish
+which helper binary is installed on a particular Mac.
+
+The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
+[build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
+[helper and incident](docs/reference/HELPER-REFERENCE.md) references. The
+[helper README](src/swiftguardhelper/README.md) describes its fixed safety rules,
+deployment, protocol and operational requirements. The current helper has no
+external action-policy file. Production startup requires an administrator-approved
+trust record and a matching installed app and helper. An older installed helper
+can still use the previous file-based policy until explicitly replaced.
+
+## Contents
+
+[Executive summary](#executive-summary)
+
+1. [Purpose and security foundations](#1-purpose-and-security-foundations)
+2. [Component architecture](#2-component-architecture)
+3. [Incident and response lifecycle](#3-incident-and-response-lifecycle)
+4. [Notifications, camera and independent work](#4-notifications-camera-and-independent-work)
+5. [Helper trust and protocol](#5-helper-trust-and-protocol)
+6. [Shredding and forced app closure](#6-shredding-and-forced-app-closure)
+7. [Storage, integrity and operational state](#7-storage-integrity-and-operational-state)
+8. [Development mode, testing and deployment](#8-development-mode-testing-and-deployment)
+9. [Operational decisions and remaining work](#9-operational-decisions-and-remaining-work)
+10. [Evidence and references](#10-evidence-and-references)
+
+---
+
+## Executive summary
+
+swiftGuard detects changes in selected USB, Bluetooth, Wi-Fi and power
+observations and applies an incident-specific response rule. The GUI owns the
+countdown and notification workflow; a separately administered Rust helper
+authorizes and dispatches filesystem and power operations. This separation
+keeps privileged permissions out of ordinary UI settings and makes partial,
+failed and uncertain results explicit.
+
+The intended use is a running Mac left under monitoring, where a later
+unapproved change should trigger a response. It is not pre-boot protection or
+a tamper-proof alarm: polling can miss changes, an attacker can interrupt the
+app, and local identifiers can be imitated. FileVault and appropriate screen
+locking remain the foundation for protecting data; shredding is an optional,
+potentially destructive logical operation, not certified media sanitization.
+
+| Decision | Current behavior | Consequence |
+| --- | --- | --- |
+| Detect an incident | Check connected USB/Bluetooth/WLAN identities against saved approvals at startup and after reactivation; evaluate subsequent changes. | A device present before launch is not implicitly trusted. Detection still requires a successful observation while protection is active. |
+| Run local actions | Attempt selected shredding before a separately selected power command. | A failed shred does not alone stop the power attempt; the two results remain separate. |
+| Preserve notification opportunity | Start camera/email alongside local work; allow up to 20 additional seconds before power. | Notification failure or timeout does not hold power indefinitely; delivery remains unconfirmed. |
+| Restrict privilege | Apply fixed helper safety rules and authenticate the client according to the service profile. | Development trusts same-user processes; production requires the approved app identity and signed requests. |
+| Interpret success | Report confirmed filesystem completion separately from power submission. | A green connection indicator, email acceptance or submitted power command is not proof of protection. |
+
+**Release boundary:** production authentication is implemented for a matched,
+administrator-approved installation. It does not establish an Apple-verified
+publisher, notarization or the security of an individual deployment. Section 9
+lists the checks needed before relying on an installation.
+
+## 1. Purpose and security foundations
+
+swiftGuard observes selected physical or environmental changes while macOS and
+the application are running. It can start a countdown after an unapproved
+change, send an email, and request a local response from a separately installed
+helper. Examples include an unfamiliar USB device, Bluetooth or Wi-Fi changes,
+and power-source changes.
+
+It is a **detection and response aid**, not a replacement for macOS security,
+full-disk encryption, backups, physical access controls or user vigilance.
+Polling creates detection gaps; identifiers can be spoofed; the app, network,
+camera, helper or operating system may be unavailable. A response can fail or
+be interrupted. No protection is provided when the necessary components are not
+running or cannot observe the event.
+
+### FileVault and data at rest
+
+Enable FileVault and protect the login password and recovery key. FileVault
+requires credentials or recovery material to unlock protected storage; Apple
+documents hardware-dependent key handling and volume encryption [1].
+**Locking the screen is not the same as locking the encrypted volume.** Do not
+infer that active-session data is inaccessible merely because the lock screen
+is visible. FileVault does not protect a session already controlled by an
+attacker, prove that every external disk is encrypted, or replace backups.
+swiftGuard checks `fdesetup isactive` asynchronously with a three-second
+deadline and warns when the result is disabled or unverifiable. It does not
+enable FileVault, verify every attached volume or change encryption settings.
+
+The UI action called **Hibernate** currently requests `pmset sleepnow`. That is
+not a guarantee of disk-only hibernation, a cleared memory image or a locked
+encryption key. The actual macOS sleep behavior depends on the system. Neither
+Hibernate nor shutdown is guaranteed merely because it was requested.
+
+### Attacks and boundaries
+
+| Situation                                       | What swiftGuard can do                                                         | Important limitation                                                                                                                      |
+|-------------------------------------------------|--------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| An unfamiliar device is attached                | Observe a later snapshot change and start the configured incident flow.        | Detection is delayed and can miss transient changes; USB identifiers are not cryptographic identity.                                      |
+| Bluetooth or Wi-Fi changes                      | Compare observed state with approved identities.                               | Addresses can change or be spoofed; an SSID is not proof of network authenticity. Hidden SSIDs cannot be reliably identified or approved. |
+| Someone controls an unlocked user account       | Apply configured defusal/quit authentication and detect some changes.          | Same-user processes can interfere with user-owned app state; authentication does not stop forced process termination.                     |
+| An administrator, root or the OS is compromised | None of the app/helper boundaries is a reliable defense. | An administrator can replace the helper or operating system, including compiled safety rules. |
+| Startup, power loss or a crash occurs           | Recover a previously persisted pending incident as interrupted where possible. | Monitoring is not continuous while stopped; queued history or responses can be lost.                                                      |
+| An attacker gets a copy of data                 | Attempt the selected file operations and power response.                       | Snapshots, clones, backups and previously copied data remain outside a reliable overwrite guarantee.                                      |
+
+Threats such as hardware implants, DMA or firmware attacks, memory extraction,
+pre-boot compromise and remote account compromise are not comprehensively
+prevented by this tool. macOS protections, physical isolation and sound
+operating practices remain essential.
+
+### Trust assumptions
+
+The documented boundaries assume an uncompromised macOS kernel, working
+filesystem access controls and a helper binary and launchd configuration
+that an unprivileged attacker cannot replace. They also assume the
+selected observation adapters and the GUI process remain running.
+
+The development helper authenticates the user, not the application. Production
+also checks the approved app's identity, but this cannot make observations
+trustworthy or prevent an authorized app from requesting an allowed action.
+Likewise, the replay journal prevents repeated dispatch of a recorded ID, not
+malicious new requests from a trusted client.
+This distinction matters when deciding how broad the filesystem roots and
+filesystem safety boundaries should be.
+
+## 2. Component architecture
+
+```mermaid
+flowchart LR
+    Hardware["USB / Bluetooth / Wi-Fi / power"] --> Observers["Observation adapters"]
+    Observers --> Model["ProtectionModel<br/>approvals and event evaluation"]
+    Settings["Encrypted preferences<br/>and Keychain"] --> Model
+    Model --> Incident["IncidentLifecycle<br/>snapshot and deadline"]
+    Incident --> UI["Qt windows and status item"]
+    Incident --> Responses["ResponseCoordinator"]
+    Incident --> Notify["Notification controller"]
+    Model --> History["HistoryWriter → SQLite"]
+    Responses --> Client["HelperService and protocol client"]
+    Client -->|local Unix socket| Helper["launchd root helper"]
+    Helper --> Worker["Unprivileged filesystem worker"]
+    Helper --> Power["macOS power command"]
+    Notify --> Camera["Optional camera capture"]
+    Notify --> Mail["SMTP worker → mail server"]
+```
+
+The application is a Python/PySide6 process. `ProtectionSession` owns the
+long-lived monitoring and response services; windows present and edit their
+state. `ProtectionModel` evaluates observations and approvals, while
+`IncidentLifecycle` is the single owner of the active incident, countdown and
+incident-bound authentication. The `ResponseCoordinator` owns response
+requests and results. The Rust helper is a separate launchd service; it is not
+installed or reconfigured automatically by the app.
+
+The main code boundaries are `core/protection/` for observations, incidents and
+responses, `core/platform/` for system and helper integration,
+`core/notifications/` for camera and SMTP, `core/storage/` for settings and
+history, and `presentation/` for the interface. The sibling
+`../swiftguardhelper/src/` implements the helper.
+
+### Observations and approvals
+
+USB uses IOKit notifications and asynchronous `system_profiler` snapshots;
+Bluetooth uses asynchronous `system_profiler` acquisition, Wi-Fi uses CoreWLAN
+within the GUI app's authorized process, and power uses `pmset -g batt`. USB
+also requests a full snapshot every 30 seconds with a ten-second deadline;
+the original two-second polling is the visible fallback for detected native
+notification failures. Wi-Fi polling is every
+ten seconds with a twenty-second deadline. Acquisitions do not overlap within
+an adapter. Each sensor has its own lifecycle, baseline and failure state.
+The polling interval does not guarantee a maximum detection delay.
+An acquisition already in progress prevents an overlapping scan; system
+scheduling and profiler execution add latency. More frequent
+profiling also increases CPU and energy use. USB notifications are armed
+before the startup snapshot and both iterators are fully drained. Events
+during an acquisition are retained until a fresh snapshot can be acquired.
+Unmatched registry events trigger the configured incident policy as
+unverified changes; they are not treated as approved devices. After detected
+sleep the subscription is rebuilt and a new snapshot requested. A silent
+notification failure can still miss a transient device between reconciliations.
+USB approvals continue to match vendor ID, product ID and serial number
+independently of port; location is used only for correlating registry entries.
+CoreWLAN reads run on a worker
+thread. A timeout retires the result, not the underlying OS call; a stuck native
+call cannot create overlapping replacement workers.
+
+Starting enabled WLAN monitoring requests macOS Core Location authorization
+only while authorization is undecided. A disabled WLAN adapter does not request
+or check this access. Restoring enabled WLAN at launch also starts that flow;
+current first-run sensor defaults are enabled. The development bundle supplies
+the English/German `NSLocationUsageDescription`; production packaging must
+preserve it. No paid signing account is required for the local development
+permission flow. swiftGuard uses authorization to read network identity, never
+starts coordinate updates and does not record geographic locations.
+
+Permission denial/restriction, a failed native read, or an unreadable connected
+SSID is reported as unavailable observation rather than a synthetic intrusion.
+Last-known inventory is retained as stale and **Monitoring incomplete** remains
+visible. Other sensors continue, but WLAN changes during this gap are not
+reliably detectable. Granting access in macOS Location Services allows polling
+to recover; a denied permission is not repeatedly prompted or reset by the app.
+
+| Observation | Requested polling interval | Acquisition timeout |
+| --- | --- | --- |
+| USB | Event-driven + 30 seconds; 2 seconds on native failure | 10 seconds |
+| Bluetooth | 5 seconds | 10 seconds |
+| Wi-Fi | 10 seconds | 20 seconds |
+| Power | 5 seconds | 10 seconds |
+
+These values describe the adapters, not a maximum time from physical contact
+to response. The configured incident grace period starts only after the app
+accepts an observation as a trigger.
+
+At startup and after re-enabling a sensor, the first successful snapshot
+checks connected USB/Bluetooth/WLAN identities against saved approvals.
+Unknown connected identities can trigger the normal incident pipeline
+immediately if protection is active. Bluetooth pairings that are not connected
+and nearby WLAN scan results do not count as connected devices. A connected
+WLAN with an unreadable SSID cannot be checked against approvals; the native
+adapter reports observation failure instead of publishing an unidentified
+network as a confirmed change. Disconnected/off initial states are not
+fabricated transitions.
+
+Power alone uses a **quiet first reading**: the initial source and charging
+state do not trigger an incident. Later, only switching between battery and
+external power triggers an incident, identifying whether the charger was
+plugged in or unplugged. Percentage, charging-state and battery-presence
+changes alone do not trigger incidents. AC and UPS both count as external
+power; transitions between them only refresh the displayed status.
+
+A saved global pause survives restarts. On resumption, the app discards
+in-flight paused acquisitions and requests fresh readings, checking identities
+again even if they remained connected. Changes during a disabled interval are
+not reconstructed as a fictional event sequence. A failed acquisition retains
+stale inventory and reports an error, not an empty success. Enabled sources
+awaiting a first result show **Loading sensor data**, with their names, rather
+than an immediate failure or a premature healthy state. A real failure or
+acquisition timeout changes the status to **Monitoring incomplete** and names
+the failed sensor. Sensor tiles expose loading, unavailable and ready states
+with text and color. Valid readings can trigger incidents immediately, independently of slower
+sensors. The loading display does not create a security grace period.
+
+### Initial setup is not automatic approval
+
+Without a configuration file or its Keychain entries, swiftGuard starts
+globally paused and shows **Setup required** in the main window. Acquisition
+remains available to review connected devices. The user explicitly chooses
+approvals in Devices, checks sensors/responses, and confirms **Finish setup
+and enable**. No bulk approval occurs. Unknown identities may immediately
+trigger the selected response after activation.
+
+Setup completion and activation are saved together in authenticated settings
+before arming. Ordinary preference edits and approvals do not finish setup;
+global shortcuts cannot bypass it. Existing authenticated configurations
+without the new completion flag preserve their previous activation state.
+Cancellation or a failed save does not arm protection.
+
+Missing settings with surviving configuration Keychain entries, malformed
+settings, and an empty existing document block startup rather than entering
+a fresh paused setup. This is not a tamper-proof installation counter:
+an attacker able to remove all configuration and credential evidence, or
+modify the app, can defeat a user-level first-setup marker. There is no
+independent root-protected enrollment record. Monitoring cannot protect the
+boot interval or an app that has not started.
+
+```mermaid
+flowchart TD
+    A["Verify configuration and Keychain state"] --> B{"New or unfinished setup?"}
+    B -->|yes| C["Paused: review devices, approvals and responses"]
+    C --> D["Explicit finish confirmation and durable activation"]
+    B -->|no| E{"Saved protection state?"}
+    E -->|paused| F["Stay paused until explicitly resumed"]
+    E -->|active| G["Fresh sensor readings"]
+    F -->|resume| G
+    D --> G
+    G --> H["USB / Bluetooth / WLAN: check connected identities"]
+    H --> I{"Unapproved identity?"}
+    I -->|yes| J["Normal incident and configured response"]
+    I -->|no| K["Continue monitoring"]
+    G --> L["Power: quiet initial source and charging state"]
+```
+
+Approvals are stored separately from event history. USB matching uses observed
+vendor/product and serial when available, independently of bus location.
+Devices without serial numbers are matched by vendor/product only. Bluetooth uses
+the reported address, and Wi-Fi uses the visible exact SSID. None of these
+is a cryptographic authentication of the device or network.
+
+The security-relevant authorities are separate:
+
+| State | Authority | Not an authority for |
+| --- | --- | --- |
+| Sensor selection, approvals and response preferences | Authenticated app configuration | Granting helper privileges |
+| Incident trigger, rule and selected-path order | Immutable incident snapshot | Adopting later UI edits |
+| Safety limits and allowed filesystem scope | Compiled helper rules and verified user identity | Proving an action completed |
+| Durable mutation-ID reservation | Root-controlled replay journal | Resuming or retrying unfinished actions |
+| Event history and UI status | Recorded observations and reported results | Granting approval or proving physical erasure |
+
+## 3. Incident and response lifecycle
+
+```mermaid
+flowchart TD
+    A["Observed unapproved change"] --> B["Capture incident, rule and monotonic deadline"]
+    B --> H["Queue history snapshot"]
+    B --> C{"Incident outcome"}
+    C -->|defused before deadline| D["No expiry response"]
+    C -->|deadline expires| E["Publish response requested"]
+    E --> F["Request local response"]
+    E --> G["Request optional notification"]
+    E --> I["Queue history record"]
+```
+
+Local response and notification start concurrently; history is independent.
+Before a selected power action, the app may briefly wait for that incident's
+notification as described below.
+
+1. If protection is active and no incident is already active, an unapproved change creates a UUID and immutable trigger/rule/simulation snapshot. Shredding enablement, selected paths, force option and developer-live consent are also captured for that incident.
+2. The configured grace period is 0–120 seconds. The lifecycle uses a monotonic deadline, not a count of timer callbacks. Additional observations are recorded but do not reset or extend the deadline; later rule edits do not rewrite the incident snapshot.
+3. Defusing before expiry prevents its response. If authentication is enabled, native authentication must succeed for that incident before the deadline; a late result cannot defuse it. Pausing prevents new incidents but does not cancel an already running countdown. The pause state is saved in encrypted settings and restored on the next launch.
+4. On expiry the app publishes **requested**, then starts the local response and, independently, any configured notification. Neither waits for a SQLite commit. The Qt event loop drives expiry: if it is blocked, work cannot run until it resumes, even though elapsed time is reconciled correctly.
+5. A new incident, timeout or shutdown retires outstanding tracking. Late callbacks cannot authorize a later incident or overwrite its result. Retirement prevents later sequential dispatch but cannot undo a command already sent to the helper.
+
+Setting the wall clock backwards or forwards does not reset this monotonic
+deadline. On macOS, the incident clock uses `mach_continuous_time`, which
+includes system sleep. If the deadline expires during sleep, the app requests
+the response when the event loop resumes; actions cannot run while the machine
+is asleep. Process termination, a blocked event loop or a compromised OS
+remain outside this timer's guarantees.
+
+### Local action sequencing
+
+```mermaid
+flowchart TD
+    A["App connects: LOGIN and STATUS"] --> B{"Shredding selected?"}
+    B -->|yes| C["Helper reserves SHRED request ID"]
+    C --> D["Drop credentials and run filesystem worker"]
+    D --> E["Return completed and failed target indices"]
+    E --> F["App reports outcome and delivers confirmed paths to GUI"]
+    C -->|failure or unknown| F
+    D -->|failure or unknown| F
+    F --> G["Wait at most 500 ms for GUI acknowledgement"]
+    B -->|no| H{"Power action selected?"}
+    G --> H
+    H -->|yes| N["Wait up to 20 seconds for incident notification"]
+    N --> I["Helper reserves separate power request ID"]
+    I --> J["Submit macOS power command"]
+    J --> K["Report submitted, failed or unknown"]
+    H -->|no| L["Skip power command"]
+```
+
+When shredding is enabled it is attempted **before** the separately selected
+power command. A failed or uncertain shred does not, by itself, prevent an
+attempt to submit that distinct power command. If the connection is lost,
+reconnection is for the separate power request, not for replaying SHRED.
+Unsupported force mode is not silently downgraded. **Log only** skips the
+power command but may still run explicitly selected shredding.
+
+The 500 ms delivery wait is bounded: a busy or unresponsive GUI cannot block
+the power request indefinitely. If interruption or power transition occurs
+before persistence, the selection can remain stale. Only confirmed completed
+top-level targets are removed from the selection; failed, unknown and
+unconfirmed targets stay. No filesystem scan is used to infer success.
+
+The app's overall local-response deadline is **205 seconds**. Its SHRED
+exchange allows **125 seconds** with or without force, the optional notification
+wait allows **20 seconds**, and the separate power exchange **20 seconds**.
+The helper's power subprocess has a **15-second** budget. These are bounds
+at different layers, not a promise of
+completion; cancellation, a disconnected client, a blocked OS call or system
+power transition can interrupt work.
+
+The 205-second coordinator timeout starts with response submission, not with
+the first physical change or the beginning of the grace period. It bounds
+response tracking; it is not a guaranteed wall-clock deadline for the Mac to
+power off. Qt must deliver timeout callbacks, and retirement cannot reverse a
+command already dispatched. The incident countdown and notification wait use
+the sleep-inclusive macOS clock; the response coordinator uses a separate
+`time.monotonic` deadline. Do not assume all layers count sleep identically.
+
+### Result meanings
+
+| Result                   | Meaning                                                                                                             |
+|--------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `requested`              | The application handed off a response; nothing is confirmed yet.                                                    |
+| `executed`               | An explicit completion was reported for the relevant component.                                                     |
+| `submitted`              | A power command was accepted/submitted, **not** proof the Mac slept or shut down.                                   |
+| `unknown`                | An action may have partially run or its outcome was lost; do not automatically retry.                               |
+| `failed` / `unavailable` | The app could not complete or access the requested path; a timeout is not proof that an external action was undone. |
+| `skipped` / `simulated`  | The action was deliberately skipped or previewed without real execution.                                            |
+
+Shredding and power have separate results. A recorded event, selected action,
+successful socket connection or expired countdown is not evidence that a
+destructive or power action completed.
+
+## 4. Notifications, camera and independent work
+
+If the captured rule requests email, the app snapshots SMTP settings and
+presentation context at expiry. Mail is **not held until the helper finishes**:
+it can describe a request or live test but cannot assert verified local
+execution merely because a response was dispatched.
+
+If the user enabled the camera option for the incident, the app attempts to
+capture an image of the person in front of the Mac using an available camera,
+such as the built-in FaceTime camera. The app cannot verify that the person
+in the image is the attacker. Capture happens before that email is submitted.
+Camera permission is requested only through explicit user interaction, not
+automatically during an alarm. Capture has an approximately 800 ms warm-up
+and a six-second deadline. Failure, denial or timeout is recorded and the email
+can proceed without the photo. The image is kept in memory, scaled and encoded;
+shutdown cancels pending capture and prevents a late send.
+
+SMTP is a separate process: one job runs at a time with up to eight queued
+jobs. Each active job has a 30-second execution deadline, starting when its
+worker launches, and ten-second socket timeouts. Time waiting in the queue is
+not included in that worker deadline.
+Credentials are passed via stdin, not command-line arguments. TLS and STARTTLS
+verify certificates and hostnames; STARTTLS does not fall back to plaintext,
+and explicitly selected unencrypted SMTP sends credentials and messages in
+plaintext, with a warning in settings. Authentication remains required.
+Failures are surfaced
+without automatic retry. Server **acceptance is not final delivery**.
+
+After shredding and before dispatching a selected power action, the app waits
+for this incident's camera-and-email work to finish, but for at most 20
+additional seconds. If it already finished, no wait is added; if email is not
+selected, there is no notification wait. The wait includes any remaining
+camera capture and SMTP queue/send time, uses a sleep-inclusive monotonic clock,
+and does not block the GUI. Failure or timeout does not prevent power dispatch;
+after the limit, power can still interrupt capture, mail or network connectivity.
+Retiring the response prevents a power request that has not yet been sent.
+
+### Understanding the additional wait
+
+The 20 seconds is neither an extra shredding allowance nor a guaranteed SMTP
+delivery window. Its timer starts when the local pipeline is ready to send
+power, after any shred result handling and required reconnect. Completion is
+correlated with the incident identifier; another incident's mail result cannot
+release this wait. Validation errors, queue rejection and transport failures
+also finish notification tracking, rather than waiting for an impossible send.
+
+The following times are illustrative, not measurements. They assume the local
+pipeline becomes ready for power at the listed time, measured from response
+submission:
+
+| Local pipeline ready for power | Notification terminal result | Behavior |
+| --- | --- | --- |
+| 40 s | SMTP accepted at 12 s | No notification wait; proceed at about 40 s. |
+| 5 s | SMTP accepted at 14 s | Wait about 9 s, then proceed. |
+| 5 s | Still queued or running at 25 s | The 20 s wait expires; proceed without confirmed notification completion. |
+| 5 s | SMTP configuration failure already reported | No remaining notification wait; proceed despite failure. |
+
+Only an email-enabled incident enters this notification workflow. The camera
+option supplies an image for that email; it is not an independent photo-only
+evidence recorder. **Log only** has no power dispatch to postpone, although
+explicitly selected shredding and email can still run.
+
+History writes, audio and monitoring acquisition are independent of the
+local response. History persistence is asynchronous and can lag or fail;
+a UI event is not proof of a durable record.
+
+## 5. Helper trust and protocol
+
+```mermaid
+flowchart TD
+    A["GUI process"] -->|verify socket path and root peer| S["Local Unix socket, mode 0600"]
+    S --> K["Kernel peer UID/GID and audit token"]
+    K --> P{"Service entry point"}
+    P -->|development| D["Trust verified user identity; apply fixed safety rules"]
+    P -->|production| V["Require approved trust, pinned app and signed requests"]
+    D --> J["Reserve mutating ID in durable journal"]
+    V --> J
+    J --> X["Dispatch allowed action"]
+    X --> F["Filesystem worker: drop groups, GID and UID before exec"]
+    X --> M["Fixed macOS power program"]
+```
+
+Protocol version 2 frames strict UTF-8 JSON with a four-byte big-endian
+length, up to 65,536 bytes. The client checks the root-owned socket ancestry,
+socket properties and server UID. The helper checks kernel peer credentials
+and matches the service's verified user identity. In production, the app also
+authenticates the pinned helper, and the helper verifies the pinned app and
+signed requests. This is a local Unix socket, not TCP or an encrypted
+transport. An authenticated socket can be delegated; root and a malicious
+administrator are outside this boundary. In development, other processes
+trusted by the same-user identity are also outside it.
+
+The app's Keychain holds separate keys for encrypted preferences and, in
+production, a nonextractable software key used to sign helper requests.
+Production uses P-256 ECDSA signatures on challenge- and sequence-bound requests,
+not the older C++ helper's shared-secret design. Responses are not separately
+signed, and neither direction is encrypted by the protocol. Filesystem
+permissions and kernel peer credentials remain part of the transport boundary.
+
+The app checks the helper at startup, on request and every 60 seconds while
+the session is active. Checks do not overlap; the dedicated health-only
+connection may be reused within the limits described below. Background checks
+retain the previous indicator until a result arrives. An unavailable helper
+also produces a main-window notice. A green status reflects the last completed
+check, not proof that the service is reachable at this instant: a failure can
+occur between checks.
+Each actual response performs fresh connection and status checks and reports
+failure if the helper is unavailable; that does not make up for a missed action.
+
+There are at most eight simultaneous connections and 256 requests per
+connection; mutating actions are serialized. Initial login and frame transfer
+have five-second bounds, and ordinary established connections have a 30-second
+idle read limit. An authenticated LOGIN may explicitly select health-only
+mode: after LOGIN, that socket accepts only STATUS, VERSION and LOGOUT,
+with a 90-second idle limit and ten-minute lifetime. It cannot be upgraded
+to an action-capable connection. In production, full request identity and
+signature checks remain mandatory. Fixed internal rules determine safety limits
+and filesystem scope; GUI arming does not change these rules.
+
+### Development and production profiles
+
+* **Development / `--serve-development`:** trusts the service's verified
+  non-root user identity, not a particular executable. Processes of that user
+  can request allowed operations. This remains a real privileged service,
+  not a simulation.
+* **Production / `--serve`:** requires the fixed root-protected trust record,
+  verified installation and approved console user. The helper authenticates
+  the pinned app and its signed requests; missing or invalid trust fails closed.
+  Production never falls back to same-user development trust.
+
+Removing the policy file does not make development authentication stronger.
+"Only GUI settings are supported" describes the app's configuration controls,
+not proof that a request came from its GUI. A malicious same-user process can
+imitate protocol requests in this development model. The helper still applies
+ownership, path, resource and replay checks independently.
+
+At startup, the helper obtains the active console user from macOS
+SystemConfiguration and cross-checks UID, primary GID and home against passwd
+and local OpenDirectory records. The home must be a local directory directly
+under `/Users`. These values are not supplied by the GUI, a request or an
+environment variable.
+
+The user identity is fixed for that daemon instance. Logging out or switching
+users does not transfer its authority: processes of the original user can
+still connect, while the new user's processes cannot. Restarting the helper
+is required to associate it with a different verified console user.
+
+Production packaging must keep imports sealed and exclude user-writable scripts,
+plugins and environment-injected code. Signing or pinning an interpreter alone
+does not authenticate its mutable Python program.
+
+### Replay protection and journal
+
+Every request has a 32-character lowercase hexadecimal ID. For journaled
+actions, the helper reserves it in a root-controlled journal and completes
+`sync_all` plus macOS
+`F_FULLFSYNC` **before dispatch**. A duplicate is rejected after restart as
+well. This is **at-most-once dispatch**, not exactly-once completion: a crash
+after reservation may mean the action did not start, and a lost reply does
+not establish what happened. Do not retry an uncertain operation automatically,
+including by inventing a new ID.
+
+The journal retains at most **300,000 IDs**, approximately 9.9 MB of file
+content in the unchanged 33-byte record format. This is a record-count limit,
+not an additional independent byte limit; filesystem allocation and the
+in-memory ID set require additional space. Existing IDs are preserved.
+The increased capacity requires an updated helper; older helpers reject files
+beyond their former 32,768-record ceiling. Never truncate for a downgrade.
+`LOGIN` and `STATUS` report
+capacity, usage, remaining slots and a warning at 10% remaining or when
+poisoned. Exhaustion blocks journaled actions. A write/flush failure poisons the
+journal; corruption can prevent startup. There is currently **no safe reset or rotation**. Never replace it with an
+empty, older or truncated journal. Monitor capacity and plan any future compatible migration
+that preserves every ID. See the helper README for the administrative
+inspection and backup procedure.
+
+All requests carry an ID, and duplicates on the same connection are rejected
+using an in-memory set. `LOGIN`, `VERSION` and `STATUS` are read-only and do
+**not** consume persistent journal slots; the same read-only ID can therefore
+be used again on a new connection. `LOGIN` opens the protocol session after the
+OS-level peer check. In production its signed request also proves possession
+of the enrolled key; it is not a password login.
+The implemented periodic status checks therefore do not fill the journal.
+Every live client connection also requires LOGIN release version and build
+to match the app exactly; missing or mismatched fields close the connection
+before actions. LOGIN, STATUS and VERSION carry the shared release metadata,
+not the internal Cargo crate version. The app queries VERSION only on its
+first successful health check per session. This diagnostic cache does not
+cache native identity verification, LOGIN compatibility, capabilities or
+action authorization; the exact binary pins remain mandatory.
+`SHRED`, `HIBERNATE`, `SHUTDOWN` and permitted `EXIT` requests reserve IDs.
+`PERMISSIONS` and `PRIVACY_ACCESS` retain authentication and connection-local
+replay checks but do not consume persistent journal slots.
+
+Explicit privacy checks log monotonic durations for authenticated connection
+setup, the fixed privacy probe and the overall operation. The privacy flow
+validates readiness and capabilities from its fresh authenticated `LOGIN`
+reply instead of sending an additional `STATUS` request. It does not reuse
+periodic health samples. Regular health polls run every 60 seconds on a
+dedicated health-only connection owned by one worker/event loop. The first
+check validates fresh authenticated LOGIN health; later checks send STATUS,
+retaining full helper-side app identity verification, signed sequence checks
+and fresh readiness/capability validation for every request. The client
+authenticates the helper natively at each connection establishment, not by
+trusting its name or PID. Transport rotates after ten monotonic minutes or
+16 probes and closes after 75 seconds without work. Failed exchanges are
+not replayed; a later probe may establish a new authenticated connection.
+Closing the service wakes the worker for asynchronous cleanup. Action flows
+use separate connections and retain their own fresh capability checks.
+Explicit privacy probes may reuse one dedicated authenticated socket on its
+owner worker/event loop for up to ten monotonic seconds after login and
+16 probes, with idle closure after ten seconds. These bounds are below the
+server's idle and frame limits. Every use still sends a fresh signed,
+sequence-bound request and runs the full client-identity and access checks.
+Only connection setup is reused, not a prior access decision. New connections
+validate current login evidence; failed exchanges are not reconnected and
+replayed, and denied, unavailable or invalid results retire the socket.
+Service shutdown suppresses late callbacks and wakes idle retirement without
+blocking the UI. Other helper operations do not share this socket.
+The picker also logs DEBUG time to receipt of the access result and to the native
+dialog call, including any wait for application activation. These diagnostics
+contain no selected paths, signatures or key material. The native-call marker
+does not establish when macOS first paints its dialog. Timing does not bypass
+identity, signature, access or fail-closed checks.
+Further diagnostic stages separate client-side signing/envelope creation
+from request round trips, and server-side signature/schema validation from
+native client identity verification and dispatch. The round trip includes
+server work. Timing-only helper events use the system-log DEBUG channel, not
+unconditional stderr output; only fixed
+command/phase names, durations and success flags are added.
+
+Production artifacts use a dedicated self-signed Code Signing certificate,
+not ad-hoc signatures (`certificate_pinned_v1`). This changes the signing
+identity, not the authorization boundary: exact app/helper CDHashes, kernel
+audit-token checks, root-protected installation, runtime/hard/kill enforcement
+and helper Library Validation remain required. Static profiles reject ad-hoc
+signatures. The existing app-only library-validation exception remains explicit.
+The certificate's name is self-asserted; it provides no Apple-verified publisher,
+Team ID, notarization or automatic Gatekeeper acceptance. Code-signing trust is
+restricted to the build user's domain, not distributed to other users. Updates
+still need an administrator-approved matched app/helper/manifest installation.
+
+The helper is installed as `/Library/PrivilegedHelperTools/swiftGuardhelper`,
+with executable/display name `swiftGuardhelper` in its signed Mach-O Info.plist.
+Bundle identifier and launchd label remain `dev.lennolium.swiftguardhelper`.
+The extensionless filename avoids the observed hiding of the final filename
+component in privacy settings; embedded metadata alone was insufficient.
+Production installers retire the previous fixed reverse-domain-named binary
+only after validation and service shutdown, through protected staging.
+Journal and enrollment remain unchanged. The new client, trust record and
+daemon all require the new path, without a legacy authentication fallback.
+Uninstallation targets the new installed helper via the same fixed constant.
+This migration requires a matching app/helper release and may require renewed
+manual Full Disk Access approval. No TCC state is automatically changed;
+neither the metadata nor its displayed name establishes access.
+
+## 6. Shredding and forced app closure
+
+Shredding is optional and requires app selection and the helper's fixed checks.
+The helper is root, but the filesystem worker permanently drops supplementary
+groups, GID and UID **before exec** and works as the verified user.
+Consequently, root-only and other-user files are deliberately unsupported.
+
+Fixed limits are **32 selected top-level paths**, **256 total entries**, depth
+**64**, and **1,073,741,824 bytes (1 GiB)** for the aggregate request, not per file.
+A selected folder is one top-level path; its nested folders and files count
+toward the 256-entry limit. More than 32 children therefore do not by themselves
+exceed the path limit. The limits are compiled into the helper, not editable
+through a policy file or GUI controls.
+
+Selected paths must be within the verified user's home or eligible mounted
+volumes under `/Volumes`. The helper recognizes direct local mounts, not
+whether their hardware is physically removable; a mount under `/Volumes`
+is not automatically approved. Known system-volume devices and root-filesystem
+aliases are excluded. Home and volume roots themselves, sensitive system
+directories and `.app` bundles are not permitted shredding targets.
+The directory names `System`, `Library`, `Applications`, `private`, `usr`,
+`bin`, `sbin` and `dev` are conservatively blocked case-insensitively at
+every depth, including inside an otherwise ordinary user-selected folder.
+A parent containing a protected descendant fails preflight or is reported
+incomplete; it is never reported as completely shredded.
+
+The helper refreshes eligible mounts for each filesystem request, so a newly
+mounted eligible volume does not require a restart. It verifies the actual
+mount point, local-filesystem flag, device and filesystem identity against
+the worker's opened descriptors; an old authorized pathname alone cannot
+grant access to a replacement mount. Required system-volume checks fail
+closed. More than **32 eligible volume roots** also fails closed; this is
+a separate bound from the 32 selected top-level paths.
+
+Files must still belong to the user. Symlinks, special files, hard-linked files, other owners,
+cross-device recursive traversal, duplicate or overlapping selections are
+rejected or treated as incomplete as appropriate. Descriptor-relative,
+no-follow operations and identity checks reduce path substitution risks.
+
+```mermaid
+flowchart TD
+    A["Validate request, paths and budgets"] --> B["Per-target preflight: owner, access, metadata"]
+    B --> C{"Force selected?"}
+    C -->|yes| D["Best-effort holder scan and eligible app termination"]
+    C -->|no| E["Fresh locked preflight"]
+    D --> E
+    E --> F["Exclusive rename to private sibling quarantine"]
+    F --> G["Overwrite, synchronize and verify final pass"]
+    G --> H["Unlink files; remove directories bottom-up"]
+    H --> I["Report completed / failed indices"]
+    F -->|failure| R["Attempt exclusive restore; report incomplete"]
+    G -->|failure| R
+    H -->|failure| R
+```
+
+Each selected target is handled independently. Unsafe children can be skipped
+while other safe children and targets are attempted; a partially processed
+folder remains incomplete. Per-target results refer to the original request by
+index and are validated by both helper and app. No target is automatically
+retried after uncertainty.
+
+**Selection order is execution order for top-level targets.** The app captures
+the displayed order when the incident starts and sends that ordered selection
+to the worker. Reordering during an existing countdown affects future
+incidents, not the current snapshot. Each target is attempted in turn; failure
+can leave it incomplete while later targets are still attempted. The UI does
+not specify a priority order for individual files inside a selected folder.
+
+After preflight, a selected top-level item is exclusively moved to a random
+mode-0700 `.swiftguard-quarantine-*` sibling. Identity is rechecked before
+overwriting. Files below 100 MiB receive three random overwrite passes; files
+at or above 100 MiB receive one. Writes are synchronized; size and timestamps
+are checked, and the final pass is read back and compared using SHA-256.
+Files are then unlinked and directories removed bottom-up. On ordinary failure,
+the helper attempts to restore the remaining entry without replacing a new
+item at the original name. A conflict or interruption can leave an `item`
+inside quarantine and requires manual recovery. Never blindly delete it.
+
+The byte budget counts the selected file sizes, not the total bytes written
+across passes. For example, a 100 MiB file consumes 100 MiB of the budget
+but needs one overwrite pass and a final read-back, in addition to metadata
+checks and synchronization. A smaller file needs three write passes and one
+final read-back. Actual duration depends on file count, storage, permissions,
+other workloads, sync costs and the per-target deadlines.
+
+### Size and duration estimates
+
+The selection window shows logical sizes rounded to whole units and rough
+per-item and total durations. Names and estimates share a row without adding
+height; very narrow lists can scroll horizontally rather than truncate the
+estimate. The assumed work is:
+
+```text
+estimated seconds = overwrite-and-readback bytes / (50 × 1,048,576)
+                  + regular-file count × 0.05
+
+file below 100 MiB:   work bytes = logical size × 4
+file at least 100 MiB: work bytes = logical size × 2
+```
+
+The multipliers include the overwrite passes and one final readback. The
+50 MiB/s throughput and 0.05-second per-file allowance are fixed heuristics,
+not measurements of the actual drive. For example, a single 100 MiB file
+estimates about four seconds under these assumptions, before unmodelled
+storage and synchronization delays. A total above 120 seconds
+is flagged, but even a shorter estimate may exceed an individual target's share
+or fail another fixed safety check. The metadata-only scan is limited to 32 paths,
+256 entries, depth 64 and a cooperative three-second budget; unsupported or
+inaccessible selections show an unavailable estimate rather than zero. It is
+not the helper's authorization or safety validation, and filesystem changes can
+make it stale: reopen the shredding window after changes to recalculate. A
+five-second UI timeout reports a stalled scan, but cannot interrupt a blocked
+OS call; only one scan runs at a time until that call returns.
+
+A large regular file usually needs only a metadata lookup to obtain its size;
+the estimator does not read its contents. A folder requires walking its entries,
+so file count and slow filesystem calls matter more than aggregate size.
+Logical size also differs from allocated disk space for sparse files and other
+storage features. The GUI's best-effort metadata checks are not equivalent to
+the helper's descriptor-relative execution checks. Estimates neither authorize
+access nor guarantee completion or physical erasure.
+
+### Why successful shredding is not complete media sanitization
+
+**Traditional magnetic HDDs:** successfully overwriting the actual sectors
+holding the data is an effective protection against recovery of that overwritten
+data. NIST describes overwriting as typically hindering recovery even with
+state-of-the-art laboratory techniques [2, section 3.1.1, p. 9]. The flash-specific
+wear-levelling limitation below should not be generalized to every magnetic HDD.
+However, a successful file operation alone does not prove that all original
+sectors were overwritten: filesystem snapshots or copies, inaccessible remapped
+sectors, and incomplete operations remain relevant. APFS snapshot and clone
+limitations apply even when APFS is on a magnetic HDD. swiftGuard therefore does
+not promise complete or universally unrecoverable deletion on HDDs either.
+
+These are **best-effort logical operations**, not proof that all historical
+copies have been erased. The filesystem and storage controller introduce
+distinct limits:
+
+* **SSD controller:** NIST SP 800-88 Rev. 2 explains that spare cells and wear
+  levelling prevent ordinary host reads and writes from directly addressing
+  every location that previously held sensitive data. Repeated overwrite
+  passes do not overcome that limitation. Its discussion of sanitization scope
+  also identifies risks from remapped blocks and overprovisioning when only
+  part of a medium is sanitized [2, section 3.1.1, p. 9; section 4.2, p. 19].
+* **APFS and backups:** Apple documents APFS cloning, snapshots and copy-on-write
+  features [3]. Time Machine local snapshots can restore earlier file versions
+  even when the backup disk is unavailable [4]. swiftGuard processes selected
+  live paths; it does not enumerate or sanitize snapshots, clones, external
+  backups or copies elsewhere. Overwriting that live path is therefore not
+  evidence that those other versions disappeared.
+
+Readback verification confirms the final overwrite through the current file
+interface. It cannot inspect inaccessible flash cells or prove that no separate
+copy survives. This is why the app reports logical completion rather than
+"unrecoverable deletion," and why this paper makes no NIST conformity or
+certified-sanitization claim. Device-level sanitization or cryptographic erase
+has different scope and implementation requirements; swiftGuard's selected-file
+shredding does not perform either.
+
+Advisory locks and mode 0700 do not isolate against a
+malicious process of the same UID holding descriptors; concurrent writes,
+power loss or forced termination can result in partial modification.
+
+### Force-close option: what "force shredding" means
+
+The worker collects protected ancestor PIDs with macOS's minimal
+`PROC_PIDT_SHORTBSDINFO` query, checking returned size and process identity.
+This avoids requesting full records for root-owned ancestors such as `login`.
+An ancestry lookup failure still disables forced termination. This does not
+relax the full process-record, ownership, executable-path or revalidation
+checks applied to actual termination candidates.
+
+Force-close is off by default and captured at incident start. When enabled,
+the unprivileged worker tries to identify apps holding selected files and sends
+individual verified same-user app processes `SIGKILL`, **without a save
+prompt**. Other unsaved documents in those apps can be lost. It excludes
+system processes/locations, the GUI, helper, worker and their protected
+ancestries. UID, process birth time and open file identity are rechecked.
+It does not kill process groups or invoke a shell; protected, other-user,
+command-line or unverifiable holders may remain. PID rechecking and `kill`
+are not an atomic operation.
+
+"Force" adds the holder scan and app termination step; it does **not** bypass
+filesystem safety rules or make APFS/SSD erasure physically guaranteed. The whole
+request shares a **1.5-second** cooperative scan/kill budget beginning at
+worker start, including time spent before scanning. The worker polls for each
+signaled process to exit for at most **100 ms**, within the remaining budget.
+If time runs out or a holder cannot be safely identified, the worker continues
+with its normal access and lock checks rather than waiting indefinitely.
+
+### How the response options are presented
+
+<img src="docs/screenshots/response-options.png" alt="Response options showing the local power action, email and camera choices, shredding, and the subordinate Close file-blocking apps option" width="650">
+
+*Figure 1. Response settings, captured from an isolated English-language test
+fixture on 14 November 2026. The synthetic selection contains one example path;
+monitoring and helper transport were disabled, and no email, camera, shredding
+or power action was executed. The selected email option is not configured in
+this example: a checkmark expresses a preference, not readiness.*
+
+**Close file-blocking apps** appears beneath **Shred selected files** to identify
+its scope: eligible user apps holding the selected files, not arbitrary apps
+running on the Mac. The tooltip warns about forced termination without a save
+prompt and possible loss of other unsaved documents. The image illustrates
+option relationships; the helper code, not the screenshot, defines execution
+and permission checks.
+
+### How the deadlines and budgets interact
+
+These are maximum wait budgets, not estimated completion times or guaranteed
+windows in which all selected files will be erased:
+
+| Layer | Ordinary SHRED | Force SHRED |
+| --- | --- | --- |
+| Fixed helper limit | 120 seconds. | The same 120-second limit applies. |
+| Helper parent | Starts the worker deadline before delivering its input and supervises it within the fixed limit. | There is no separate 20-second force cap in the current helper. |
+| Worker | Reserves roughly one second for reporting, then divides remaining time between targets and files. | The same budget applies; holder checks also share the 1.5-second limit above. |
+| App | Allows up to 125 seconds for the SHRED exchange. | Allows up to 125 seconds for the SHRED exchange. |
+
+Ordinary SHRED has a parent limit of
+120 seconds and an internal worker budget of about 119 seconds, both with and
+without force. Older installed helpers may still use an external policy or impose the former 20-second force
+cap until independently updated. The GUI timeouts provide room for protocol
+and termination handling; they are not extra time
+granted to the worker. The parent allows up to one additional second to reap
+a terminated worker. Actual startup, I/O, synchronization and scheduling reduce
+usable time.
+
+The worker recalculates a share of the remaining budget for each remaining
+top-level target and, within a target, each remaining regular file. It is not
+a throughput reservation or precise prediction: a large file can exceed its
+share and be left incomplete even when another target succeeds. Cooperative
+checks cannot interrupt an OS call already in progress. Parent termination,
+disconnection or an incomplete reply can leave an unknown outcome and prevent
+quarantine restoration. Neither the timeout nor a completed report proves
+physical sanitization.
+
+With three top-level targets and about 119 seconds remaining, the first target
+initially receives roughly one third of that time, not the entire 119 seconds.
+If it finishes early, the worker recalculates the share for the two remaining
+targets. A large first target can therefore fail its share even if the rough
+total estimate looks acceptable. Putting important files first affects attempt
+order; it does not reserve a larger share or guarantee that they will complete.
+
+## 7. Storage, integrity and operational state
+
+Settings, approvals and SMTP credentials use authenticated encrypted
+preferences; their key and integrity anchor are held in macOS Keychain.
+The app checks configuration at startup and on commits, and a read-only
+background check runs every ten seconds. An integrity/access failure is surfaced
+and blocks configuration edits while monitoring continues with the last
+verified preferences. A verification failure alone does not prove malicious
+modification. In production, a confirmed ciphertext checksum mismatch or loss
+of an established configuration requests one fixed `HIBERNATE` independently
+of the unreadable settings. Denied Keychain access, ordinary I/O errors and
+other unproven failures do not trigger it. This emergency path never shreds
+files, sends email or activates the camera. It does not run in development
+or fixture sessions or replay an uncertain request. The helper implements `HIBERNATE` as
+`pmset sleepnow`; submission is not proof of sleep. See the
+[configuration reference](docs/reference/RUNTIME-REFERENCE.md#encrypted-configuration-and-explicit-reset).
+
+This protects configuration integrity, **not application code integrity**.
+Source launches do not enforce the production code-identity boundary.
+Per-user SQLite history is separate, not encrypted or tamper-proof; it can
+contain device/network identities and event snapshots but not SMTP passwords.
+History retains up to 30 days and 5,000 events. Its bounded writer queue and
+storage failures produce a visible warning rather than delaying protection.
+Shutdown has a bounded best-effort drain; crashes or power loss can lose
+pending writes. Previously persisted unresolved incidents are recorded as
+interrupted, not resumed or falsely labeled completed.
+
+Application logs are private rotating files in
+`~/Library/Logs/dev.lennolium.swiftguard/`; the helper logs sanitized
+categories to macOS syslog as `swiftguardhelper` rather than writing into a
+user-controlled app log directory. Avoid placing credentials, encryption keys,
+camera data or arbitrary external error payloads in logs.
+
+## 8. Development mode, testing and deployment
+
+`--dev` enables developer controls **without disabling real monitoring**.
+Ordinary synthetic incidents use a non-executing preview. Explicitly arming
+real helper actions is session-only and affects new simulated incidents:
+they can actually shred files or request power operations under the installed
+fixed helper rules. Disarming revokes pending consent, not actions already sent. Real
+hardware incidents can use enabled helper actions regardless of this
+simulation-arming switch. The orange unarmed indicator describes developer
+simulation consent, not a safety restriction on real incidents.
+
+Tests and preview fixtures use synthetic data, inert or simulated services and
+temporary files; they must not be interpreted as production authentication or
+physical-erasure validation. The app does not automatically install the helper,
+change fixed helper limits, or request administrator privileges. Install and update the
+daemon using an explicitly authorized administrative process, preserve
+the complete journal, and verify status without invoking real destructive
+or power actions. During an update, protection may be temporarily unavailable.
+Use disposable data for development. The absence of a policy file does not
+remove the launchd registration, local socket or persistent replay journal.
+
+## 9. Operational decisions and remaining work
+
+### Choose the response for the risk, not the label
+
+**For unattended access,** enable FileVault, require suitable screen-lock
+authentication, and verify that swiftGuard is actively observing the intended
+sensors. Confirm device approvals deliberately; matching an identifier is
+weaker than authenticating a device. Startup reconciliation checks devices
+already present, but cannot undo access that occurred before the app ran
+or while protection was paused.
+
+**For notifications,** configure and explicitly test SMTP and camera permission
+before relying on them. No workflow can guarantee email delivery after the
+network is disconnected. Selecting email accepts a possible delay of up to
+20 seconds before power, in addition to local work; that tradeoff increases
+the opportunity to send evidence but also extends the powered-on interval.
+
+**For destructive responses,** select only data for which partial modification
+and loss are acceptable. Keep selected targets narrow within the helper's
+fixed safety boundary. Force-close adds a risk to other unsaved documents, while
+shredding before power keeps the machine active during the filesystem attempt.
+Neither option eliminates previously copied data. A failed or unknown result
+requires inspection, not automatic retry or blind quarantine removal.
+
+### Implemented, incomplete and unvalidated
+
+| Area | Current state | Remaining work or limitation |
+| --- | --- | --- |
+| Port-independent USB approval | Implemented using vendor/product and available serial. | Identifier spoofing remains possible; no-serial matching distinguishes models, not individual devices. |
+| Persistent pause | Implemented in authenticated preferences. | Pausing does not cancel an existing incident. |
+| Helper availability checks | Implemented every 60 seconds without overlapping probes. | Status is sampled; availability can change before dispatch. |
+| Sleep-inclusive incident timing | Implemented for the incident countdown and notification wait. | Actions cannot run during sleep; other timeout layers use their own clocks and callbacks. |
+| Shredding estimates and notification coordination | Implemented with the limits in sections 4 and 6. | Estimates are heuristics; bounded notification waiting does not guarantee delivery. |
+| First-run review | Implemented as paused setup with explicit completion and individual approvals. | Not a trusted installation counter against removal of all user-level evidence. |
+| Startup identity reconciliation | Implemented for USB, Bluetooth and WLAN, including resume and sensor reactivation. | Requires successful acquisition after launch; power intentionally uses a quiet initial reading. |
+| Packaged production-client authentication | Implemented for the approved, pinned installation and signed requests. | Requires a matched installation and deployment validation; the self-signed certificate does not establish an Apple-verified publisher. |
+| Replay-journal capacity | Increased to 300,000 IDs in the existing format. | No reset or rotation. Prior IDs remain; status and access checks consume no slots. |
+
+The limitations are not instructions to change settings or clear state. In
+particular, resetting the journal is not a remedy for capacity exhaustion.
+
+### Deployment acceptance
+
+Before treating a deployment as suitable for its intended use, establish:
+
+1. **Installed identity and safety rules:** the intended helper binary and service
+   profile are installed. Validate the approved trust, matched app and helper,
+   and authenticated connection on the intended installation.
+2. **Observation and configuration health:** the selected sensors are acquiring
+   results, pause state is intentional, preferences are verified, and helper
+   status is current enough to investigate any warning.
+3. **Notification readiness:** SMTP and camera permissions have been explicitly
+   exercised with consent; failure handling and the 20-second tradeoff are
+   understood.
+4. **Action and recovery behavior:** any live filesystem or power validation is
+   separately authorized and uses disposable data with no unsaved work.
+   Simulation results alone do not validate physical actions.
+5. **Maintenance continuity:** updates preserve the
+   complete replay journal. Failed, unknown or interrupted actions remain
+   distinguishable from completed work.
+
+The practical recommendation is to treat swiftGuard as an additional response
+layer on a secured Mac, not as permission to weaken encryption, authentication
+or physical controls. Validate the release installation before relying on it;
+startup reconciliation does not provide protection before the app and sensors
+run.
+
+## 10. Evidence and references
+
+This paper distinguishes three evidence types: platform documentation for
+macOS security properties, source code for implemented behavior, and isolated
+regression tests for specific expected results. Source and tests do not establish
+the installed configuration, a detection-rate benchmark or independent security
+certification. The timing examples are explanatory arithmetic; the throughput
+used by the GUI is an assumption, not test data.
+
+### Platform and sanitization references
+
+[1] Apple Platform Security,
+[Volume encryption with FileVault in macOS](https://support.apple.com/guide/security/volume-encryption-with-filevault-sec4c6dc1b6e/web),
+consulted 14 November 2026. This describes FileVault's encryption and key
+hierarchy; it does not establish the encryption state of a particular deployment
+or endorse swiftGuard's response behavior.
+
+[2] NIST, *Guidelines for Media Sanitization*, SP 800-88 Rev. 2, September 2025.
+[Publication record](https://csrc.nist.gov/pubs/sp/800/88/r2/final);
+[official PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf).
+Section 3.1.1, printed p. 9 (PDF p. 18), discusses overwriting, spare cells and
+wear levelling; section 4.2, printed p. 19 (PDF p. 28), discusses the risks of
+partial sanitization. Consulted 14 November 2026. This guidance supports the
+stated limits; it is not an assessment or certification of swiftGuard.
+
+[3] Apple, *Apple File System Guide*,
+[Features](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html),
+archived developer documentation, consulted 14 November 2026. Documents APFS
+cloning, snapshots and copy-on-write features; it does not validate the helper's
+erasure behavior.
+
+[4] Apple Support,
+[About Time Machine local snapshots](https://support.apple.com/en-us/102154),
+published 6 July 2026; consulted 14 November 2026. Describes local snapshot
+retention and restoration when the backup disk is unavailable. The paper does
+not assume that Time Machine or a particular snapshot is enabled on every Mac.
+
+### Implementation references
+
+These relative links identify the implementation reviewed for this paper.
+Use the named symbols and their tests when updating a claim; line numbers
+change as the source evolves.
+
+| Claim or mechanism | Implementation | Related regression coverage |
+| --- | --- | --- |
+| Polling, startup reconciliation, setup and approvals | [`monitor.py`](src/swiftguard/core/protection/monitor.py); `ProtectionModel.apply_observation` in [`model.py`](src/swiftguard/core/protection/model.py) | [`test_startup.py`](src/swiftguard/tests/core/protection/test_startup.py); [`test_monitor.py`](src/swiftguard/tests/core/protection/test_monitor.py); [`test_observation.py`](src/swiftguard/tests/core/protection/test_observation.py) |
+| Incident snapshot and sleep-inclusive countdown | [`incident.py`](src/swiftguard/core/protection/incident.py); [`clock.py`](src/swiftguard/core/platform/clock.py) | [`test_incident.py`](src/swiftguard/tests/core/protection/test_incident.py) |
+| Captured selections and response tracking | `ProtectionSession._begin_response` in [`session.py`](src/swiftguard/presentation/app/session.py); [`responses.py`](src/swiftguard/core/protection/responses.py) | [`test_session.py`](src/swiftguard/tests/presentation/app/test_session.py) |
+| Shred-before-power and incident-bound notification wait | `HelperService._execute` in [`helper.py`](src/swiftguard/core/platform/helper.py) | [`test_helper.py`](src/swiftguard/tests/core/platform/test_helper.py) |
+| Camera, SMTP queue and completion correlation | [`notifications.py`](src/swiftguard/presentation/controllers/notifications.py); [`camera.py`](src/swiftguard/core/notifications/camera.py); [`mail.py`](src/swiftguard/core/notifications/mail.py) | [`test_notifications.py`](src/swiftguard/tests/presentation/controllers/test_notifications.py); [`test_mail.py`](src/swiftguard/tests/core/notifications/test_mail.py) |
+| Metadata-only estimate and selection UI | [`shred_estimate.py`](src/swiftguard/core/protection/shred_estimate.py); [`shredding.py`](src/swiftguard/presentation/pages/shredding.py) | [`test_shred_estimate.py`](src/swiftguard/tests/core/protection/test_shred_estimate.py); [`test_shred_estimates.py`](src/swiftguard/tests/presentation/test_shred_estimates.py); [`test_window.py`](src/swiftguard/tests/presentation/test_window.py) |
+| Client protocol and helper authorization | [`helper_client.py`](src/swiftguard/core/platform/helper_client.py); [`helper source`](src/swiftguardhelper/src); [helper protocol and deployment documentation](src/swiftguardhelper/README.md) | [`test_helper_client.py`](src/swiftguard/tests/core/platform/test_helper_client.py); helper unit tests and the opt-in live connection check |
+| Filesystem budgets, ordered targets and force-close | `shred_batch` in [`filesystem.rs`](src/swiftguardhelper/src/filesystem.rs); [`holders.rs`](src/swiftguardhelper/src/holders.rs) | Unit tests alongside the Rust implementation |
+| Settings integrity and asynchronous history | [`settings.py`](src/swiftguard/core/storage/settings.py); [`storage modules`](src/swiftguard/core/storage) | [`storage tests`](src/swiftguard/tests/core/storage) |
+
+### Maintaining this document
+
+Update the affected sections and review date whenever app/helper behavior,
+security assumptions, protocol, limits or sequencing change. Resolve
+disagreements against the implementation and relevant tests, keeping planned
+features, submitted requests and verified outcomes distinct. Historical
+installation checks must retain their date and must not be presented as
+evidence of the currently running system.
+Refresh Figure 1 when the response controls or their meaning change, using an
+isolated fixture without live monitoring or transport. Screenshots should
+clarify an operational choice rather than serve as evidence that an action ran.

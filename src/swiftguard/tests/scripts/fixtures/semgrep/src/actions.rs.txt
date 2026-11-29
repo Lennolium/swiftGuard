@@ -1,0 +1,28 @@
+use std::process::Command as Process;
+use std::process::Stdio;
+
+// ruleid: swiftguard-worker-inherited-environment
+fn worker_with_executable() -> Result<(), Error> {
+    let mut process = Process::new("/usr/bin/true");
+    process.spawn();
+}
+// ruleid: swiftguard-worker-inherited-environment
+fn worker_with_executable() -> Result<(), Error> {
+    let mut process = Process::new("/usr/bin/true");
+    // process.env_clear();
+    let misleading = ".env_clear(";
+    process.spawn();
+}
+// ok: swiftguard-worker-inherited-environment
+fn worker_with_executable() -> Result<(), Error> {
+    let mut process = Process::new("/usr/bin/true");
+    process.env_clear();
+    process.spawn();
+}
+// ok: swiftguard-worker-inherited-environment
+fn worker_with_executable() -> Result<(), Error> {
+    let mut process = Process::new("/usr/bin/true");
+    process.arg("--filesystem-worker").env_clear().current_dir("/")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    process.spawn();
+}

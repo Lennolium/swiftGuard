@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+
+"""
+presentation/test_motion.py: Verify bounded visual feedback transitions.
+"""
+
+from __future__ import annotations
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+# Imports.
+import os
+import unittest
+from typing import ClassVar
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QPropertyAnimation,
+    QVariantAnimation,
+)
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+from presentation.components.motion import (
+    FadingSnapshot,
+    InlineReveal,
+    TransitionLabel,
+    fade_device_row,
+    finish_window_reveal,
+    motion_enabled,
+    reveal_notice,
+    reveal_window,
+    transition_label_color,
+)
+
+
+class MotionTests(unittest.TestCase):
+    """
+    Advance visual clocks directly without monitoring or sleeping.
+    """
+
+    app: ClassVar[QApplication]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """
+        Reuse the isolated Qt application.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        """
+        Build a small visible host without application services.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.host = QWidget()
+        self.host.resize(360, 240)
+        self.body = QVBoxLayout(self.host)
+        self.host.show()
+        self.app.processEvents()
+
+    def tearDown(self) -> None:
+        """
+        Dispose of widgets and any still-running transitions together.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.host.close()
+        self.host.deleteLater()
+        self.app.processEvents()
+
+    def test_text_semantics_update_before_fade_and_skip_repeat(self) -> None:
+        """
+        Publish the new text immediately and fade only old decoration.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = TransitionLabel("Checking")
+        self.body.addWidget(label)
+        self.app.processEvents()
+        label.setText("Ready")
+        self.assertEqual(label.text(), "Ready")
+        snapshot = label.findChild(FadingSnapshot)
+        assert snapshot is not None
+        snapshot.animation.setCurrentTime(80)
+        self.assertGreater(snapshot.graphicsEffect().opacity(), 0)
+        self.assertLess(snapshot.graphicsEffect().opacity(), 1)
+        label.setText("Ready")
+        self.assertEqual(snapshot.animation.currentTime(), 80)
+        label.setProperty("motionImmediate", True)
+        label.setText("Alarm")
+        self.assertEqual(label.text(), "Alarm")
+        self.assertFalse(snapshot.isVisible())
+        self.assertEqual(
+            snapshot.animation.state(), QAbstractAnimation.State.Stopped
+        )
+
+    def test_window_reveal_midpoint_retirement_and_reopening(self) -> None:
+        """
+        Fade only opacity while retaining geometry and interactivity.
+
+        :return: None.
+        :rtype: None
+        """
+
+        geometry = self.host.geometry()
+        with patch(
+            "presentation.components.motion.QApplication.platformName",
+            return_value="xcb",
+        ):
+            reveal_window(self.host)
+            animation = self.host.findChild(QPropertyAnimation, "windowReveal")
+            assert animation is not None
+            animation.setCurrentTime(75)
+            self.assertGreater(self.host.windowOpacity(), 0)
+            self.assertLess(self.host.windowOpacity(), 1)
+            self.assertEqual(self.host.geometry(), geometry)
+            self.assertTrue(self.host.isEnabled())
+            finish_window_reveal(self.host)
+            self.assertEqual(self.host.windowOpacity(), 1)
+            self.assertEqual(
+                animation.state(), QAbstractAnimation.State.Stopped
+            )
+            reveal_window(self.host)
+            self.assertIs(
+                self.host.findChild(QPropertyAnimation, "windowReveal"),
+                animation,
+            )
+            animation.setCurrentTime(150)
+            self.assertEqual(self.host.windowOpacity(), 1)
+
+    def test_window_reveal_respects_urgency_and_reduced_motion(self) -> None:
+        """
+        Cancel active reveals instead of delaying urgent content.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with patch(
+            "presentation.components.motion.QApplication.platformName",
+            return_value="xcb",
+        ):
+            reveal_window(self.host)
+            animation = self.host.findChild(QPropertyAnimation, "windowReveal")
+            assert animation is not None
+            reveal_window(self.host, immediate=True)
+            self.assertEqual(self.host.windowOpacity(), 1)
+            self.assertEqual(
+                animation.state(), QAbstractAnimation.State.Stopped
+            )
+            with patch(
+                "presentation.components.motion.motion_enabled",
+                return_value=False,
+            ):
+                reveal_window(self.host)
+            self.assertEqual(
+                animation.state(), QAbstractAnimation.State.Stopped
+            )
+            self.assertEqual(self.host.windowOpacity(), 1)
+
+    def test_hidden_and_reduced_motion_text_updates_are_immediate(
+        self,
+    ) -> None:
+        """
+        Avoid snapshots when motion cannot or must not be shown.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = TransitionLabel("Unchecked", self.host)
+        label.setText("Checking")
+        self.assertIsNone(label.findChild(FadingSnapshot))
+        label.show()
+        with patch(
+            "presentation.components.motion.motion_enabled",
+            return_value=False,
+        ):
+            label.setText("Ready")
+        self.assertEqual(label.text(), "Ready")
+        self.assertIsNone(label.findChild(FadingSnapshot))
+
+    def test_direct_text_and_color_transition_never_overlap_glyphs(
+        self,
+    ) -> None:
+        """
+        Change wording directly and retarget only the visible color.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = TransitionLabel("Protection active")
+        label.setProperty("motionTextFade", False)
+        self.body.addWidget(label)
+        self.app.processEvents()
+        transition_label_color(label, "#204060")
+        label.setText("Protection paused")
+        transition_label_color(label, "#a06020")
+        animation = label.findChild(QVariantAnimation, "feedbackColor")
+        assert animation is not None
+        self.assertEqual(label.text(), "Protection paused")
+        self.assertIsNone(label.findChild(FadingSnapshot))
+        animation.setCurrentTime(90)
+        midpoint = label.palette().color(QPalette.ColorRole.WindowText)
+        self.assertNotEqual(midpoint, QColor("#204060"))
+        self.assertNotEqual(midpoint, QColor("#a06020"))
+        transition_label_color(label, "#a06020")
+        self.assertEqual(animation.currentTime(), 90)
+        transition_label_color(label, "#204060")
+        self.assertEqual(animation.startValue(), midpoint)
+        self.assertEqual(
+            label.palette().color(QPalette.ColorRole.WindowText), midpoint
+        )
+        animation.setCurrentTime(180)
+        self.assertEqual(
+            label.palette().color(QPalette.ColorRole.WindowText),
+            QColor("#204060"),
+        )
+        label.setStyleSheet("color: #010203;")
+        transition_label_color(label, "#204060")
+        self.assertEqual(
+            label.palette().color(QPalette.ColorRole.WindowText),
+            QColor("#204060"),
+        )
+
+    def test_urgent_hidden_and_reduced_motion_color_updates_are_direct(
+        self,
+    ) -> None:
+        """
+        Cancel color motion for urgent or motionless states.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = QLabel("Status")
+        self.body.addWidget(label)
+        self.app.processEvents()
+        transition_label_color(label, "#204060")
+        transition_label_color(label, "#a06020")
+        animation = label.findChild(QVariantAnimation, "feedbackColor")
+        assert animation is not None
+        animation.setCurrentTime(90)
+        transition_label_color(label, "#ad3d3d", immediate=True)
+        self.assertEqual(animation.state(), QAbstractAnimation.State.Stopped)
+        self.assertEqual(
+            label.palette().color(QPalette.ColorRole.WindowText),
+            QColor("#ad3d3d"),
+        )
+        label.hide()
+        transition_label_color(label, "#204060")
+        self.assertEqual(animation.state(), QAbstractAnimation.State.Stopped)
+        label.show()
+        with patch(
+            "presentation.components.motion.motion_enabled",
+            return_value=False,
+        ):
+            transition_label_color(label, "#a06020")
+        self.assertEqual(animation.state(), QAbstractAnimation.State.Stopped)
+        self.assertEqual(
+            label.palette().color(QPalette.ColorRole.WindowText),
+            QColor("#a06020"),
+        )
+
+    def test_notice_height_midpoint_reversal_and_completion(self) -> None:
+        """
+        Animate actual occupied space, including interrupted collapse.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = QLabel("Sensor unavailable\nFetching data")
+        label.setWordWrap(True)
+        panel = InlineReveal(label, self.body)
+        self.body.addStretch()
+        self.app.processEvents()
+        reveal_notice(label, True)
+        self.assertFalse(label.isHidden())
+        target = panel.animation.endValue()
+        panel.animation.setCurrentTime(80)
+        self.app.processEvents()
+        self.assertGreater(panel.height(), 0)
+        self.assertLess(panel.height(), target)
+        reveal_notice(label, True)
+        self.assertEqual(panel.animation.currentTime(), 80)
+        reveal_notice(label, False)
+        self.assertTrue(label.isHidden())
+        panel.animation.setCurrentTime(80)
+        self.app.processEvents()
+        shrinking = panel.height()
+        self.assertGreater(shrinking, 0)
+        reveal_notice(label, True)
+        self.assertEqual(panel.animation.startValue(), shrinking)
+        panel.animation.setCurrentTime(160)
+        self.app.processEvents()
+        self.assertTrue(panel.isVisible())
+        self.assertEqual(panel.maximumHeight(), 16777215)
+        reveal_notice(label, False)
+        panel.animation.setCurrentTime(160)
+        self.app.processEvents()
+        self.assertTrue(panel.isHidden())
+
+    def test_notice_reduced_motion_and_hidden_parent_settle_at_once(
+        self,
+    ) -> None:
+        """
+        Do not retain hidden or accessibility-disabled animations.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = QLabel("An actionable failure")
+        panel = InlineReveal(label, self.body)
+        self.host.hide()
+        reveal_notice(label, True)
+        self.assertFalse(panel.isHidden())
+        self.assertEqual(
+            panel.animation.state(), QAbstractAnimation.State.Stopped
+        )
+        self.host.show()
+        with patch(
+            "presentation.components.motion.motion_enabled",
+            return_value=False,
+        ):
+            reveal_notice(label, False)
+        self.assertTrue(panel.isHidden())
+        self.assertTrue(label.isHidden())
+
+    def test_notice_retargets_changed_text_and_reduce_motion(self) -> None:
+        """
+        Follow changed content and stop an active accessibility-disabled
+        reveal.
+
+        :return: None.
+        :rtype: None
+        """
+
+        label = QLabel("One line")
+        label.setWordWrap(True)
+        panel = InlineReveal(label, self.body)
+        self.body.addStretch()
+        self.app.processEvents()
+        reveal_notice(label, True)
+        panel.animation.setCurrentTime(80)
+        self.app.processEvents()
+        midpoint = panel.height()
+        original_target = panel.animation.endValue()
+        label.setText("One line\nAnother line\nAn actionable failure")
+        reveal_notice(label, True)
+        self.assertEqual(panel.animation.startValue(), midpoint)
+        self.assertGreater(panel.animation.endValue(), original_target)
+        with patch(
+            "presentation.components.motion.motion_enabled",
+            return_value=False,
+        ):
+            reveal_notice(label, True)
+        self.app.processEvents()
+        self.assertEqual(
+            panel.animation.state(), QAbstractAnimation.State.Stopped
+        )
+        self.assertEqual(panel.height(), panel.target_height())
+
+    def test_device_fade_keeps_live_row_and_retires_effect(self) -> None:
+        """
+        Preserve interactive widgets while fading their presentation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        row = QLabel("Connected")
+        self.body.addWidget(row)
+        self.app.processEvents()
+        fade_device_row(row)
+        animation = row.findChild(QPropertyAnimation, "deviceConnectionFade")
+        assert animation is not None
+        animation.setCurrentTime(80)
+        self.assertTrue(row.isEnabled())
+        self.assertGreater(row.graphicsEffect().opacity(), 0.35)
+        self.assertLess(row.graphicsEffect().opacity(), 1)
+        animation.setCurrentTime(160)
+        self.assertIsNone(row.graphicsEffect())
+        with patch(
+            "presentation.components.motion.motion_enabled",
+            return_value=False,
+        ):
+            fade_device_row(row)
+        self.assertIsNone(row.graphicsEffect())
+
+    @unittest.skipUnless(os.sys.platform == "darwin", "macOS accessibility")
+    def test_native_reduce_motion_is_authoritative(self) -> None:
+        """
+        Read the native preference rather than inventing an app setting.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            patch(
+                "presentation.components.motion.QApplication.platformName",
+                return_value="cocoa",
+            ),
+            patch("AppKit.NSWorkspace") as workspace,
+        ):
+            native = workspace.sharedWorkspace.return_value
+            preference = native.accessibilityDisplayShouldReduceMotion
+            preference.return_value = True
+            self.assertFalse(motion_enabled())
+            preference.return_value = False
+            self.assertTrue(motion_enabled())

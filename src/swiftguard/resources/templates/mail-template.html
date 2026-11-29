@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="$language_attr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <style>
+        body {
+            margin: 30px 0;
+            padding: 0;
+            background: #f2f2f2;
+            color: #333333;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans",
+                "Helvetica Neue", sans-serif;
+        }
+
+        .email-container {
+            width: 100%;
+            max-width: 680px;
+            margin: 0 auto;
+            border-spacing: 0;
+            border-collapse: separate;
+            background: #ffffff;
+            border-radius: 20px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .header,
+        .github-link,
+        .disclaimer {
+            text-align: center;
+        }
+
+        .header {
+            margin-bottom: 24px;
+        }
+
+        .header img {
+            width: 240px;
+            max-width: 80%;
+            height: auto;
+        }
+
+        .logo-dark {
+            display: none;
+            width: 0;
+            max-height: 0;
+            overflow: hidden;
+            mso-hide: all;
+        }
+
+        .email-body {
+            padding: 24px;
+        }
+
+        .content-table {
+            width: 100%;
+            table-layout: fixed;
+            border-spacing: 0;
+            border-collapse: collapse;
+        }
+
+        .content {
+            margin-bottom: 20px;
+            line-height: 1.6;
+        }
+
+        .debug-info {
+            padding: 16px 20px;
+            background: #f2f2f2;
+            border: 1px solid #e6e6e6;
+            border-radius: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco,
+                Consolas, "Liberation Mono", monospace;
+            font-size: 12px;
+            line-height: 1.55;
+            overflow-wrap: anywhere;
+        }
+
+        .debug-info p {
+            margin: 8px 0;
+        }
+
+        .alarm-photo {
+            display: block;
+            max-width: 100%;
+            height: auto !important;
+            border: 0;
+            border-radius: 8px;
+        }
+
+        .signature {
+            margin-top: 20px;
+        }
+
+        .github-link {
+            margin: 20px 0 30px;
+        }
+
+        .separator {
+            width: 60%;
+            margin: 30px auto;
+            border-top: 1px solid #cccccc;
+        }
+
+        .disclaimer {
+            margin-top: 30px;
+            color: #777777;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        a {
+            color: #007bff;
+            text-decoration: none;
+        }
+
+        @media only screen and (max-width: 500px) {
+            body {
+                margin: 0;
+            }
+
+            .email-container {
+                border-radius: 0;
+            }
+
+            .email-body {
+                padding: 16px;
+            }
+        }
+
+        @media (prefers-color-scheme: dark) {
+            body {
+                background: #1a1a1a;
+                color: #e6e6e6;
+            }
+
+            .email-container {
+                background: #2a2a2a;
+                box-shadow: 0 4px 8px rgba(255, 255, 255, 0.1);
+            }
+
+            .debug-info {
+                background: #1a1a1a;
+                border-color: #333333;
+            }
+
+            .logo-light {
+                display: none !important;
+                width: 0 !important;
+                max-height: 0 !important;
+                overflow: hidden !important;
+            }
+
+            .header .logo-dark {
+                display: inline-block !important;
+                width: 240px !important;
+                max-width: 80% !important;
+                max-height: none !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+
+        }
+    </style>
+    <title>swiftGuard</title>
+</head>
+<body>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td align="center" style="padding:0;">
+<table class="email-container" role="presentation" align="center" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px;margin:0 auto;">
+<tr><td class="email-body">
+<table class="content-table" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;margin:0;">
+<tr><td style="padding:0;">
+    <div class="header">
+        <img class="logo-light" src="cid:swiftguard-logo" width="240" alt="$logo_alt" style="width:240px;max-width:80%;height:auto;">
+        <!--[if !mso]><!-->
+        <img class="logo-dark" src="cid:swiftguard-logo-dark" width="240" alt="$logo_alt" style="display:none;width:0;max-height:0;overflow:hidden;mso-hide:all;">
+        <!--<![endif]-->
+    </div>
+    <div class="content">
+        <h1>$info_heading</h1>
+        <p>$info_origin</p>
+        <p><strong>$info_highlight</strong></p>
+        <p>$info_summary</p>
+    </div>
+</td></tr>
+<tr><td style="padding:0;">
+    <div class="debug-info" style="padding:16px 20px;border:1px solid #e6e6e6;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:12px;line-height:1.55;overflow-wrap:anywhere;">
+        <h2 style="font-size:14px;line-height:1.4;margin:0 0 12px;">$details_heading</h2>
+        <p><strong>$date_label:</strong> $info_date</p>
+        <p><strong>$time_label:</strong> $info_time</p>
+        <p><strong>$interface_label:</strong> $info_interface</p>
+        <p><strong>$change_label:</strong> $info_action</p>
+        <p><strong>$device_label:</strong> $info_device</p>
+        <p><strong>$selected_label:</strong> $info_counter_measure</p>
+        <p><strong>$shred_label:</strong> $info_shred</p>
+        <p><strong>$photo_label:</strong> $info_photo</p>
+    </div>
+</td></tr>
+<tr><td height="20" style="height:20px;line-height:20px;font-size:0;">&#160;</td></tr>
+    $info_image
+<tr><td style="padding:0;">
+    <div class="content">
+        <p>$guidance</p>
+        <p>$contact</p>
+        <p>$thanks</p>
+        <p class="signature">
+            $regards<br>
+            Lennart Haack<br>
+            <small>$developer</small>
+        </p>
+    </div>
+    <div class="github-link">
+        <a href="https://github.com/Lennolium/swiftGuard">
+            $github_link
+        </a>
+    </div>
+    <div class="separator"></div>
+    <div class="disclaimer">$footer</div>
+    </td></tr>
+    </table>
+    </td></tr>
+    </table>
+    </td></tr>
+    </table>
+</body>
+</html>

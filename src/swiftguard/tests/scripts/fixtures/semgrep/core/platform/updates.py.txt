@@ -1,0 +1,10 @@
+from PySide6.QtNetwork import QNetworkRequest
+
+# ruleid: swiftguard-update-redirect-policy
+request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
+# ok: swiftguard-update-redirect-policy
+request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+# ruleid: swiftguard-update-version-disclosure
+request.setRawHeader(b"User-Agent", f"swiftGuard/{CURRENT_VERSION}".encode("ascii"))
+# ok: swiftguard-update-version-disclosure
+request.setRawHeader(b"User-Agent", b"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36")

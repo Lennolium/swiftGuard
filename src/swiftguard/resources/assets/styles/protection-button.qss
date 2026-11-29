@@ -1,0 +1,8 @@
+QPushButton {
+    background: $background; color: $ink; border: $border;
+    border-radius: 12px; padding: 10px 14px;
+}
+QPushButton:hover {border-color: $accent;}
+QPushButton:pressed, QPushButton[feedback="true"] {
+    background: $selected; color: $theme_ink; border: 1px solid $accent;
+}

@@ -1,0 +1,1451 @@
+use crate::policy::{MAX_SELECTED_PATHS, Policy, ValidatedPolicy};
+use crate::protocol::{Command, MAX_FRAME, Outcome};
+use crate::{Error, Result, filesystem, logging};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command as Process, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+/// Serialized input to the unprivileged filesystem worker.
+pub struct Work {
+    /// Policy that the worker independently validates.
+    pub policy: Policy,
+    /// Filesystem operation to perform.
+    pub command: Command,
+    /// Requester PID whose ancestry must be protected.
+    pub client_pid: u32,
+    /// Root-derived mount identity snapshot, present for real service requests.
+    #[serde(default)]
+    pub scope: Option<crate::session::FilesystemScope>,
+}
+
+const POLL: Duration = Duration::from_millis(10);
+const REAP_TIMEOUT: Duration = Duration::from_secs(1);
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PermissionReport {
+    Ok,
+    Denied,
+    FileBusy,
+    Timeout,
+    Capacity,
+    SizeLimit,
+    EntryLimit,
+    DepthLimit,
+    Invalid,
+    IoError,
+}
+
+impl PermissionReport {
+    fn from_result(result: Result<()>) -> Self {
+        match result {
+            Ok(()) => Self::Ok,
+            Err(error) => {
+                logging::event(&format!(
+                    "permissions_probe_failed code={} phase={} {}",
+                    error.code(),
+                    error.phase().unwrap_or("unspecified"),
+                    error.diagnostic()
+                ));
+                match error {
+                    Error::Busy => Self::FileBusy,
+                    Error::Deadline { .. } => Self::Timeout,
+                    Error::Capacity => Self::Capacity,
+                    Error::SizeLimit => Self::SizeLimit,
+                    Error::EntryLimit => Self::EntryLimit,
+                    Error::DepthLimit => Self::DepthLimit,
+                    Error::Invalid | Error::ContextJson { .. } => Self::Invalid,
+                    Error::Io(source) | Error::ContextIo { source, .. }
+                        if source.kind() == std::io::ErrorKind::PermissionDenied =>
+                    {
+                        Self::Denied
+                    }
+                    Error::Io(_) | Error::ContextIo { .. } => Self::IoError,
+                    _ => Self::Denied,
+                }
+            }
+        }
+    }
+
+    fn into_result(self) -> Result<ActionResult> {
+        match self {
+            Self::Ok => Ok(ActionResult::Completed),
+            Self::Denied => Err(Error::Denied),
+            Self::FileBusy => Err(Error::FileBusy),
+            Self::Timeout => Err(Error::PermissionsTimeout),
+            Self::Capacity => Err(Error::Capacity),
+            Self::SizeLimit => Err(Error::SizeLimit),
+            Self::EntryLimit => Err(Error::EntryLimit),
+            Self::DepthLimit => Err(Error::DepthLimit),
+            Self::Invalid => Err(Error::Invalid),
+            Self::IoError => Err(Error::ContextIo {
+                phase: "permissions_probe",
+                source: std::io::Error::from(std::io::ErrorKind::Other),
+                uncertain: false,
+            }),
+        }
+    }
+}
+
+fn check_execution(
+    deadline: Instant,
+    stop: &AtomicBool,
+    cancel: Option<&AtomicBool>,
+    phase: &'static str,
+) -> Result<()> {
+    if stop.load(Ordering::Acquire) || cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return Err(Error::Cancelled { phase });
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Deadline { phase });
+    }
+    Ok(())
+}
+
+struct ChildGuard<'a> {
+    child: &'a mut Child,
+    stop: &'a AtomicBool,
+    reaped: bool,
+}
+
+impl Drop for ChildGuard<'_> {
+    fn drop(&mut self) {
+        if !self.reaped {
+            terminate(self.child, self.stop);
+        }
+    }
+}
+
+fn wait(
+    child: &mut Child,
+    deadline: Instant,
+    stop: &AtomicBool,
+    cancel: Option<&AtomicBool>,
+) -> Result<std::process::ExitStatus> {
+    loop {
+        check_execution(deadline, stop, cancel, "child_wait")?;
+        if let Some(status) = child.try_wait().map_err(|source| Error::ContextIo {
+            phase: "child_wait",
+            source,
+            uncertain: true,
+        })? {
+            return Ok(status);
+        }
+        thread::sleep(POLL);
+    }
+}
+
+fn terminate(child: &mut Child, stop: &AtomicBool) {
+    if child.kill().is_err() {
+        logging::event("child_termination_failed");
+    }
+    let deadline = Instant::now() + REAP_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
+            _ => {
+                logging::event("child_reaping_deadline_service_stopping");
+                stop.store(true, Ordering::Release);
+                return;
+            }
+        }
+    }
+}
+
+fn deliver(
+    child: &mut Child,
+    bytes: &[u8],
+    deadline: Instant,
+    stop: &AtomicBool,
+    cancel: Option<&AtomicBool>,
+) -> Result<()> {
+    let mut input = child.stdin.take().ok_or(Error::Unknown)?;
+    // SAFETY: F_GETFL/F_SETFL operate on the live pipe descriptor and preserve its other flags.
+    let flags = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0
+        // SAFETY: The flags were read above from the same live descriptor.
+        || unsafe { libc::fcntl(input.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+    {
+        return Err(Error::ContextIo {
+            phase: "worker_input_flags",
+            source: std::io::Error::last_os_error(),
+            uncertain: true,
+        });
+    }
+    let mut position = 0;
+    while position < bytes.len() {
+        check_execution(deadline, stop, cancel, "worker_input_write")?;
+        match input.write(&bytes[position..]) {
+            Ok(0) => return Err(Error::Unknown),
+            Ok(count) => position += count,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(POLL),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(source) => {
+                return Err(Error::ContextIo {
+                    phase: "worker_input_write",
+                    source,
+                    uncertain: true,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn supervise(
+    child: &mut Child,
+    bytes: Option<&[u8]>,
+    deadline: Instant,
+    stop: &AtomicBool,
+    cancel: Option<&AtomicBool>,
+) -> Result<std::process::ExitStatus> {
+    let mut guard = ChildGuard {
+        child,
+        stop,
+        reaped: false,
+    };
+    let status = (|| {
+        if let Some(bytes) = bytes {
+            deliver(guard.child, bytes, deadline, stop, cancel)?;
+        }
+        wait(guard.child, deadline, stop, cancel)
+    })()?;
+    guard.reaped = true;
+    Ok(status)
+}
+
+fn system(program: &str, arguments: &[&str], stop: &AtomicBool) -> Result<Outcome> {
+    system_command(program, arguments, stop)
+}
+
+fn system_command(program: &str, arguments: &[&str], stop: &AtomicBool) -> Result<Outcome> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    check_execution(deadline, stop, None, "system_command_start")?;
+    let mut child = Process::new(program)
+        .args(arguments)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("LANG", "C")
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let status = supervise(&mut child, None, deadline, stop, None)?;
+    if status.success() {
+        Ok(Outcome::Submitted)
+    } else {
+        Err(Error::WorkerExit {
+            phase: "system_command",
+            status: status.code(),
+        })
+    }
+}
+
+pub(crate) enum ActionResult {
+    Submitted,
+    Completed,
+    Shred(filesystem::ShredReport),
+    Privacy(String),
+}
+
+pub(crate) fn execute(
+    policy: &ValidatedPolicy,
+    command: &Command,
+    stop: &AtomicBool,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+    cancel_check: Option<&AtomicBool>,
+) -> Result<ActionResult> {
+    match command {
+        Command::Shutdown {} if policy.allow_shutdown => {
+            system("/sbin/shutdown", &["-h", "now"], stop).map(|_| ActionResult::Submitted)
+        }
+        Command::Hibernate {} if policy.allow_hibernate => {
+            system("/usr/bin/pmset", &["sleepnow"], stop).map(|_| ActionResult::Submitted)
+        }
+        Command::Shred { .. } => worker(policy, command, stop, client_pid, scope, None),
+        Command::Permissions { .. } | Command::PrivacyAccess {} => {
+            worker(policy, command, stop, client_pid, scope, cancel_check).map_err(|error| {
+                logging::event(&format!(
+                    "permissions_check_failed phase={} {}",
+                    error.phase().unwrap_or("unspecified"),
+                    error.diagnostic()
+                ));
+                match error {
+                    Error::Cancelled { .. } => Error::Busy,
+                    Error::Deadline { .. } => Error::PermissionsTimeout,
+                    Error::WorkerExit { .. } => Error::Denied,
+                    other => other,
+                }
+            })
+        }
+        _ => Err(Error::Denied),
+    }
+}
+
+fn worker_deadline(start: Instant, policy: &ValidatedPolicy) -> Instant {
+    start + Duration::from_secs(policy.action_timeout_seconds)
+}
+
+fn deadline_for_worker(start: Instant, policy: &ValidatedPolicy, command: &Command) -> Instant {
+    if matches!(command, Command::PrivacyAccess {}) {
+        start + Duration::from_secs(10)
+    } else {
+        worker_deadline(start, policy)
+    }
+}
+
+fn decode_worker_result(command: &Command, output: &[u8]) -> Result<ActionResult> {
+    if matches!(command, Command::PrivacyAccess {}) {
+        let state: String =
+            serde_json::from_slice(output).map_err(|source| Error::ContextJson {
+                phase: "privacy_report_decode",
+                source,
+                uncertain: false,
+            })?;
+        if !matches!(state.as_str(), "accessible" | "denied" | "unavailable") {
+            return Err(Error::Invalid);
+        }
+        return Ok(ActionResult::Privacy(state));
+    }
+    if matches!(command, Command::Permissions { .. }) {
+        let report: PermissionReport =
+            serde_json::from_slice(output).map_err(|source| Error::ContextJson {
+                phase: "permissions_report_decode",
+                source,
+                uncertain: false,
+            })?;
+        return report.into_result();
+    }
+    if let Command::Shred { paths, .. } = command {
+        let report: filesystem::ShredReport =
+            serde_json::from_slice(output).map_err(|source| Error::ContextJson {
+                phase: "worker_report_decode",
+                source,
+                uncertain: true,
+            })?;
+        let mut indices = std::collections::HashSet::new();
+        if report
+            .completed_indices
+            .iter()
+            .chain(&report.failed_indices)
+            .any(|index| *index >= paths.len() || !indices.insert(*index))
+            || indices.len() != paths.len()
+        {
+            return Err(Error::Unknown);
+        }
+        return Ok(ActionResult::Shred(report));
+    }
+    Ok(ActionResult::Completed)
+}
+
+fn worker(
+    policy: &ValidatedPolicy,
+    command: &Command,
+    stop: &AtomicBool,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+    cancel: Option<&AtomicBool>,
+) -> Result<ActionResult> {
+    worker_with_executable(
+        policy,
+        command,
+        stop,
+        client_pid,
+        scope,
+        cancel,
+        WorkerProcess {
+            executable: None,
+            credentials: WorkerCredentials::Drop,
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum WorkerCredentials {
+    Drop,
+    #[cfg(test)]
+    Keep,
+}
+
+struct WorkerProcess<'a> {
+    executable: Option<&'a std::path::Path>,
+    credentials: WorkerCredentials,
+}
+
+fn worker_with_executable(
+    policy: &ValidatedPolicy,
+    command: &Command,
+    stop: &AtomicBool,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+    cancel: Option<&AtomicBool>,
+    process_config: WorkerProcess<'_>,
+) -> Result<ActionResult> {
+    let deadline = deadline_for_worker(Instant::now(), policy, command);
+    check_execution(deadline, stop, cancel, "filesystem_worker_start")?;
+    let bytes = serde_json::to_vec(&Work {
+        policy: policy.as_policy().clone(),
+        command: command.clone(),
+        client_pid,
+        scope: scope.cloned(),
+    })
+    .map_err(|source| Error::ContextJson {
+        phase: "worker_encode",
+        source,
+        uncertain: false,
+    })?;
+    if bytes.len() > MAX_FRAME {
+        return Err(Error::Capacity);
+    }
+    let executable = match process_config.executable {
+        Some(path) => path.to_owned(),
+        None => std::env::current_exe()?,
+    };
+    let mut process = Process::new(executable);
+    process
+        .arg("--filesystem-worker")
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let uid = policy.uid;
+    let gid = policy.gid;
+    if matches!(process_config.credentials, WorkerCredentials::Drop) {
+        // SAFETY: Only async-signal-safe credential calls execute between fork and exec.
+        unsafe {
+            process.pre_exec(move || {
+                if libc::setgroups(0, std::ptr::null()) != 0
+                    || libc::setgid(gid) != 0
+                    || libc::setuid(uid) != 0
+                    || libc::geteuid() == 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    let mut child = process.spawn()?;
+    let status = supervise(&mut child, Some(&bytes), deadline, stop, cancel)?;
+    if status.success() {
+        if matches!(
+            command,
+            Command::PrivacyAccess {} | Command::Permissions { .. } | Command::Shred { .. }
+        ) {
+            let uncertain = matches!(command, Command::Shred { .. });
+            let output = read_worker_report(&mut child, uncertain)?;
+            decode_worker_result(command, &output)
+        } else {
+            Ok(ActionResult::Completed)
+        }
+    } else {
+        // A worker can fail after modifying earlier files. Never report rollback or retry.
+        Err(Error::WorkerExit {
+            phase: "filesystem_worker",
+            status: status.code(),
+        })
+    }
+}
+
+fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
+    let mut output = Vec::new();
+    let pipe = child.stdout.take().ok_or(if uncertain {
+        Error::Unknown
+    } else {
+        Error::Invalid
+    })?;
+    // SAFETY: Both fcntl operations use the live child stdout pipe descriptor.
+    let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0
+        // SAFETY: Preserve flags while enabling nonblocking reads.
+        || unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+    {
+        return Err(Error::ContextIo {
+            phase: "worker_report_flags",
+            source: std::io::Error::last_os_error(),
+            uncertain,
+        });
+    }
+    pipe.take(4097)
+        .read_to_end(&mut output)
+        .map_err(|source| Error::ContextIo {
+            phase: "worker_report_read",
+            source,
+            uncertain,
+        })?;
+    if output.len() > 4096 {
+        return Err(if uncertain {
+            Error::Unknown
+        } else {
+            Error::Invalid
+        });
+    }
+    Ok(output)
+}
+
+/// Runs a worker from standard input after checking its effective credentials.
+///
+/// # Errors
+/// Returns an error on invalid work, credential mismatch, or an incomplete operation.
+pub fn run_worker() -> Result<()> {
+    // SAFETY: geteuid/getegid have no preconditions or side effects.
+    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    run_worker_with(uid, gid, std::io::stdin(), std::io::stdout())
+}
+
+fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write) -> Result<()> {
+    if uid == 0 {
+        return Err(Error::Denied);
+    }
+    let mut bytes = Vec::new();
+    input.take((MAX_FRAME + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_FRAME {
+        return Err(Error::Capacity);
+    }
+    let work: Work = serde_json::from_slice(&bytes).map_err(|source| Error::ContextJson {
+        phase: "worker_decode",
+        source,
+        uncertain: false,
+    })?;
+    let policy = ValidatedPolicy::try_from(work.policy)?;
+    if policy.uid != uid || policy.gid != gid {
+        return Err(Error::Denied);
+    }
+    if matches!(work.command, Command::PrivacyAccess {}) {
+        if let Some(scope) = &work.scope {
+            scope.validate(policy.as_policy())?;
+        }
+        let home = policy.filesystem_roots.first().ok_or(Error::Denied)?;
+        let result = filesystem::privacy_access(home);
+        return serde_json::to_writer(&mut output, &result).map_err(|source| Error::ContextJson {
+            phase: "privacy_report_encode",
+            source,
+            uncertain: false,
+        });
+    }
+    let paths = match &work.command {
+        Command::Shred { paths, .. } | Command::Permissions { paths } => paths,
+        _ => return Err(Error::Denied),
+    };
+    if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
+        return Err(Error::Invalid);
+    }
+    if let Some(scope) = &work.scope {
+        scope.validate(policy.as_policy())?;
+    }
+    match work.command {
+        Command::Shred { paths, force } => {
+            let report = filesystem::shred_batch_scoped(
+                &policy,
+                &paths,
+                force,
+                work.client_pid,
+                work.scope.as_ref(),
+            )?;
+            serde_json::to_writer(&mut output, &report).map_err(|source| Error::ContextJson {
+                phase: "worker_report_encode",
+                source,
+                uncertain: true,
+            })
+        }
+        Command::Permissions { paths } => {
+            let report = PermissionReport::from_result(filesystem::permissions_scoped(
+                &policy,
+                &paths,
+                work.scope.as_ref(),
+            ));
+            serde_json::to_writer(&mut output, &report).map_err(|source| Error::ContextJson {
+                phase: "permissions_report_encode",
+                source,
+                uncertain: false,
+            })
+        }
+        _ => Err(Error::Denied),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permissions_report_preserves_safe_failure_categories() {
+        for (error, expected) in [
+            (Error::SizeLimit, "size_limit"),
+            (Error::EntryLimit, "entry_limit"),
+            (Error::DepthLimit, "depth_limit"),
+            (Error::Busy, "file_busy"),
+            (
+                Error::Deadline {
+                    phase: "filesystem_preflight",
+                },
+                "timeout",
+            ),
+            (Error::Denied, "denied"),
+            (Error::Capacity, "capacity"),
+            (Error::Invalid, "invalid"),
+            (
+                Error::ContextJson {
+                    phase: "test",
+                    source: serde_json::from_slice::<()>(b"{").unwrap_err(),
+                    uncertain: false,
+                },
+                "invalid",
+            ),
+            (
+                Error::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+                "denied",
+            ),
+            (
+                Error::ContextIo {
+                    phase: "test",
+                    source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                    uncertain: true,
+                },
+                "denied",
+            ),
+            (
+                Error::Io(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                "io_error",
+            ),
+            (
+                Error::ContextIo {
+                    phase: "test",
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                    uncertain: false,
+                },
+                "io_error",
+            ),
+            (Error::Unknown, "denied"),
+        ] {
+            let report = PermissionReport::from_result(Err(error));
+            let wire = serde_json::to_vec(&report).unwrap();
+            let decoded: PermissionReport = serde_json::from_slice(&wire).unwrap();
+            let failure = decoded.into_result().err().unwrap();
+            assert_eq!(failure.code(), expected);
+            assert!(!failure.uncertain());
+        }
+        assert!(matches!(
+            PermissionReport::from_result(Ok(())).into_result(),
+            Ok(ActionResult::Completed)
+        ));
+        assert!(serde_json::from_slice::<PermissionReport>(b"null").is_err());
+        assert!(serde_json::from_slice::<PermissionReport>(b"\"success\"").is_err());
+        assert!(matches!(
+            PermissionReport::IoError.into_result(),
+            Err(Error::ContextIo {
+                phase: "permissions_probe",
+                uncertain: false,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn execution_checks_reject_stop_cancellation_and_expiry() {
+        let future = Instant::now() + Duration::from_secs(30);
+        assert!(check_execution(future, &AtomicBool::new(false), None, "test").is_ok());
+        assert!(matches!(
+            check_execution(future, &AtomicBool::new(true), None, "stopped"),
+            Err(Error::Cancelled { phase: "stopped" })
+        ));
+        let cancelled = AtomicBool::new(true);
+        assert!(matches!(
+            check_execution(
+                future,
+                &AtomicBool::new(false),
+                Some(&cancelled),
+                "cancelled"
+            ),
+            Err(Error::Cancelled { phase: "cancelled" })
+        ));
+        assert!(matches!(
+            check_execution(Instant::now(), &AtomicBool::new(false), None, "expired"),
+            Err(Error::Deadline { phase: "expired" })
+        ));
+    }
+
+    #[test]
+    fn filesystem_worker_deadline_uses_entire_policy_budget() {
+        let mut policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let start = Instant::now();
+        for seconds in [5, 20, 21, 120] {
+            policy.action_timeout_seconds = seconds;
+            let validated = ValidatedPolicy::try_from(policy.clone()).unwrap();
+            assert_eq!(
+                worker_deadline(start, &validated).duration_since(start),
+                Duration::from_secs(seconds)
+            );
+        }
+    }
+
+    #[test]
+    fn privacy_worker_deadline_is_shorter_than_filesystem_policy_deadline() {
+        let policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let validated = ValidatedPolicy::try_from(policy).unwrap();
+        let start = Instant::now();
+        assert_eq!(
+            deadline_for_worker(start, &validated, &Command::PrivacyAccess {})
+                .duration_since(start),
+            Duration::from_secs(10)
+        );
+        assert_eq!(
+            deadline_for_worker(
+                start,
+                &validated,
+                &Command::Permissions { paths: Vec::new() }
+            )
+            .duration_since(start),
+            Duration::from_secs(validated.action_timeout_seconds)
+        );
+    }
+
+    #[test]
+    fn worker_result_decoders_validate_each_sanitized_report() {
+        for state in ["accessible", "denied", "unavailable"] {
+            assert!(matches!(
+                decode_worker_result(
+                    &Command::PrivacyAccess {},
+                    &serde_json::to_vec(state).unwrap()
+                ),
+                Ok(ActionResult::Privacy(actual)) if actual == state
+            ));
+        }
+        assert!(matches!(
+            decode_worker_result(&Command::PrivacyAccess {}, b"\"unknown\""),
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            decode_worker_result(&Command::PrivacyAccess {}, b"{"),
+            Err(Error::ContextJson {
+                phase: "privacy_report_decode",
+                uncertain: false,
+                ..
+            })
+        ));
+
+        assert!(matches!(
+            decode_worker_result(&Command::Permissions { paths: Vec::new() }, b"\"ok\""),
+            Ok(ActionResult::Completed)
+        ));
+        assert!(matches!(
+            decode_worker_result(
+                &Command::Permissions { paths: Vec::new() },
+                b"\"file_busy\""
+            ),
+            Err(Error::FileBusy)
+        ));
+        assert!(matches!(
+            decode_worker_result(&Command::Permissions { paths: Vec::new() }, b"{"),
+            Err(Error::ContextJson {
+                phase: "permissions_report_decode",
+                uncertain: false,
+                ..
+            })
+        ));
+
+        let shred = Command::Shred {
+            paths: vec!["first".into(), "second".into()],
+            force: false,
+        };
+        let valid = br#"{"completed_indices":[0],"failed_indices":[1],"failure_reasons":["busy"]}"#;
+        assert!(matches!(
+            decode_worker_result(&shred, valid),
+            Ok(ActionResult::Shred(report))
+                if report.completed_indices == [0]
+                    && report.failed_indices == [1]
+                    && report.failure_reasons == ["busy"]
+        ));
+        for invalid in [
+            br#"{"completed_indices":[2],"failed_indices":[0]}"#.as_slice(),
+            br#"{"completed_indices":[0,0],"failed_indices":[1]}"#.as_slice(),
+            br#"{"completed_indices":[0],"failed_indices":[]}"#.as_slice(),
+        ] {
+            assert!(matches!(
+                decode_worker_result(&shred, invalid),
+                Err(Error::Unknown)
+            ));
+        }
+        assert!(matches!(
+            decode_worker_result(&shred, b"{"),
+            Err(Error::ContextJson {
+                phase: "worker_report_decode",
+                uncertain: true,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn worker_input_validation_fails_closed_before_filesystem_operations() {
+        let policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let valid_work = |command| Work {
+            policy: policy.clone(),
+            command,
+            client_pid: 1,
+            scope: None,
+        };
+        assert!(matches!(
+            run_worker_with(0, policy.gid, b"{}".as_slice(), Vec::new()),
+            Err(Error::Denied)
+        ));
+        assert!(matches!(
+            run_worker_with(policy.uid, policy.gid, b"{".as_slice(), Vec::new()),
+            Err(Error::ContextJson {
+                phase: "worker_decode",
+                ..
+            })
+        ));
+        assert!(matches!(
+            run_worker_with(
+                policy.uid,
+                policy.gid,
+                vec![0; MAX_FRAME + 1].as_slice(),
+                Vec::new()
+            ),
+            Err(Error::Capacity)
+        ));
+
+        let wrong_identity = Work {
+            policy: policy.clone(),
+            command: Command::PrivacyAccess {},
+            client_pid: 1,
+            scope: None,
+        };
+        assert!(matches!(
+            run_worker_with(
+                policy.uid + 1,
+                policy.gid,
+                serde_json::to_vec(&wrong_identity).unwrap().as_slice(),
+                Vec::new()
+            ),
+            Err(Error::Denied)
+        ));
+
+        for command in [
+            Command::Logout {},
+            Command::Shred {
+                paths: Vec::new(),
+                force: false,
+            },
+            Command::Permissions { paths: Vec::new() },
+            Command::Shred {
+                paths: vec!["/Users/alice/file".into(); MAX_SELECTED_PATHS + 1],
+                force: false,
+            },
+            Command::Permissions {
+                paths: vec!["/Users/alice/file".into(); MAX_SELECTED_PATHS + 1],
+            },
+        ] {
+            let work = valid_work(command);
+            assert!(matches!(
+                run_worker_with(
+                    policy.uid,
+                    policy.gid,
+                    serde_json::to_vec(&work).unwrap().as_slice(),
+                    Vec::new()
+                ),
+                Err(Error::Invalid | Error::Denied)
+            ));
+        }
+    }
+
+    #[test]
+    fn oversized_worker_payload_is_rejected_without_spawning_a_process() {
+        let policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let validated = ValidatedPolicy::try_from(policy).unwrap();
+        let command = Command::Permissions {
+            paths: vec!["x".repeat(MAX_FRAME + 1)],
+        };
+        assert!(matches!(
+            worker(&validated, &command, &AtomicBool::new(false), 1, None, None),
+            Err(Error::Capacity)
+        ));
+    }
+
+    #[test]
+    fn worker_runs_only_the_injected_inert_process_and_validates_its_reports() {
+        let policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let validated = ValidatedPolicy::try_from(policy).unwrap();
+        let stop = AtomicBool::new(false);
+        let (directory, executable) = inert_worker("printf '%s' '\"ok\"'\n");
+        let permission = worker_with_executable(
+            &validated,
+            &Command::Permissions {
+                paths: vec!["/Users/alice/fixture".into()],
+            },
+            &stop,
+            1,
+            None,
+            None,
+            WorkerProcess {
+                executable: Some(&executable),
+                credentials: WorkerCredentials::Keep,
+            },
+        );
+        assert!(matches!(permission, Ok(ActionResult::Completed)));
+        drop(directory);
+
+        let (directory, executable) = inert_worker("printf '%s' '\"accessible\"'\n");
+        let privacy = worker_with_executable(
+            &validated,
+            &Command::PrivacyAccess {},
+            &stop,
+            1,
+            None,
+            None,
+            WorkerProcess {
+                executable: Some(&executable),
+                credentials: WorkerCredentials::Keep,
+            },
+        );
+        assert!(matches!(
+            privacy,
+            Ok(ActionResult::Privacy(state)) if state == "accessible"
+        ));
+        drop(directory);
+
+        let (directory, executable) =
+            inert_worker("printf '%s' '{\"completed_indices\":[0],\"failed_indices\":[]}'\n");
+        let shred = worker_with_executable(
+            &validated,
+            &Command::Shred {
+                paths: vec!["/Users/alice/fixture".into()],
+                force: false,
+            },
+            &stop,
+            1,
+            None,
+            None,
+            WorkerProcess {
+                executable: Some(&executable),
+                credentials: WorkerCredentials::Keep,
+            },
+        );
+        assert!(matches!(
+            shred,
+            Ok(ActionResult::Shred(report)) if report.completed_indices == [0]
+        ));
+        drop(directory);
+
+        let (directory, executable) = inert_worker("exit 7\n");
+        assert!(matches!(
+            worker_with_executable(
+                &validated,
+                &Command::Permissions {
+                    paths: vec!["/Users/alice/fixture".into()],
+                },
+                &stop,
+                1,
+                None,
+                None,
+                WorkerProcess {
+                    executable: Some(&executable),
+                    credentials: WorkerCredentials::Keep,
+                },
+            ),
+            Err(Error::WorkerExit {
+                phase: "filesystem_worker",
+                status: Some(7)
+            })
+        ));
+        drop(directory);
+    }
+
+    #[test]
+    fn permission_worker_checks_only_private_fixtures_without_modifying_them() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let file = directory.path().join("permission-fixture");
+        std::fs::write(&file, b"unchanged test fixture").unwrap();
+        let policy = test_policy_at(directory.path());
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::Permissions {
+                paths: vec![file.to_string_lossy().into_owned()],
+            },
+            client_pid: 1,
+            scope: None,
+        };
+        let mut output = Vec::new();
+        run_worker_with(
+            policy.uid,
+            policy.gid,
+            serde_json::to_vec(&work).unwrap().as_slice(),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(serde_json::from_slice::<String>(&output).unwrap(), "ok");
+        assert_eq!(std::fs::read(&file).unwrap(), b"unchanged test fixture");
+
+        let missing = Work {
+            policy: policy.clone(),
+            command: Command::Permissions {
+                paths: vec![
+                    directory
+                        .path()
+                        .join("missing")
+                        .to_string_lossy()
+                        .into_owned(),
+                ],
+            },
+            client_pid: 1,
+            scope: None,
+        };
+        let mut output = Vec::new();
+        run_worker_with(
+            policy.uid,
+            policy.gid,
+            serde_json::to_vec(&missing).unwrap().as_slice(),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<String>(&output).unwrap(),
+            "io_error"
+        );
+    }
+
+    #[test]
+    fn privacy_worker_reports_access_without_reading_or_changing_fixture_files() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let safari = directory.path().join("Library/Safari");
+        std::fs::create_dir_all(&safari).unwrap();
+        let fixture = safari.join("fixture");
+        std::fs::write(&fixture, b"private fixture content").unwrap();
+        let mut policy = test_policy_at(directory.path());
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::PrivacyAccess {},
+            client_pid: 1,
+            scope: None,
+        };
+        let mut output = Vec::new();
+        run_worker_with(
+            policy.uid,
+            policy.gid,
+            serde_json::to_vec(&work).unwrap().as_slice(),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<String>(&output).unwrap(),
+            "accessible"
+        );
+        assert_eq!(std::fs::read(fixture).unwrap(), b"private fixture content");
+
+        let unavailable =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        policy.filesystem_roots = vec![unavailable.path().to_owned()];
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::PrivacyAccess {},
+            client_pid: 1,
+            scope: None,
+        };
+        let mut output = Vec::new();
+        run_worker_with(
+            policy.uid,
+            policy.gid,
+            serde_json::to_vec(&work).unwrap().as_slice(),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<String>(&output).unwrap(),
+            "unavailable"
+        );
+    }
+
+    #[test]
+    fn worker_report_write_failures_keep_their_phase_and_certainty() {
+        struct BrokenPipe;
+        impl Write for BrokenPipe {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let policy = test_policy_at(directory.path());
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::PrivacyAccess {},
+            client_pid: 1,
+            scope: None,
+        };
+        assert!(matches!(
+            run_worker_with(
+                policy.uid,
+                policy.gid,
+                serde_json::to_vec(&work).unwrap().as_slice(),
+                BrokenPipe
+            ),
+            Err(Error::ContextJson {
+                phase: "privacy_report_encode",
+                uncertain: false,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn guard_reaps_child_when_scope_unwinds() {
+        let mut child = sleeping_child();
+        let stop = AtomicBool::new(false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = ChildGuard {
+                child: &mut child,
+                stop: &stop,
+                reaped: false,
+            };
+            panic!("synthetic unwind");
+        }));
+        assert!(result.is_err());
+        assert!(child.try_wait().unwrap().is_some());
+        assert!(!stop.load(Ordering::Acquire));
+    }
+
+    fn sleeping_child() -> Child {
+        Process::new("/bin/sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn test_policy_at(root: &std::path::Path) -> Policy {
+        // SAFETY: geteuid/getegid read the test process identity without side effects.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        assert_ne!(uid, 0, "Never run action tests as root");
+        let mut policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        policy.uid = uid;
+        policy.gid = gid;
+        policy.filesystem_roots = vec![root.to_owned()];
+        policy
+    }
+
+    fn inert_worker(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let executable = directory.path().join("inert-worker");
+        std::fs::write(
+            &executable,
+            format!("#!/bin/sh\n/bin/cat >/dev/null\n{body}"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        (directory, executable)
+    }
+
+    fn child(program: &str, arguments: &[&str], stdin: Stdio, stdout: Stdio) -> Child {
+        Process::new(program)
+            .args(arguments)
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn supervisor_delivers_input_and_reports_child_status() {
+        let mut count = child("/usr/bin/wc", &["-c"], Stdio::piped(), Stdio::null());
+        let status = supervise(
+            &mut count,
+            Some(b"fixture input"),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap();
+        assert!(status.success());
+
+        let mut failure = child("/usr/bin/false", &[], Stdio::null(), Stdio::null());
+        let status = supervise(
+            &mut failure,
+            None,
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap();
+        assert!(!status.success());
+    }
+
+    #[test]
+    fn supervisor_reaps_a_child_when_input_pipe_is_missing() {
+        let mut child = child("/bin/sleep", &["30"], Stdio::null(), Stdio::null());
+        assert!(matches!(
+            supervise(
+                &mut child,
+                Some(b"unused"),
+                Instant::now() + Duration::from_secs(2),
+                &AtomicBool::new(false),
+                None,
+            ),
+            Err(Error::Unknown)
+        ));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn termination_of_an_already_exited_child_does_not_stop_the_service() {
+        let mut child = child("/usr/bin/true", &[], Stdio::null(), Stdio::null());
+        assert!(child.wait().unwrap().success());
+        let stop = AtomicBool::new(false);
+        terminate(&mut child, &stop);
+        assert!(!stop.load(Ordering::Acquire));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn worker_reports_are_bounded_and_decode_only_after_successful_reads() {
+        let mut valid = child(
+            "/usr/bin/printf",
+            &["fixture report"],
+            Stdio::null(),
+            Stdio::piped(),
+        );
+        valid.wait().unwrap();
+        assert_eq!(
+            read_worker_report(&mut valid, false).unwrap(),
+            b"fixture report"
+        );
+
+        let mut missing = child("/usr/bin/true", &[], Stdio::null(), Stdio::null());
+        missing.wait().unwrap();
+        assert!(matches!(
+            read_worker_report(&mut missing, false),
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            read_worker_report(&mut missing, true),
+            Err(Error::Unknown)
+        ));
+
+        let mut large = child(
+            "/usr/bin/head",
+            &["-c", "4097", "/dev/zero"],
+            Stdio::null(),
+            Stdio::piped(),
+        );
+        large.wait().unwrap();
+        assert!(matches!(
+            read_worker_report(&mut large, false),
+            Err(Error::Invalid)
+        ));
+        let mut uncertain = child(
+            "/usr/bin/head",
+            &["-c", "4097", "/dev/zero"],
+            Stdio::null(),
+            Stdio::piped(),
+        );
+        uncertain.wait().unwrap();
+        assert!(matches!(
+            read_worker_report(&mut uncertain, true),
+            Err(Error::Unknown)
+        ));
+    }
+
+    #[test]
+    fn stalled_stdin_delivery_is_bounded_and_child_is_reaped() {
+        let mut child = sleeping_child();
+        let start = Instant::now();
+        let bytes = vec![0; 1024 * 1024];
+        assert!(matches!(
+            supervise(
+                &mut child,
+                Some(&bytes),
+                start + Duration::from_millis(100),
+                &AtomicBool::new(false),
+                None,
+            ),
+            Err(Error::Deadline {
+                phase: "worker_input_write"
+            })
+        ));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn service_stop_interrupts_an_active_child() {
+        let mut child = sleeping_child();
+        let stop = AtomicBool::new(false);
+        let start = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(50));
+                stop.store(true, Ordering::Release);
+            });
+            assert!(matches!(
+                supervise(
+                    &mut child,
+                    None,
+                    start + Duration::from_secs(30),
+                    &stop,
+                    None
+                ),
+                Err(Error::Cancelled {
+                    phase: "child_wait"
+                })
+            ));
+        });
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn permission_preemption_reaps_child_without_stopping_service() {
+        let mut child = sleeping_child();
+        let stop = AtomicBool::new(false);
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(50));
+                cancel.store(true, Ordering::Release);
+            });
+            assert!(matches!(
+                supervise(
+                    &mut child,
+                    Some(b"inert permission worker input"),
+                    start + Duration::from_secs(30),
+                    &stop,
+                    Some(&cancel),
+                ),
+                Err(Error::Cancelled { .. })
+            ));
+        });
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(child.try_wait().unwrap().is_some());
+        assert!(!stop.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn cancelled_preflight_never_starts_a_worker() {
+        let result = check_execution(
+            Instant::now() + Duration::from_secs(30),
+            &AtomicBool::new(false),
+            Some(&AtomicBool::new(true)),
+            "filesystem_worker_start",
+        );
+        assert!(matches!(
+            result,
+            Err(Error::Cancelled {
+                phase: "filesystem_worker_start"
+            })
+        ));
+    }
+
+    #[test]
+    fn action_dispatch_cancels_before_power_or_worker_side_effects() {
+        let mut policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        policy.allow_shutdown = true;
+        policy.allow_hibernate = true;
+        let validated = ValidatedPolicy::try_from(policy).unwrap();
+        let stop = AtomicBool::new(true);
+        for command in [
+            Command::Shutdown {},
+            Command::Hibernate {},
+            Command::Shred {
+                paths: vec!["/Users/alice/fixture".into()],
+                force: false,
+            },
+        ] {
+            let result = execute(&validated, &command, &stop, 1, None, None);
+            assert!(matches!(
+                result,
+                Err(Error::Cancelled {
+                    phase: "system_command_start" | "filesystem_worker_start"
+                })
+            ));
+        }
+        for command in [
+            Command::Permissions {
+                paths: vec!["/Users/alice/fixture".into()],
+            },
+            Command::PrivacyAccess {},
+        ] {
+            assert!(matches!(
+                execute(&validated, &command, &stop, 1, None, None),
+                Err(Error::Busy)
+            ));
+        }
+
+        for command in [
+            Command::Login { health_only: false },
+            Command::Status {},
+            Command::Exit {},
+            Command::Logout {},
+            Command::Version {},
+            Command::Help {},
+        ] {
+            assert!(matches!(
+                execute(&validated, &command, &AtomicBool::new(false), 1, None, None),
+                Err(Error::Denied)
+            ));
+        }
+    }
+
+    #[test]
+    fn system_command_supervision_uses_inert_commands_and_preserves_failures() {
+        assert!(matches!(
+            system_command("/usr/bin/true", &[], &AtomicBool::new(false)),
+            Ok(Outcome::Submitted)
+        ));
+        assert!(matches!(
+            system_command("/usr/bin/false", &[], &AtomicBool::new(false)),
+            Err(Error::WorkerExit {
+                phase: "system_command",
+                status: Some(1)
+            })
+        ));
+        assert!(matches!(
+            system_command("/usr/bin/true", &[], &AtomicBool::new(true)),
+            Err(Error::Cancelled {
+                phase: "system_command_start"
+            })
+        ));
+    }
+}

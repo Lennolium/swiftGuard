@@ -1,0 +1,4 @@
+# ruleid: swiftguard-unbounded-security-read
+stream.read(-1)
+# ok: swiftguard-unbounded-security-read
+stream.read(MAX_CONFIG_BYTES + 1)

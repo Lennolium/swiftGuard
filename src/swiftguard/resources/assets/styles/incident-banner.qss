@@ -1,0 +1,1 @@
+QFrame#incidentBanner {background: $background; border-radius: 12px;}

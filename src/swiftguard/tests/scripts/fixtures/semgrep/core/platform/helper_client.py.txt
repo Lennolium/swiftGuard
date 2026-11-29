@@ -1,0 +1,14 @@
+import json
+
+# ruleid: swiftguard-helper-forced-simulation
+validate_socket(path, simulation=True)
+# ok: swiftguard-helper-forced-simulation
+validate_socket(path, simulation=simulation)
+# ruleid: swiftguard-helper-json-validation
+json.loads(data)
+# ok: swiftguard-helper-json-validation
+json.loads(data, object_pairs_hook=reject_duplicates, parse_constant=reject_constants)
+# ruleid: swiftguard-unbounded-security-read
+stream.read()
+# ok: swiftguard-unbounded-security-read
+stream.read(MAX_FRAME + 1)

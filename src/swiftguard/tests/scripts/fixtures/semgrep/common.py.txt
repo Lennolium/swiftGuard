@@ -1,0 +1,81 @@
+import os
+import ssl
+import subprocess
+import pickle
+import yaml
+import requests
+import httpx
+import tempfile
+import tarfile
+from cryptography.hazmat.primitives.ciphers import modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+# ruleid: python-shell-command
+subprocess.run("fixture", shell=True)
+# ok: python-shell-command
+subprocess.run(["/usr/bin/true"], shell=False)
+# ruleid: python-dynamic-code
+eval(external)
+# ok: python-dynamic-code
+str(external)
+# ruleid: python-pickle-input
+pickle.loads(external)
+# ok: python-pickle-input
+json.loads(external)
+# ruleid: python-unverified-tls-context
+ssl._create_unverified_context()
+# ok: python-unverified-tls-context
+ssl.create_default_context()
+# ruleid: python-tls-certificates-disabled
+context.verify_mode = ssl.CERT_NONE
+# ok: python-tls-certificates-disabled
+context.verify_mode = ssl.CERT_REQUIRED
+# ruleid: python-tls-hostname-disabled
+context.check_hostname = False
+# ok: python-tls-hostname-disabled
+context.check_hostname = True
+# ruleid: python-http-verification-disabled
+requests.get(url, verify=False)
+# ok: python-http-verification-disabled
+requests.get(url, verify=True)
+# ruleid: python-http-verification-disabled
+httpx.Client(verify=False)
+# ok: python-http-verification-disabled
+httpx.Client(verify=True)
+# ruleid: python-qt-tls-errors-ignored
+reply.ignoreSslErrors()
+# ok: python-qt-tls-errors-ignored
+reply.abort()
+# ruleid: python-unsafe-yaml
+yaml.load(external, Loader=yaml.Loader)
+# ok: python-unsafe-yaml
+yaml.load(external, Loader=yaml.SafeLoader)
+# ok: python-unsafe-yaml
+yaml.safe_load(external)
+# ruleid: python-racy-temporary-name
+tempfile.mktemp()
+# ok: python-racy-temporary-name
+tempfile.mkstemp()
+with tarfile.open(path) as archive:
+    # ruleid: python-unfiltered-tar-extraction
+    archive.extractall(destination, filter="fully_trusted")
+    # ok: python-unfiltered-tar-extraction
+    archive.extractall(destination, filter="data")
+# ruleid: python-ecb-encryption
+modes.ECB()
+# ok: python-ecb-encryption
+modes.GCM(nonce)
+cipher = AESGCM(key)
+# ruleid: python-fixed-aead-nonce
+cipher.encrypt(b"012345678901", data, aad)
+# ok: python-fixed-aead-nonce
+cipher.encrypt(os.urandom(12), data, aad)
+# ruleid: python-world-writable-mode
+os.chmod(path, 0o777)
+# ok: python-world-writable-mode
+os.chmod(path, 0o700)
+program = os.getenv("EXECUTABLE")
+# ruleid: python-environment-executable
+subprocess.run([program, "--version"])
+# ok: python-environment-executable
+subprocess.run(["/usr/bin/true", program])

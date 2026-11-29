@@ -1,0 +1,410 @@
+"""Inert production-installer tests; never elevate or access a live service."""
+
+import importlib.util
+from contextlib import ExitStack
+import hashlib
+import json
+from itertools import product
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "production_installer", ROOT / "scripts/install_production.py"
+)
+installer = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(installer)
+
+
+class ProductionInstallerTests(unittest.TestCase):
+    def manifest(self):
+        return {
+            "version": 1, "app_profile": "certificate_pinned_v1", "app_bundle": "swiftGuard.app",
+            "app_cdhash": "a" * 40, "helper_binary": "swiftguardhelper",
+            "helper_cdhash": "b" * 40, "helper_sha256": "c" * 64,
+        }
+
+    def test_strict_manifest_authorizes_only_fixed_artifact_names(self):
+        valid = self.manifest()
+        self.assertEqual(installer.decode_manifest(json.dumps(valid).encode()), valid)
+        for field, value in (
+            ("version", True), ("version", 2),
+            ("app_profile", "helper"), ("app_profile", False),
+            ("app_bundle", "../other.app"), ("helper_binary", "/usr/bin/true"),
+            ("app_cdhash", "A" * 40), ("helper_cdhash", "g" * 40),
+            ("helper_sha256", "a" * 63), ("allow_exit", True),
+            ("app_install_path", "/Applications/swiftGuard.app"),
+        ):
+            with self.subTest(field=field, value=value):
+                invalid = dict(valid, **{field: value})
+                with self.assertRaises(ValueError):
+                    installer.decode_manifest(json.dumps(invalid).encode())
+        for data in (b"{}", b"null", b"[]", b'{"version":1,"version":1}', b" " * 4097):
+            with self.assertRaises(ValueError):
+                installer.decode_manifest(data)
+
+    def test_protected_metadata_rejects_nonroot_writable_and_hardlinked_entries(self):
+        for owner, mode, links in (
+            (501, stat.S_IFREG | 0o444, 1),
+            (0, stat.S_IFREG | 0o664, 1),
+            (0, stat.S_IFREG | 0o644, 2),
+            (0, stat.S_IFIFO | 0o600, 1),
+        ):
+            metadata = type("Metadata", (), {
+                "st_uid": owner, "st_mode": mode, "st_nlink": links,
+            })()
+            with patch.object(installer.os, "fstat", return_value=metadata):
+                with self.assertRaises(ValueError):
+                    installer.trusted_fd(123)
+
+    def test_native_acl_validation_matches_helper_policy(self):
+        installer.check_path(Path("/usr/bin/true"))
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            path = Path(directory) / "inert-acl-fixture"
+            path.write_bytes(b"synthetic ACL fixture")
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                installer.no_write_acl(fd)
+                subprocess.run(
+                    ["/bin/chmod", "+a", "everyone allow read", str(path)], check=True
+                )
+                installer.no_write_acl(fd)
+                subprocess.run(
+                    ["/bin/chmod", "+a", "everyone allow write", str(path)], check=True
+                )
+                with self.assertRaises(ValueError):
+                    installer.no_write_acl(fd)
+            finally:
+                os.close(fd)
+
+    def test_no_follow_copy_preserves_bytes_and_rejects_links_and_special_files(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            (source / "binary").write_bytes(b"synthetic inert artifact")
+            (source / "alias").symlink_to("binary")
+            os.link(source / "binary", source / "hardlink")
+            os.mkfifo(source / "fifo")
+            fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                # The copy primitive is tested unprivileged; root/ACL checks are separate.
+                with patch.object(installer, "trusted_fd"), patch.object(installer, "check_path"):
+                    for name in ("alias", "hardlink", "fifo"):
+                        with self.subTest(name=name), self.assertRaises((ValueError, OSError)):
+                            installer.copy_entry(fd, name, root / ("out-" + name), [10, 1024])
+                    (source / "hardlink").unlink()
+                    installer.copy_entry(fd, "binary", root / "copied", [10, 1024])
+                    self.assertEqual((root / "copied").read_bytes(), b"synthetic inert artifact")
+                    self.assertEqual((root / "copied").stat().st_mode & 0o222, 0)
+                    with self.assertRaises(ValueError):
+                        installer.copy_entry(fd, "binary", root / "too-big", [10, 1])
+                    with self.assertRaises(ValueError):
+                        installer.copy_entry(fd, "binary", root / "too-many", [0, 1024])
+                with self.assertRaises(OSError):
+                    installer.open_path(source / "alias")
+            finally:
+                os.close(fd)
+
+    def test_nonroot_cannot_begin_installation_or_launch_service(self):
+        with patch.object(installer.os, "geteuid", return_value=501):
+            with patch.object(installer.subprocess, "run") as command:
+                with self.assertRaises(ValueError):
+                    installer.install("/not/a/release", "a" * 64)
+                command.assert_not_called()
+
+    def test_changed_manifest_is_rejected_before_root_destinations_or_service(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            release = Path(directory)
+            (release / "production-manifest.json").write_text(json.dumps(self.manifest()))
+            with patch.object(installer.os, "geteuid", return_value=0):
+                with patch.object(installer.subprocess, "run") as command:
+                    with self.assertRaisesRegex(ValueError, "Manifest changed"):
+                        installer.install(str(release), "0" * 64)
+                    command.assert_not_called()
+
+    def test_staged_deployment_preserves_journal_and_never_stops_before_validation(self):
+        for fail_verification, legacy in product((False, True), (False, True, "symlink")):
+            with self.subTest(fail_verification=fail_verification, legacy=legacy):
+                with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+                    root = Path(directory)
+                    release = root / "release"
+                    release.mkdir()
+                    app = release / "swiftGuard.app"
+                    (app / "Contents").mkdir(parents=True)
+                    (app / "Contents/Info.plist").write_bytes(installer.plistlib.dumps({
+                        "CFBundleIdentifier": "dev.lennolium.swiftguard",
+                        "CFBundleExecutable": "swiftGuard",
+                    }))
+                    binary = release / "swiftguardhelper"
+                    binary.write_bytes(b"synthetic inert helper, never executed")
+                    binary.chmod(0o755)
+                    manifest = self.manifest()
+                    manifest["helper_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+                    data = json.dumps(manifest).encode()
+                    (release / "production-manifest.json").write_bytes(data)
+                    base = root / "state-parent"
+                    base.mkdir()
+                    state = base / "helper-state"
+                    state.mkdir(mode=0o700)
+                    journal = state / "requests.journal"
+                    journal.write_bytes(b"exact existing replay journal, not a valid new journal")
+                    journal.chmod(0o600)
+                    journal_inode = journal.stat().st_ino
+                    journal_before = journal.read_bytes()
+                    helper_dir = root / "helpers"
+                    helper_dir.mkdir()
+                    legacy_helper = helper_dir / installer.LABEL
+                    sentinel = root / "unrelated"
+                    sentinel.write_bytes(b"untouched")
+                    if legacy == "symlink":
+                        legacy_helper.symlink_to(sentinel)
+                    elif legacy:
+                        legacy_helper.write_bytes(b"old inert helper")
+                        legacy_helper.chmod(0o555)
+                    plist_dir = root / "daemons"
+                    plist_dir.mkdir()
+                    calls = []
+
+                    def inert_run(*arguments):
+                        calls.append(arguments)
+                        if fail_verification and "--verify-production-install" in arguments:
+                            raise ValueError("Synthetic signature failure")
+
+                    with ExitStack() as stack:
+                        for name, value in {
+                            "BASE": base, "APP": base / "swiftGuard.app",
+                            "HELPER": helper_dir / "swiftGuardhelper",
+                            "LEGACY_HELPER": legacy_helper,
+                            "PLIST": plist_dir / (installer.LABEL + ".plist"),
+                            "TRUST": base / "production-trust.json",
+                            "STATE": state, "RUNTIME": base / "helper-run",
+                        }.items():
+                            stack.enter_context(patch.object(installer, name, value))
+                        stack.enter_context(patch.object(installer.os, "geteuid", return_value=0))
+                        stack.enter_context(patch.object(installer, "trusted_fd", side_effect=os.fstat))
+                        stack.enter_context(patch.object(installer, "console_uid", return_value=501))
+                        stack.enter_context(patch.object(installer, "run", side_effect=inert_run))
+                        launchctl = stack.enter_context(patch.object(installer.subprocess, "run"))
+                        launchctl.return_value.returncode = 0
+                        digest = hashlib.sha256(data).hexdigest()
+                        if legacy == "symlink":
+                            with self.assertRaises(OSError):
+                                installer.install(str(release), digest)
+                            self.assertTrue(legacy_helper.is_symlink())
+                            launchctl.assert_not_called()
+                            self.assertEqual(calls, [])
+                        elif fail_verification:
+                            with self.assertRaisesRegex(ValueError, "Synthetic signature"):
+                                installer.install(str(release), digest)
+                            self.assertFalse(any("bootout" in call for call in calls))
+                            launchctl.assert_not_called()
+                            self.assertFalse(installer.TRUST.exists())
+                            self.assertEqual(legacy_helper.exists(), legacy)
+                        else:
+                            installer.install(str(release), digest)
+                            trust = json.loads(installer.TRUST.read_bytes())
+                            self.assertEqual(trust["app_cdhash"], manifest["app_cdhash"])
+                            self.assertEqual(trust["version"], 2)
+                            self.assertEqual(trust["service_uid"], 501)
+                            self.assertEqual(set(trust), {
+                                "version", "app_profile", "app_bundle", "app_cdhash",
+                                "helper_binary", "service_uid",
+                            })
+                            self.assertEqual(trust["app_bundle"], str(installer.APP))
+                            self.assertEqual(installer.HELPER.read_bytes(), binary.read_bytes())
+                            self.assertFalse(legacy_helper.exists())
+                            self.assertEqual(trust["helper_binary"], str(installer.HELPER))
+                            plist = installer.plistlib.loads(installer.PLIST.read_bytes())
+                            self.assertEqual(plist["ProgramArguments"][0], str(installer.HELPER))
+                            self.assertTrue(any("bootout" in call for call in calls))
+                            self.assertTrue(any("bootstrap" in call for call in calls))
+                            self.assertEqual(
+                                json.loads((state / "enrollment-permit-501.json").read_bytes()),
+                                {"version": 1, "uid": 501},
+                            )
+                            signature_checks = [call for call in calls if call[0] == "/usr/bin/codesign"]
+                            self.assertEqual(len(signature_checks), 2)
+                            for call in signature_checks:
+                                self.assertTrue(call[call.index("-R") + 1].startswith('=cdhash H"'))
+                    self.assertEqual(journal.stat().st_ino, journal_inode)
+                    self.assertEqual(journal.read_bytes(), journal_before)
+                    self.assertEqual(sentinel.read_bytes(), b"untouched")
+                    self.assertFalse(list(base.glob(".swiftguard-stage-*")))
+
+    def test_daemon_and_paths_are_fixed_production_only(self):
+        self.assertEqual(str(installer.HELPER), "/Library/PrivilegedHelperTools/swiftGuardhelper")
+        self.assertEqual(installer.LEGACY_HELPER.name, installer.LABEL)
+        metadata = installer.plistlib.loads((ROOT / "deployment/Info.plist").read_bytes())
+        self.assertEqual(metadata["CFBundleIdentifier"], installer.LABEL)
+        self.assertEqual(
+            metadata["NSHumanReadableCopyright"],
+            "Copyright (c) Lennart Haack. Licensed under the "
+            "GNU General Public License v3.0 (GPLv3).",
+        )
+        for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
+            self.assertEqual(metadata[key], installer.HELPER.name)
+        value = installer.plistlib.loads(installer.daemon_plist())
+        self.assertEqual(value["ProgramArguments"], [str(installer.HELPER), "--serve"])
+        self.assertNotIn("Disabled", value)
+        self.assertEqual(value["AssociatedBundleIdentifiers"], ["dev.lennolium.swiftguard"])
+        self.assertEqual(value, installer.plistlib.loads(
+            (ROOT / "deployment/dev.lennolium.swiftguardhelper.plist").read_bytes()
+        ))
+        for path in (installer.APP, installer.HELPER, installer.TRUST):
+            self.assertTrue(path.is_absolute())
+            self.assertFalse(str(path).startswith("/Applications/"))
+
+    def test_enrollment_authorization_preserves_keys_and_permits_without_environment(self):
+        for kind in ("request-key", "enrollment-permit", None):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+                state = Path(directory) / "helper-state"
+                state.mkdir(mode=0o700)
+                path = state / f"{kind or 'enrollment-permit'}-501.json"
+                if kind:
+                    value = {"version": 1, "uid": 501}
+                    if kind == "request-key":
+                        value["public_key"] = "04" + "12" * 64
+                    path.write_bytes(json.dumps(value).encode())
+                    path.chmod(0o600)
+                    before, inode = path.read_bytes(), path.stat().st_ino
+                with patch.object(installer, "STATE", state), patch.object(
+                    installer, "trusted_fd", side_effect=os.fstat
+                ), patch.dict(os.environ, {"HOME": "/not/trusted", "SUDO_USER": "root"}):
+                    installer.authorize_enrollment(501)
+                    installer.authorize_enrollment(501)
+                if kind:
+                    self.assertEqual(before, path.read_bytes())
+                    self.assertEqual(inode, path.stat().st_ino)
+                else:
+                    self.assertEqual(json.loads(path.read_bytes()), {"version": 1, "uid": 501})
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertFalse(list(state.glob("*pending*")))
+
+    def test_interrupted_malformed_and_unsafe_enrollment_never_resets(self):
+        for kind, data, mode in (
+            ("enrollment-pending", b"{}", 0o600),
+            ("request-key-pending", b"{}", 0o600),
+            ("request-key", b"{}", 0o600),
+            ("request-key", b'{"version":1,"uid":501,"public_key":"04"}', 0o600),
+            ("enrollment-permit", b'{"version":1,"uid":502}', 0o600),
+            ("enrollment-permit", b'{"version":1,"uid":true}', 0o600),
+            ("enrollment-permit", b'{"version":1,"uid":501,"uid":501}', 0o600),
+            ("enrollment-permit", b'{"version":1,"uid":501,"extra":false}', 0o600),
+            ("enrollment-permit", b'{"version":1,"uid":501}', 0o644),
+            ("enrollment-permit", b" " * 513, 0o600),
+        ):
+            with self.subTest(kind=kind, data=data, mode=mode):
+                with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+                    state = Path(directory)
+                    path = state / f"{kind}-501.json"
+                    path.write_bytes(data)
+                    path.chmod(mode)
+                    with patch.object(installer, "STATE", state), patch.object(
+                        installer, "trusted_fd", side_effect=os.fstat
+                    ):
+                        with self.assertRaises((ValueError, OSError)):
+                            installer.authorize_enrollment(501)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(len(list(state.iterdir())), 1)
+
+    def test_enrollment_symlinks_and_conflicting_records_fail_closed(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            state = Path(directory)
+            original = state / "original"
+            original.write_bytes(b'{"version":1,"uid":501}')
+            original.chmod(0o600)
+            permit = state / "enrollment-permit-501.json"
+            permit.symlink_to("original")
+            with patch.object(installer, "STATE", state), patch.object(
+                installer, "trusted_fd", side_effect=os.fstat
+            ):
+                with self.assertRaises(OSError):
+                    installer.authorize_enrollment(501)
+                permit.unlink()
+                permit.write_bytes(original.read_bytes())
+                permit.chmod(0o600)
+                key = state / "request-key-501.json"
+                key.write_bytes(json.dumps({
+                    "version": 1, "uid": 501, "public_key": "04" + "12" * 64,
+                }).encode())
+                key.chmod(0o600)
+                with self.assertRaises(ValueError):
+                    installer.authorize_enrollment(501)
+                self.assertTrue(permit.exists())
+                self.assertTrue(key.exists())
+
+    def test_interrupted_permit_staging_stays_fail_closed(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            state = Path(directory)
+            with patch.object(installer, "STATE", state), patch.object(
+                installer, "trusted_fd", side_effect=os.fstat
+            ):
+                with patch.object(installer.os, "rename", side_effect=OSError("interrupted")):
+                    with self.assertRaises(OSError):
+                        installer.authorize_enrollment(501)
+                with self.assertRaisesRegex(ValueError, "Interrupted enrollment"):
+                    installer.authorize_enrollment(501)
+            self.assertTrue((state / "enrollment-pending-501.json").exists())
+
+    def test_global_enrollment_snapshot_refuses_foreign_uid_pending_or_malformed_records(self):
+        for name, value in (
+            ("enrollment-pending-502.json", {}),
+            ("request-key-pending-502.json", {}),
+            ("enrollment-permit-0502.json", {"version": 1, "uid": 502}),
+            ("request-key-502.json", {}),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+                state = Path(directory)
+                path = state / name
+                path.write_bytes(json.dumps(value).encode())
+                path.chmod(0o600)
+                with patch.object(installer, "STATE", state), patch.object(
+                    installer, "trusted_fd", side_effect=os.fstat
+                ):
+                    with self.assertRaises(ValueError):
+                        installer.all_enrollment_snapshot()
+                self.assertEqual(len(list(state.iterdir())), 1)
+
+    def test_console_uid_requires_real_eligible_system_account_not_environment(self):
+        from unittest.mock import Mock
+
+        for uid, gid, account_gid, account_name, have_console in (
+            (501, 20, 20, "test-account", True),
+            (0, 0, 0, "root", True),
+            (500, 20, 20, "test-account", True),
+            (501, 20, 21, "test-account", True),
+            (501, 20, 20, "_mbsetupuser", True),
+            (501, 20, 20, "test-account", False),
+        ):
+            system, core = Mock(), Mock()
+
+            def console(_store, uid_out, gid_out):
+                uid_out._obj.value = uid
+                gid_out._obj.value = gid
+                return 1 if have_console else None
+
+            system.SCDynamicStoreCopyConsoleUser.side_effect = console
+            account = type("Account", (), {
+                "pw_uid": uid, "pw_gid": account_gid, "pw_name": account_name,
+            })()
+            with self.subTest(uid=uid, gid=gid, account=account_name, have_console=have_console):
+                with patch.object(installer.ctypes, "CDLL", side_effect=[system, core]), patch.object(
+                    installer.pwd, "getpwuid", return_value=account
+                ) as lookup, patch.dict(os.environ, {"SUDO_USER": "root", "HOME": "/not/trusted"}):
+                    if uid == 501 and account_gid == gid and account_name == "test-account" and have_console:
+                        self.assertEqual(installer.console_uid(), 501)
+                        lookup.assert_called_once_with(501)
+                    else:
+                        with self.assertRaises(ValueError):
+                            installer.console_uid()
+
+
+if __name__ == "__main__":
+    unittest.main()

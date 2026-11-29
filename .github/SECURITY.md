@@ -1,24 +1,21 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-If you wish to report a security vulnerability -- thank you! -- I ask
-that you follow the following process.
+Send reports to
+[swiftguard@lennolium.dev](mailto:swiftguard@lennolium.dev?subject=%5BSECURITY%20VULN%5D&body=Hello%20Lennart%2C%0A%0A).
+Include the repository URL, a precise description and whether the issue has
+already been disclosed publicly. If so, link to that disclosure.
 
-Please report security vulnerabilities by filling out the following template:
+Please do not report an unpatched vulnerability in a public issue or
+discussion. Include the affected app/helper version and build, macOS version,
+architecture, safe reproduction steps and impact where possible. Do not send
+passwords, tokens, private keys, personal data or unredacted logs. Avoid
+testing destructive actions against real data or systems without permission.
 
-```
-- PROJECT: A URL to project's repository
-- PUBLIC: Please let us know if this vulnerability has been made or discussed publicly already, and if
-          so, please let us know where. 
-- DESCRIPTION: Please provide precise description of the security vulnerability you have found with as
-               much information as you are able and willing to provide.
-```
+The [security whitepaper](../WHITEPAPER.md) describes the project's
+threat model and limitations. A report does not imply a guaranteed response
+or patch timeframe.
 
-Please send the above info, along with any other information you feel
-is pertinent to: [swiftguard@lennolium.dev](mailto:simple-useragent@lennolium.dev?subject=%5BSECURITY%20VULN%5D&body=Hello%20Lennart%2C%0A%0A)
-
-In addition, you may request that the project provide you a patched
-release in advance of the release announcement, however, I can not
-guarantee that such information will be provided to you in advance of
-the public release and announcement.
+You may request a patched release before public announcement, but advance
+access is not guaranteed.

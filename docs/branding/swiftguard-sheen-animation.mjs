@@ -1,0 +1,28 @@
+export default {
+  schemaVersion: 1,
+  source: "docs/branding/swiftguard-logo.svg",
+  staticOutput: "docs/branding/swiftguard-sheen-static.png",
+  animatedOutput: "docs/branding/swiftguard-sheen-animated.gif",
+  width: 540,
+  height: 540,
+  fps: 24,
+  frameCount: 96,
+  gifMaxColors: 256,
+  preserveTransparency: true,
+  renderFrame({ sourceSvg, timeSeconds }) {
+    const lock = '<path d="M200 253 V232';
+    const dimensions = 'width="180" height="180"';
+    if (!sourceSvg.includes(lock) || !sourceSvg.includes(dimensions)) {
+      throw new Error("The expected icon geometry or dimensions are missing");
+    }
+    const phase = timeSeconds / 4;
+    const x = -220 + 880 * phase;
+    const opacity = 0.55 * Math.sin(Math.PI * phase) ** 2;
+    const gradient = `<linearGradient id="motion-sheen" gradientUnits="userSpaceOnUse" x1="${x.toFixed(5)}" y1="0" x2="${(x + 150).toFixed(5)}" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="${opacity.toFixed(5)}"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>`;
+    const sheen = '<rect x="89" y="154" width="298" height="209.28" rx="34" fill="url(#motion-sheen)"/>';
+    return sourceSvg
+      .replace(dimensions, 'width="540" height="540"')
+      .replace("</defs>", `${gradient}</defs>`)
+      .replace(lock, `${sheen}\n    ${lock}`);
+  },
+};
