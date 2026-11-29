@@ -1240,6 +1240,7 @@ class MailTests(unittest.TestCase):
             context.load_cert_chain(cert_path, key_path)
             messages: list[bytes] = []
             commands: list[bytes] = []
+            stages: list[str] = []
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 listener.listen(1)
@@ -1254,13 +1255,16 @@ class MailTests(unittest.TestCase):
                     """
 
                     connection, _ = listener.accept()
+                    stages.append("connected")
                     with context.wrap_socket(
                         connection, server_side=True
                     ) as secure:
+                        stages.append("tls")
                         secure.settimeout(30)
                         with secure.makefile("rwb") as stream:
                             stream.write(b"220 localhost fixture\r\n")
                             stream.flush()
+                            stages.append("greeting")
                             while line := stream.readline():
                                 command = (
                                     line.split(b" ", 1)[0].strip().upper()
@@ -1333,12 +1337,14 @@ class MailTests(unittest.TestCase):
                                 break
                             QTest.qWait(25)
                     self.assertEqual(
-                        completed.count(), 1, f"SMTP commands: {commands}"
+                        completed.count(),
+                        1,
+                        f"SMTP stages: {stages}; commands: {commands}",
                     )
                     self.assertEqual(
                         completed.at(0),
                         ["test", True, "accepted"],
-                        f"SMTP commands: {commands}",
+                        f"SMTP stages: {stages}; commands: {commands}",
                     )
                     self.assertEqual(len(messages), 1)
                     self.assertIn(b"No external message.", messages[0])
