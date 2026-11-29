@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, redesign]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -60,7 +60,7 @@ jobs:
       - name: Run Python tests with branch coverage
         working-directory: src/swiftguard
         run: |
-          python -B -m coverage run -m unittest discover -s tests -t . -q -b
+          python -B -m coverage run -m unittest discover -s tests -t . -v -b
           python -B -m coverage report
           python -B -m coverage json
       - name: Set up Rust coverage tools

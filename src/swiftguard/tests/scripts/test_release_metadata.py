@@ -172,3 +172,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         ):
             verify_metadata_headers(self.root, metadata)
         self.assertIn("2026.8", self.source.read_text())
+        self.source.write_text(self.header.replace('"2026.9"', "None"))
+        with self.assertRaisesRegex(
+            ValueError, "Inconsistent release metadata"
+        ):
+            verify_metadata_headers(self.root, metadata)

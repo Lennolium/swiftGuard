@@ -192,8 +192,10 @@ def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
                 and len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name)
                 and node.targets[0].id in expected
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)
-                and node.value.value != expected[node.targets[0].id]
+                and (
+                    not isinstance(node.value, ast.Constant)
+                    or not isinstance(node.value.value, str)
+                    or node.value.value != expected[node.targets[0].id]
+                )
             ):
                 raise ValueError(f"Inconsistent release metadata: {path}")
