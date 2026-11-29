@@ -176,7 +176,9 @@ of the form `## [1.2.3] - YYYY-MM-DD`, and merge the reviewed commit to
 It checks the version and refuses inconsistent source metadata. Once both
 builds and checksum verification succeed, it creates an annotated `v1.2.3`
 tag on the tested commit before creating the draft. It refuses to move an
-existing tag or to release if `main` has moved. The builder's
+existing tag and checks that `main` still points to the tested commit before
+creating the tag. This check and tag creation are not atomic; avoid merging
+changes to `main` while a release is running. The builder's
 `--use-existing-metadata` option uses the committed version/build/date instead
 of incrementing it independently on each runner.
 Review the draft, both package identities, signed checksums and release notes

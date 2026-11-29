@@ -229,6 +229,7 @@ jobs:
             tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$tag" -f message="Release swiftGuard $VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)"
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$tag_sha" >/dev/null
           fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "v$VERSION" \
             "$RUNNER_TEMP/release/swiftGuard-arm64.pkg" \
             "$RUNNER_TEMP/release/swiftGuard-x86_64.pkg" \
