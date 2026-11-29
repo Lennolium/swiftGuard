@@ -1301,6 +1301,7 @@ class MailTests(unittest.TestCase):
                 completed = QSignalSpy(service.completed)
                 try:
                     set_arguments = service.process.setArguments
+                    # Avoid runner DNS delays in smtplib's EHLO lookup.
                     with (
                         patch.dict(
                             os.environ, {"SSL_CERT_FILE": str(cert_path)}
@@ -1311,6 +1312,15 @@ class MailTests(unittest.TestCase):
                             side_effect=lambda _: set_arguments(
                                 [
                                     "-B",
+                                    "-c",
+                                    (
+                                        "import runpy, socket, sys; "
+                                        "socket.getfqdn = "
+                                        "lambda *args: 'fixture.local'; "
+                                        "sys.argv = sys.argv[1:]; "
+                                        "runpy.run_path(sys.argv[0], "
+                                        "run_name='__main__')"
+                                    ),
                                     str(PROJECT_ROOT / "main.py"),
                                     "--smtp-worker",
                                 ]
@@ -1341,37 +1351,10 @@ class MailTests(unittest.TestCase):
                         1,
                         f"SMTP stages: {stages}; commands: {commands}",
                     )
-                    hostname_probe = "not needed"
-                    if completed.at(0)[2] == "timeout":
-                        try:
-                            subprocess.run(
-                                [
-                                    sys.executable,
-                                    "-B",
-                                    "-c",
-                                    (
-                                        "import socket; n=socket.getfqdn(); "
-                                        "socket.gethostbyname("
-                                        "socket.gethostname()) "
-                                        "if '.' not in n else None"
-                                    ),
-                                ],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                                check=True,
-                                timeout=5,
-                            )
-                        except subprocess.TimeoutExpired:
-                            hostname_probe = "timed out"
-                        except subprocess.CalledProcessError:
-                            hostname_probe = "failed"
-                        else:
-                            hostname_probe = "completed"
                     self.assertEqual(
                         completed.at(0),
                         ["test", True, "accepted"],
-                        f"SMTP stages: {stages}; commands: {commands}; "
-                        f"hostname lookup: {hostname_probe}",
+                        f"SMTP stages: {stages}; commands: {commands}",
                     )
                     self.assertEqual(len(messages), 1)
                     self.assertIn(b"No external message.", messages[0])
