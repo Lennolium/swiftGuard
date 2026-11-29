@@ -437,11 +437,15 @@ class PreferenceWriterTests(unittest.TestCase):
             self.assertLogs("core.storage.preference_writer", level="ERROR"),
         ):
             self.writer.edit(require_auth=True)
-            QTest.qWait(600)
+            self.assertTrue(
+                failures.count() or failures.wait(15000),
+                "Trailing write did not report its failure",
+            )
             self.assertEqual(failures.count(), 1)
             self.assertFalse(self.writer.pending)
             self.writer.edit(language="de")
-            QTest.qWait(550)
+            self.assertFalse(self.writer._timer.isActive())
+            self.assertFalse(self.writer.pending)
             update.assert_called_once()
         self.assertTrue(self.store.failed)
         self.assertFalse(self.writer.preferences.require_auth)

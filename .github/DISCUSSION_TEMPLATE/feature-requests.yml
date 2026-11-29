@@ -8,6 +8,7 @@ body:
           <img src="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/src/swiftguard/resources/assets/branding/app-icon.svg" alt="swiftGuard app icon" width="100">
           <h2>Feature request</h2>
         </div>
+
         Search existing discussions first. Use [issues](https://github.com/Lennolium/swiftGuard/issues)
         for bugs and the [security policy](https://github.com/Lennolium/swiftGuard/blob/main/.github/SECURITY.md)
         for private vulnerability reports. Do not include private data.

@@ -1,4 +1,4 @@
-name: "Report an issue"
+name: "🐛 Report an issue"
 description: "Report a bug, installation problem or documentation issue."
 title: "Issue: "
 labels: ["bug"]
@@ -12,6 +12,7 @@ body:
           <img src="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/src/swiftguard/resources/assets/branding/app-icon.svg" alt="swiftGuard app icon" width="100">
           <h2>Report an issue</h2>
         </div>
+
         Search existing issues first. For questions or ideas, use
         [Discussions](https://github.com/Lennolium/swiftGuard/discussions).
         Report security vulnerabilities privately using the

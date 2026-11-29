@@ -5334,6 +5334,7 @@ with tempfile.TemporaryDirectory() as directory:
         window = self.controller
         client = FixtureClient()
         client.permission_denied.add("/fixture/link")
+        results = QSignalSpy(window.session.helper.permissions_result)
         with (
             patch.object(window.session.helper, "enabled", True),
             patch.object(
@@ -5343,12 +5344,17 @@ with tempfile.TemporaryDirectory() as directory:
         ):
             add_paths(window, ["/fixture/safe", "/fixture/link"])
             self.assertEqual(window.shred_paths, ())
-            deadline = monotonic() + 3
-            while (
-                window.shred_check_revision is not None
-                and monotonic() < deadline
-            ):
+            deadline = monotonic() + 15
+            while not results.count() and monotonic() < deadline:
                 QTest.qWait(5)
+            self.assertTrue(
+                results.count(),
+                "Permission worker did not report a result",
+            )
+            self.assertEqual(
+                results.at(0),
+                [(), ("/fixture/safe",), ("/fixture/link",), "denied"],
+            )
         self.assertIsNone(window.shred_check_revision)
         self.assertEqual(window.shred_paths, ("/fixture/safe",))
         self.assertEqual(
