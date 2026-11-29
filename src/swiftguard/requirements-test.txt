@@ -1,0 +1,5 @@
+ruff>=0.14,<1
+coverage>=7.13,<8
+hypothesis>=6.148,<7
+pathspec>=1,<2
+packaging>=24,<27

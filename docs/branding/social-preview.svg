@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#0b172b"/>
+      <stop offset="1" stop-color="#101e36"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#397bb8" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#397bb8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="display" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#1b4167"/>
+      <stop offset="1" stop-color="#11263f"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#background)"/>
+  <circle cx="988" cy="320" r="340" fill="url(#halo)"/>
+  <path d="M75 542 H1205" stroke="#8bbfe3" stroke-opacity=".14"/>
+
+  <image x="78" y="188" width="104" height="104" xlink:href="swiftguard-logo.svg"/>
+  <image x="204" y="210" width="392" height="63" xlink:href="banner-dark.svg"/>
+  <text x="81" y="350" fill="#f3f7fc" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="600">Physical-security monitoring</text>
+  <text x="81" y="389" fill="#f3f7fc" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="600">for macOS</text>
+  <text x="82" y="454" fill="#a9c2d8" font-family="Helvetica, Arial, sans-serif" font-size="18" letter-spacing="1.1">USB  /  BLUETOOTH  /  WI-FI  /  POWER</text>
+
+  <g fill="none" stroke="#70b3e0">
+    <circle cx="966" cy="314" r="197" stroke-opacity=".16"/>
+    <circle cx="966" cy="314" r="155" stroke-opacity=".12"/>
+    <path d="M838 183 C906 125 1005 117 1086 166" stroke-opacity=".65" stroke-width="2"/>
+    <path d="M1100 451 C1032 501 929 512 852 465" stroke-opacity=".45" stroke-width="2"/>
+    <circle cx="838" cy="183" r="3" fill="#70b3e0" stroke="none"/>
+    <circle cx="1100" cy="451" r="3" fill="#70b3e0" stroke="none"/>
+  </g>
+
+  <g>
+    <rect x="849" y="239" width="234" height="151" rx="13" fill="#0c1a2e" stroke="#83b9df" stroke-opacity=".65" stroke-width="2"/>
+    <rect x="858" y="248" width="216" height="133" rx="5" fill="url(#display)"/>
+    <path d="M830 394 H1102 L1089 405 H843 Z" fill="#719bc0"/>
+    <path d="M946 394 H986 L982 397 H950 Z" fill="#c6def0" opacity=".8"/>
+    <path d="M927 308 H942 L949 295 L959 326 L969 305 H980 L986 311 H1007" fill="none" stroke="#83d3f0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1018" cy="311" r="3" fill="#83d3f0"/>
+  </g>
+
+  <g fill="#132f4d" stroke="#77bde8" stroke-opacity=".65" stroke-width="1.5">
+    <circle cx="835" cy="235" r="31"/>
+    <circle cx="1096" cy="237" r="31"/>
+    <circle cx="829" cy="405" r="31"/>
+    <circle cx="1102" cy="403" r="31"/>
+  </g>
+  <g fill="none" stroke="#c7e9ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M835 247 V222 M835 222 l-4 5 M835 222 l4 5 M835 238 l-8-7 v-4 M835 232 l8-6 v-3"/>
+    <circle cx="827" cy="225" r="2" fill="#c7e9ff" stroke="none"/>
+    <rect x="841" y="219" width="4" height="4" fill="#c7e9ff" stroke="none"/>
+    <path d="M1085 233 Q1096 223 1107 233 M1089 237 Q1096 231 1103 237 M1093 241 Q1096 238 1099 241"/>
+    <circle cx="1096" cy="245" r="1.7" fill="#c7e9ff" stroke="none"/>
+    <path d="M829 389 V421 L838 413 L819 397 M819 413 L838 397 L829 389"/>
+    <path d="M1102 391 V403 M1095 395 A11 11 0 1 0 1109 395"/>
+  </g>
+  <text x="82" y="579" fill="#86a4be" font-family="Helvetica, Arial, sans-serif" font-size="15" letter-spacing="1.5">SWIFTGUARD  /  MACOS</text>
+</svg>

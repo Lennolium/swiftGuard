@@ -1,0 +1,68 @@
+[tool.ruff]
+extend-exclude = ["resources_rc.py", ".venv-python315"]
+line-length = 79
+fix = true
+
+[tool.ruff.lint]
+external = ["S314", "S603"]
+extend-select = ["E501", "W505"]
+extend-ignore = ["EXE001"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 72
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+files = ["main.py", "ui.py", "core", "presentation", "development", "resources", "scripts"]
+exclude = 'resources/resources_rc\.py$'
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = "resources.resources_rc"
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["AppKit.*", "Foundation.*", "LocalAuthentication.*", "Security.*", "objc.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+branch = true
+data_file = "../../build/coverage/python/.coverage"
+source = ["core", "presentation", "development"]
+omit = ["*/__pycache__/*"]
+
+[tool.coverage.report]
+show_missing = true
+precision = 1
+
+[tool.coverage.html]
+directory = "../../build/coverage/python/html"
+
+[tool.coverage.json]
+output = "../../build/coverage/python/coverage.json"
+
+[tool.coverage.xml]
+output = "../../build/coverage/python/coverage.xml"
+
+[tool.pyrefly]
+project-includes = [
+  "core/**/*.py",
+  "presentation/**/*.py",
+  "development/**/*.py",
+  "scripts/**/*.py",
+  "main.py",
+  "ui.py",
+  "resources/__init__.py",
+]
+project-excludes = ["resources/resources_rc.py"]
+python-version = "3.15"
+python-interpreter = ".venv-python315/bin/python"
+
+[tool.pyre]
+source_directories = ["."]
+taint_models_path = ["scripts/analysis/pysa"]

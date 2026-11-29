@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+
+"""
+controllers/test_preferences.py: Verify preference bindings.
+"""
+
+from __future__ import annotations
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+# Imports.
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from typing import ClassVar
+from unittest.mock import patch
+
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from core.storage.preferences import SMTP_FIELDS
+from core.storage.settings import ConfigurationStore
+from presentation.pages.settings import email_fields, smtp_text_fields
+from presentation.window import SwiftGuardWindow
+from tests.core.storage.test_settings import MemoryPasswords
+
+
+class PreferenceInterfaceTests(unittest.TestCase):
+    """
+    Exercise caller-facing edits without real services or user data.
+    """
+
+    app: ClassVar[QApplication]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """
+        Reuse Qt for fixture controls and debounce events.
+
+        :return: None.
+        :rtype: None
+        """
+
+        app = QApplication.instance() or QApplication([])
+        assert isinstance(app, QApplication)
+        cls.app = app
+
+    def setUp(self) -> None:
+        """
+        Create private configuration and prevent login-state reads.
+
+        :return: None.
+        :rtype: None
+        """
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "settings.enc"
+        self.passwords = MemoryPasswords()
+        self.store = ConfigurationStore(self.path, self.passwords)
+        self.store.update(
+            preferences=replace(self.store.preferences, countdown_sound=False)
+        )
+        login = patch(
+            "presentation.controllers.autostart.AutostartService.enabled",
+            return_value=False,
+        )
+        login.start()
+        self.addCleanup(login.stop)
+        sound = patch("presentation.views.integrity_alert.SoundPlayer.play")
+        sound.start()
+        self.addCleanup(sound.stop)
+
+    def window(self, *, theme: str = "system") -> SwiftGuardWindow:
+        """
+        Build a non-monitoring fixture with deterministic teardown.
+
+        :param theme: Optional explicit theme selection.
+        :type theme: str
+        :return: Fixture window.
+        :rtype: SwiftGuardWindow
+        """
+
+        window = SwiftGuardWindow(
+            monitoring=False,
+            developer_mode=True,
+            configuration_store=self.store,
+            theme=theme,
+        )
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.close)
+        return window
+
+    def test_debounced_controls_preserve_intervening_model_commits(
+        self,
+    ) -> None:
+        """
+        Merge pending text and booleans over live protection updates.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        self.assertFalse(window.preferences.writer.pending)
+        window.smtp_host.setText("smtp.example.com")
+        window.smtp_password.setText("fixture-secret")
+        window.countdown_sound.setChecked(True)
+        window.model.set_sensor("USB", False)
+        window.model.save_rule(grace_seconds=5)
+        with patch.object(
+            self.store, "update", wraps=self.store.update
+        ) as update:
+            QTest.qWait(650)
+            update.assert_called_once()
+        restored = ConfigurationStore(self.path, self.passwords).preferences
+        self.assertEqual(restored.smtp["smtp_host"], "smtp.example.com")
+        self.assertEqual(restored.smtp["smtp_password"], "fixture-secret")
+        self.assertTrue(restored.countdown_sound)
+        self.assertFalse(restored.sensors["USB"])
+        self.assertEqual(restored.rule.grace_seconds, 5)
+
+    def test_all_smtp_controls_round_trip_and_restore(self) -> None:
+        """
+        Persist and restore every SMTP field, including encryption mode.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        fields = smtp_text_fields(window)
+        self.assertEqual(set(fields) | {"smtp_security"}, set(SMTP_FIELDS))
+        values = {
+            "smtp_host": "smtp.example.com",
+            "smtp_port": "465",
+            "smtp_user": "fixture-user",
+            "smtp_password": "fixture-password",
+            "email_sender": "sender@example.com",
+            "email_recipients": "recipient@example.com",
+            "smtp_security": "TLS",
+        }
+        for name, field in fields.items():
+            field.setText(values[name])
+        window.smtp_security.setCurrentIndex(
+            window.smtp_security.findData(values["smtp_security"])
+        )
+        self.assertEqual(email_fields(window), values)
+        self.assertTrue(window.preferences.writer.flush())
+        self.assertEqual(self.store.preferences.smtp, values)
+
+        for field in fields.values():
+            with QSignalBlocker(field):
+                field.clear()
+        with QSignalBlocker(window.smtp_security):
+            window.smtp_security.setCurrentIndex(
+                window.smtp_security.findData("STARTTLS")
+            )
+        window.preferences.restore()
+        self.assertEqual(email_fields(window), values)
+
+    def test_failed_commit_restores_verified_controls_and_blocks_edits(
+        self,
+    ) -> None:
+        """
+        Roll back UI and model flags without accepting unsaved settings.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        window.smtp_host.setText("uncommitted.example.com")
+        window.countdown_sound.setChecked(True)
+        window.require_defuse_auth.setChecked(
+            not self.store.preferences.require_auth
+        )
+        window.languages.set_language("de")
+        window.appearance.setCurrentIndex(
+            window.appearance.findData("classic")
+        )
+        with (
+            patch.object(self.store, "update", side_effect=OSError),
+            self.assertLogs("core.storage.preference_writer", "ERROR"),
+        ):
+            self.assertFalse(window.preferences.writer.flush())
+        self.assertTrue(window.model.configuration_error)
+        self.assertTrue(self.store.failed)
+        self.assertFalse(window.preferences.writer.pending)
+        self.assertEqual(window.smtp_host.text(), "")
+        self.assertFalse(window.countdown_sound.isChecked())
+        self.assertEqual(
+            window.model.require_auth, self.store.preferences.require_auth
+        )
+        self.assertEqual(window.languages.mode, "system")
+        self.assertEqual(window.appearance_mode, "system")
+        window.smtp_host.setText("later.example.com")
+        self.assertFalse(window.preferences.writer.pending)
+        self.assertFalse(window.preferences.writer.flush())
+
+    def test_unavailable_touch_id_keeps_verified_opt_in(self) -> None:
+        """
+        Do not persist a runtime-disabled checkbox as user opt-out.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_auth=True, touch_id=True
+            )
+        )
+        with patch(
+            "core.platform.authentication.AuthenticationService.touch_id_available",
+            return_value=False,
+        ):
+            window = self.window()
+        self.assertFalse(window.allow_touch_id.isEnabled())
+        self.assertFalse(window.allow_touch_id.isChecked())
+        window.smtp_host.setText("smtp.example.com")
+        self.assertTrue(window.preferences.writer.flush())
+        self.assertTrue(self.store.preferences.touch_id)
+
+    def test_alarm_mail_flushes_pending_smtp_before_submission(self) -> None:
+        """
+        Share the commit boundary without a Settings-page save helper.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(armed=True, setup_completed=True)
+        window = self.window()
+        for field, value in (
+            (window.smtp_host, "smtp.example.com"),
+            (window.smtp_user, "fixture-user"),
+            (window.smtp_password, "fixture-password"),
+            (window.email_sender, "guard@example.com"),
+            (window.email_recipients, "owner@example.com"),
+        ):
+            field.setText(value)
+        window.model.save_rule(grace_seconds=0, email=True, webcam=False)
+        with patch.object(window.session.mail, "submit") as submit:
+            window.model.simulate("usb")
+            submit.assert_called_once()
+            self.assertEqual(
+                submit.call_args.args[1], self.store.preferences.smtp
+            )
+        self.assertFalse(window.preferences.writer.pending)
+        self.assertEqual(
+            self.store.preferences.smtp["smtp_host"], "smtp.example.com"
+        )
+
+    def test_orderly_shutdown_flushes_and_rejects_late_edits(self) -> None:
+        """
+        Commit once before services and configuration are closed.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        window.smtp_host.setText("smtp.example.com")
+        window.shutdown_resources()
+        self.assertEqual(
+            ConfigurationStore(self.path, self.passwords).preferences.smtp[
+                "smtp_host"
+            ],
+            "smtp.example.com",
+        )
+        window.smtp_host.setText("late.example.com")
+        self.assertFalse(window.preferences.writer.pending)
+
+    def test_fatal_shutdown_cancels_pending_timer(self) -> None:
+        """
+        Never commit pending controls after a fatal exit has started.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        window.smtp_host.setText("uncommitted.example.com")
+        with patch.object(
+            self.store, "update", wraps=self.store.update
+        ) as update:
+            window.shutdown_resources(save_preferences=False)
+            QTest.qWait(650)
+            update.assert_not_called()
+        self.assertFalse(window.preferences.writer.pending)
+        self.assertEqual(self.store.preferences.smtp["smtp_host"], "")
+
+    def test_system_palette_changes_do_not_become_preference_edits(
+        self,
+    ) -> None:
+        """
+        Preserve adaptive mode without saving OS-resolved palette keys.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, appearance="classic")
+        )
+        window = self.window()
+        for scheme in (Qt.ColorScheme.Dark, Qt.ColorScheme.Light):
+            with patch.object(
+                QApplication.styleHints(), "colorScheme", return_value=scheme
+            ):
+                window.system_appearance_changed()
+            self.assertEqual(window.appearance_mode, "classic")
+            self.assertFalse(window.preferences.writer.pending)
+        self.assertEqual(self.store.preferences.appearance, "classic")
+
+    def test_explicit_preview_theme_is_not_overridden_or_saved(self) -> None:
+        """
+        Keep caller-selected palette previews separate from persistence.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window(theme="classic_dark")
+        self.assertEqual(window.appearance_mode, "classic")
+        self.assertFalse(window.preferences.writer.pending)
+        window.smtp_host.setText("smtp.example.com")
+        window.preferences.writer.flush()
+        self.assertEqual(self.store.preferences.appearance, "system")

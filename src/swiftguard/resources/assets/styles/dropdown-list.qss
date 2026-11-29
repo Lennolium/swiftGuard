@@ -1,0 +1,6 @@
+QListView {
+    background: transparent; color: $ink;
+    border: none; padding: 5px; outline: none; font-size: 13px;
+}
+QListView::item {min-height: 28px; padding: 4px 12px; border-radius: 7px;}
+QListView::item:hover, QListView::item:selected {background: $selected; color: $ink;}

@@ -1,0 +1,65 @@
+QWidget { font-family: ".AppleSystemUIFont", "Segoe UI", "DejaVu Sans";
+      font-size: 13px; color: $ink; }
+    QLabel, QFrame, QScrollArea, QScrollArea > QWidget > QWidget {
+      background: transparent; border: none; }
+    QPushButton { border: 1px solid $line; background: $card;
+      border-radius: 10px; padding: 8px 11px; }
+    QPushButton:hover { background: $selected; border-color: $accent; }
+    QPushButton:checked, QPushButton:pressed {
+      background: $selected; color: $accent; border-color: $accent; }
+    QPushButton:checked:hover { background: $card; border-color: $accent; }
+    QPushButton[feedback="true"], QPushButton[role="quiet"][feedback="true"],
+    QPushButton[role="quit"][feedback="true"] {
+      background: $selected; border-color: $accent; }
+    QPushButton[role="primary"] { background: $accent; color: white; }
+    QPushButton[role="quiet"] { background: transparent; border-color: transparent; padding: 5px; }
+    QPushButton[role="quit"] { background: transparent; color: #854f43;
+      border: 1px solid #dfcec7; border-radius: 11px; }
+    QPushButton[role="quit"]:hover { background: #f7e5df; border-color: #b97b68; }
+    QPushButton[footerQuit="true"] { color: $muted; border-color: $line; }
+    QPushButton[footerQuit="true"]:hover, QPushButton[footerQuit="true"]:pressed,
+    QPushButton[footerQuit="true"][feedback="true"] {
+      color: $quit_color;
+      background: $quit_background;
+      border-color: #b97b68; }
+    QPushButton[role="quiet"]:pressed { background: $selected; }
+    QPushButton[role="icon"], QPushButton[role="icon"]:pressed,
+    QPushButton[role="icon"]:hover {background: transparent; border: none; padding: 5px;}
+    QPushButton[role="notice"], QPushButton[role="notice"]:hover,
+    QPushButton[role="notice"]:pressed {
+      background: transparent; border: none; color: $muted; padding: 5px; text-align: left; }
+    QPushButton[role="notice"]:hover, QPushButton[role="notice"][emphasized="true"] { color: $accent; }
+    QPushButton[role="navigation"] { background: $card; border: 1px solid $line; }
+    QPushButton[role="navigation"]:hover, QPushButton[role="navigation"]:checked {
+      background: $selected; }
+    QPushButton:focus, QComboBox:focus, QLineEdit:focus {
+      border: 2px solid $accent; }
+    QPushButton:disabled { color: $muted; background: $background; }
+    QComboBox, QLineEdit { background: $card;
+      border: 1px solid $line; border-radius: 8px; padding: 8px;
+      placeholder-text-color: $muted; }
+    QComboBox::drop-down { width: 20px; border: none; }
+    QComboBox QAbstractItemView { background: $background; color: $ink;
+      selection-background-color: $selected; }
+    QListWidget { background: transparent; border: none; outline: none; }
+    QListWidget::item { padding: 0; margin: 0; border: none; }
+    QListWidget::item:selected, QListWidget::item:hover { background: transparent; }
+    QListWidget#shreddingPaths::item {
+      background: $card; border: 1px solid $line; border-radius: 12px;
+      padding: 10px 12px; margin-right: 8px; }
+    QListWidget#shreddingPaths::item:selected {
+      background: $card; border-color: $line; color: $ink; }
+    QListWidget#shreddingPaths::item:hover { border-color: $line; }
+    QFrame[role="deviceRow"] { background: $card;
+      border: 1px solid $line; border-radius: 12px; }
+    QLabel[role="connection"] { color: $muted; }
+    QCheckBox { spacing: 9px; background: transparent; }
+    QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px;
+      background: white; border: 1px solid $line; }
+    QScrollBar:vertical { width: 6px; background: transparent; }
+    QScrollBar::handle:vertical { background: $line; border-radius: 3px; min-height: 24px; }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QMenu, QMessageBox { background: $background; color: $ink; }
+    QMenu { border: 1px solid $line; padding: 6px; }
+    QMenu::item { padding: 9px 16px; }
+    QMenu::item:selected { background: $selected; }

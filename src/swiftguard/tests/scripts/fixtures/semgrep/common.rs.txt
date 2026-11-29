@@ -1,0 +1,27 @@
+use std::process::Command;
+use std::ffi::CString;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
+fn examples(value: Option<u32>, input: Vec<u8>) {
+    // ruleid: rust-shell-command
+    Command::new("/bin/zsh");
+    // ok: rust-shell-command
+    Command::new("/usr/bin/true");
+    // ruleid: rust-unchecked-utf8
+    unsafe { String::from_utf8_unchecked(input); }
+    // ok: rust-unchecked-utf8
+    String::from_utf8(input);
+    // ruleid: rust-unchecked-c-string
+    unsafe { CString::from_vec_unchecked(input); }
+    // ok: rust-unchecked-c-string
+    CString::new(input);
+    // ruleid: rust-unchecked-option-result
+    unsafe { value.unwrap_unchecked(); }
+    // ok: rust-unchecked-option-result
+    value.ok_or("missing");
+    // ruleid: rust-world-writable-mode
+    Permissions::from_mode(0o777);
+    // ok: rust-world-writable-mode
+    Permissions::from_mode(0o700);
+}

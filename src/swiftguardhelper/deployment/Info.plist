@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.lennolium.swiftguardhelper</string>
+    <key>CFBundleName</key>
+    <string>swiftGuardhelper</string>
+    <key>CFBundleDisplayName</key>
+    <string>swiftGuardhelper</string>
+    <key>CFBundleExecutable</key>
+    <string>swiftGuardhelper</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@APP_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@APP_BUILD@</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) Lennart Haack. Licensed under the GNU General Public License v3.0 (GPLv3).</string>
+</dict>
+</plist>

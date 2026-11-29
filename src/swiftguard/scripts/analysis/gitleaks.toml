@@ -1,0 +1,12 @@
+title = "swiftGuard local secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public release-signing fingerprint, not a private key"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['(^|/)src/swiftguard/scripts/build_production\.py$']
+regexTarget = "line"
+regexes = ['(?m)^DEFAULT_GPG_KEY = "F452A2521A91043CA02D4C065BE3C31EF9DFCEA7"$']

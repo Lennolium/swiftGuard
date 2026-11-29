@@ -1,0 +1,150 @@
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::thread;
+use std::time::Duration;
+use swiftguardhelper::protocol::{self, Command, MAX_FRAME, Request};
+
+fn login() -> Vec<u8> {
+    serde_json::to_vec(&Request {
+        protocol: 2,
+        id: "0123456789abcdef0123456789abcdef".into(),
+        command: Command::Login { health_only: false },
+    })
+    .unwrap()
+}
+
+#[test]
+fn strict_schema_and_supported_commands() {
+    let request: Request = serde_json::from_slice(&login()).unwrap();
+    request.validate().unwrap();
+    for data in [
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"FILEVAULT"}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"SLEEP"}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"LOGIN","paths":[]}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"LOGIN"},"extra":1}"#,
+        r#"{"protocol":2,"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"LOGIN"}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"PERMISSIONS","paths":["/Users/test/data"],"force":true}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"SHRED","paths":["/Users/test/data"],"force":"yes"}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"LOGIN","health_only":1}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"LOGIN","health_only":null}}"#,
+        r#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"STATUS","health_only":true}}"#,
+    ] {
+        assert!(serde_json::from_str::<Request>(data).is_err(), "{data}");
+    }
+}
+
+#[test]
+fn health_only_is_an_explicit_login_restriction_with_legacy_default() {
+    for (field, expected) in [("", false), (r#","health_only":true"#, true)] {
+        let body = format!(
+            r#"{{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{{"name":"LOGIN"{field}}}}}"#
+        );
+        let request: Request = serde_json::from_str(&body).unwrap();
+        request.validate().unwrap();
+        assert!(
+            matches!(request.command, Command::Login { health_only } if health_only == expected)
+        );
+    }
+}
+
+#[test]
+fn force_is_false_for_legacy_requests_and_explicit_for_new_requests() {
+    for (field, expected) in [("", false), (r#","force":true"#, true)] {
+        let body = format!(
+            r#"{{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{{"name":"SHRED","paths":["/Users/test/data"]{field}}}}}"#
+        );
+        let request: Request = serde_json::from_str(&body).unwrap();
+        request.validate().unwrap();
+        assert!(matches!(request.command, Command::Shred { force, .. } if force == expected));
+    }
+}
+
+#[test]
+fn validates_versions_ids_and_paths() {
+    let mut request: Request = serde_json::from_slice(&login()).unwrap();
+    for id in ["", "a", "0123456789ABCDEF0123456789ABCDEF", "../bad"] {
+        request.id = id.into();
+        assert!(request.validate().is_err());
+    }
+    request.id = "0123456789abcdef0123456789abcdef".into();
+    request.protocol = 1;
+    assert!(request.validate().is_err());
+    request.protocol = 2;
+    request.command = Command::Shred {
+        paths: vec![],
+        force: false,
+    };
+    assert!(request.validate().is_err());
+    request.command = Command::Shred {
+        paths: vec!["a\0b".into()],
+        force: false,
+    };
+    assert!(request.validate().is_err());
+    request.command = Command::Shred {
+        paths: vec!["a".repeat(4097)],
+        force: false,
+    };
+    assert!(request.validate().is_err());
+    request.command = Command::Permissions {
+        paths: vec!["/Users/alice/file".into(); 32],
+    };
+    request.validate().unwrap();
+    request.command = Command::Permissions {
+        paths: vec!["/Users/alice/file".into(); 33],
+    };
+    assert!(request.validate().is_err());
+}
+
+#[test]
+fn fragmented_and_coalesced_frames_are_read_exactly() {
+    let (mut client, mut server) = UnixStream::pair().unwrap();
+    let body = login();
+    let expected = body.clone();
+    let sender = thread::spawn(move || {
+        let frame = [&(body.len() as u32).to_be_bytes()[..], &body].concat();
+        for byte in &frame {
+            client.write_all(&[*byte]).unwrap();
+        }
+        client.write_all(&frame).unwrap();
+    });
+    assert_eq!(
+        protocol::read_frame(&mut server, Duration::from_secs(1)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        protocol::read_frame(&mut server, Duration::from_secs(1)).unwrap(),
+        expected
+    );
+    sender.join().unwrap();
+}
+
+#[test]
+fn oversized_empty_and_truncated_frames_fail_closed() {
+    for size in [0u32, MAX_FRAME as u32 + 1, u32::MAX] {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        client.write_all(&size.to_be_bytes()).unwrap();
+        assert!(protocol::read_frame(&mut server, Duration::from_secs(1)).is_err());
+    }
+    let (mut client, mut server) = UnixStream::pair().unwrap();
+    client.write_all(&100u32.to_be_bytes()).unwrap();
+    client.write_all(b"short").unwrap();
+    drop(client);
+    assert!(protocol::read_frame(&mut server, Duration::from_secs(1)).is_err());
+}
+
+#[test]
+fn writer_produces_network_order_length() {
+    let (mut client, mut server) = UnixStream::pair().unwrap();
+    protocol::write_frame(&mut client, b"hello").unwrap();
+    let mut wire = [0; 9];
+    server.read_exact(&mut wire).unwrap();
+    assert_eq!(&wire, b"\0\0\0\x05hello");
+    assert!(protocol::write_frame(&mut client, b"").is_err());
+    assert!(protocol::write_frame(&mut client, &vec![0; MAX_FRAME + 1]).is_err());
+}
+
+#[test]
+fn idle_peer_does_not_hold_a_connection_forever() {
+    let (_client, mut server) = UnixStream::pair().unwrap();
+    assert!(protocol::read_frame(&mut server, Duration::from_millis(20)).is_err());
+}

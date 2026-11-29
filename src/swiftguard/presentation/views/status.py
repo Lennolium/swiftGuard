@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+
+"""
+views/status.py: Protection status and countdown rendering.
+"""
+
+from __future__ import annotations
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+
+# Imports.
+
+from typing import TYPE_CHECKING
+
+from presentation.components.motion import (
+    finish_window_reveal,
+    transition_label_color,
+)
+from presentation.i18n import (
+    QT_TRANSLATE_NOOP,
+    display,
+    interface_text,
+    translate,
+)
+from presentation.styling.icons import icon, icon_pixmap
+from presentation.styling.styles import style
+from presentation.styling.themes import THEMES
+
+if TYPE_CHECKING:
+    from presentation.window import SwiftGuardWindow
+
+
+def sensor_observation_note(window: SwiftGuardWindow) -> str:
+    """
+    Name failed and still-starting sensors without claiming readiness.
+
+    :param window: Window providing current sensor states.
+    :type window: SwiftGuardWindow
+    :return: Localized acquisition summary.
+    :rtype: str
+    """
+
+    messages = []
+    for state, source in (
+        (
+            "unavailable",
+            QT_TRANSLATE_NOOP("swiftGuard", "Sensor unavailable: {sensors}"),
+        ),
+        (
+            "waiting",
+            QT_TRANSLATE_NOOP("swiftGuard", "Fetching sensor data: {sensors}"),
+        ),
+    ):
+        sensors = [
+            display(sensor)
+            for sensor in window.model.sensors
+            if window.model.observation_state(sensor) == state
+        ]
+        if sensors:
+            messages.append(
+                translate("swiftGuard", source).format(
+                    sensors=", ".join(sensors)
+                )
+            )
+    return "\n".join(messages)
+
+
+def refresh_countdown(window: SwiftGuardWindow) -> None:
+    """
+    Synchronize only countdown text and timing without restyling other
+    pages.
+
+    :param window: Window providing the page controls and presentation
+        state.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    if not window.model.alarm:
+        return
+    animate_countdown(window)
+    window.note.setText(
+        translate(
+            "swiftGuard",
+            "%n second(s) left to defuse",
+            None,
+            window.model.countdown,
+        )
+    )
+
+
+def animate_countdown(window: SwiftGuardWindow) -> None:
+    """
+    Update the visible countdown from elapsed monotonic time.
+
+    :param window: Window providing the page controls and presentation
+        state.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    if not window.model.alarm:
+        window.animation.stop()
+        return
+    if window.rendered_countdown < 0:
+        window.countdown_clock.start()
+    window.rendered_countdown = window.model.countdown
+    remaining = max(
+        0,
+        min(
+            window.model.countdown,
+            window.model.active_rule.grace_seconds
+            - window.countdown_clock.elapsed() / 1000,
+        ),
+    )
+    window.countdown_ring.set_countdown(
+        remaining, window.model.active_rule.grace_seconds
+    )
+
+
+def refresh_status(window: SwiftGuardWindow) -> None:
+    """
+    Render protection, countdown, incident, and response-rule status.
+
+    :param window: Window providing the page controls and presentation
+        state.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    alarm = window.model.alarm
+    critical = window.model.outcome == "critical"
+    defused = window.model.outcome == "defused"
+    helper_unavailable = window.maintenance.helper_unavailable
+    unavailable = any(
+        window.model.observation_state(sensor) == "unavailable"
+        for sensor in window.model.sensors
+    )
+    pending = (
+        window.model.armed
+        and window.model.observation_pending
+        and not (
+            alarm
+            or critical
+            or defused
+            or unavailable
+            or helper_unavailable
+            or window.model.setup_required
+            or window.model.configuration_error
+        )
+    )
+    if not pending:
+        window.status_loading_timer.stop()
+        window.status_loading_visible = False
+    elif (
+        not window.status_loading_visible
+        and not window.status_loading_timer.isActive()
+    ):
+        window.status_loading_timer.start()
+    brief_acquisition = pending and not window.status_loading_visible
+    immediate = (
+        alarm
+        or critical
+        or defused
+        or unavailable
+        or helper_unavailable
+        or bool(window.model.configuration_error)
+    )
+    previous_immediate = bool(window.status.property("motionImmediate"))
+    if alarm or critical or window.model.configuration_error:
+        for panel in (window, *window.boxes.values()):
+            finish_window_reveal(panel)
+    if alarm:
+        if (
+            window.isVisible()
+            and hasattr(window, "animation")
+            and not window.animation.isActive()
+        ):
+            window.animation.start()
+        animate_countdown(window)
+    else:
+        window.rendered_countdown = -1
+        if hasattr(window, "animation"):
+            window.animation.stop()
+    window.countdown_ring.setVisible(alarm or critical)
+    window.mark.setVisible(not alarm and not critical)
+    if critical:
+        window.countdown_ring.set_countdown(0, 1, completed=True)
+    for label in (window.status, window.note):
+        label.setProperty("motionImmediate", immediate)
+    window.status.setText(
+        translate("swiftGuard", "Critical incident")
+        if critical
+        else translate("swiftGuard", "Incident defused")
+        if defused
+        else translate("swiftGuard", "Helper unavailable")
+        if helper_unavailable
+        and not alarm
+        and not window.model.configuration_error
+        and not window.model.setup_required
+        else translate("swiftGuard", "Protection active")
+        if brief_acquisition
+        else display(window.model.status)
+    )
+    window.status.setToolTip(
+        sensor_observation_note(window)
+        if brief_acquisition
+        else window.status.text()
+    )
+    window.note.setProperty("elide", not window.model.setup_required)
+    window.note.setWordWrap(window.model.setup_required)
+    if window.model.setup_required:
+        window.note.setMinimumHeight(0)
+        window.note.setMaximumHeight(16777215)
+    else:
+        window.note.setFixedHeight(2 * window.note.fontMetrics().lineSpacing())
+    window.note.setText(
+        translate(
+            "swiftGuard",
+            "%n second(s) left to defuse",
+            None,
+            window.model.countdown,
+        )
+        if alarm
+        else translate("swiftGuard", "Not defused · {status}").format(
+            status=display(window.model.local_response_text)
+        )
+        if critical
+        else translate("swiftGuard", "Stopped in time · no response triggered")
+        if defused
+        else translate(
+            "swiftGuard",
+            "Helper actions unavailable · "
+            "check or start the helper in Settings",
+        )
+        if helper_unavailable
+        and not window.model.configuration_error
+        and not window.model.setup_required
+        else translate(
+            "swiftGuard",
+            "Protection inactive. Review connected devices in Devices, "
+            "choose approvals and responses, then finish setup. "
+            "Nothing is approved automatically.",
+        )
+        if window.model.setup_required
+        else translate(
+            "swiftGuard", "Monitoring suspended · no protection responses"
+        )
+        if not window.model.armed
+        else sensor_observation_note(window)
+        if window.model.observation_pending and not brief_acquisition
+        else translate("swiftGuard", "Connecting to helper…")
+        if window.maintenance.startup_grace.isActive()
+        else translate("swiftGuard", "{count}/4 sensors selected").format(
+            count=window.model.ready_count
+        )
+    )
+    window.note.setToolTip(window.note.text())
+    window.note.setAccessibleDescription(window.note.text())
+    window.pause.setText(
+        translate("swiftGuard", "Defuse now")
+        if alarm
+        else translate("swiftGuard", "Finish setup and enable")
+        if window.model.setup_required
+        else translate("swiftGuard", "Pause protection")
+        if window.model.armed
+        else translate("swiftGuard", "Enable protection")
+    )
+    symbol = "shield" if alarm else "pause" if window.model.armed else "play"
+    color = (
+        "#ad3d3d"
+        if critical
+        else "#2f7152"
+        if defused
+        else "#aa4d28"
+        if alarm
+        else "#9a7138"
+        if not window.model.armed or unavailable or helper_unavailable
+        else THEMES[window.theme].muted
+        if window.model.observation_pending and not brief_acquisition
+        else THEMES[window.theme].accent
+        if window.model.ready_count
+        else THEMES[window.theme].muted
+    )
+    transition_label_color(
+        window.status,
+        color,
+        immediate=immediate or previous_immediate,
+    )
+    theme = THEMES[window.theme]
+    emphasized = alarm or not window.model.armed
+    window.pause.setStyleSheet(
+        style(
+            "protection-button",
+            background="#aa4d28"
+            if alarm
+            else theme.accent
+            if emphasized
+            else theme.card,
+            ink="white" if emphasized else theme.ink,
+            border="none" if emphasized else f"1px solid {theme.line}",
+            accent=theme.accent,
+            selected=theme.selected,
+            theme_ink=theme.ink,
+        )
+    )
+    window.pause.setIcon(
+        icon(
+            symbol,
+            "white"
+            if alarm or not window.model.armed
+            else THEMES[window.theme].ink,
+            17,
+        )
+    )
+    window.mark.setPixmap(
+        icon_pixmap(
+            "alert"
+            if helper_unavailable
+            else "pause"
+            if not window.model.armed
+            else "shield",
+            color,
+            38,
+            window.devicePixelRatioF(),
+        )
+    )
+    _render_incident(window, alarm, critical, defused)
+    _render_rule_summary(window)
+    window.fit_timer.start(0)
+    window.update_status_item()
+
+
+def _render_incident(
+    window: SwiftGuardWindow, alarm: bool, critical: bool, defused: bool
+) -> None:
+    """
+    Render the incident message and acknowledgement controls.
+
+    :param window: Window providing incident controls.
+    :type window: SwiftGuardWindow
+    :param alarm: Whether an incident countdown is active.
+    :type alarm: bool
+    :param critical: Whether the incident expired.
+    :type critical: bool
+    :param defused: Whether the incident was defused.
+    :type defused: bool
+    :return: None.
+    :rtype: None
+    """
+
+    window.message_box.setVisible(
+        alarm or critical or defused or window.model.response_unacknowledged
+    )
+    device_name = interface_text(
+        window.model.active_device or window.model.active_rule.sensor
+    )
+    window.alarm_message.setText(
+        translate("swiftGuard", window.model.active_rule.trigger)
+        if alarm and window.model.active_rule.sensor == "Power"
+        else translate(
+            "swiftGuard", "{device} · Unverified change detected."
+        ).format(device=device_name)
+        if alarm
+        else translate(
+            "swiftGuard", "{reason} · Selected response: {action}."
+        ).format(
+            reason=display(
+                translate("swiftGuard", "Instant response without delay")
+                if window.model.active_rule.grace_seconds == 0
+                else translate("swiftGuard", "Defuse deadline expired")
+            ),
+            action=display(window.model.active_rule.action),
+        )
+        if critical
+        else translate(
+            "swiftGuard", "Defused · the planned response was prevented."
+        )
+    )
+    if critical:
+        window.alarm_message.setText(
+            f"{window.alarm_message.text()} "
+            f"· {display(window.model.local_response_text)}"
+        )
+    background, message_color = (
+        ("#f9e6db", "#8e4027")
+        if alarm
+        else ("#f9e5e5", "#9c3333")
+        if critical
+        else ("#e6f1e9", "#2f6150")
+    )
+    window.message_box.setStyleSheet(
+        style("incident-banner", background=background)
+    )
+    window.alarm_message.setStyleSheet(
+        style("incident-message", color=message_color)
+    )
+    window.outcome_ack.setIcon(icon("close", message_color, 15))
+    window.outcome_ack.setVisible(
+        critical or defused or window.model.response_unacknowledged
+    )
+
+
+def _render_rule_summary(window: SwiftGuardWindow) -> None:
+    """
+    Render the current or active incident's response rule.
+
+    :param window: Window providing the rule and summary control.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    rule = (
+        window.model.active_rule if window.model.alarm else window.model.rule
+    )
+    duration = (
+        display(
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Instant response · no defuse period"
+            )
+        )
+        if (rule.grace_seconds == 0)
+        else translate("swiftGuard", "{seconds} s to defuse").format(
+            seconds=rule.grace_seconds
+        )
+    )
+    window.reaction_summary.setText(
+        translate("swiftGuard", "{action}  ·  {duration}  ·  {email}").format(
+            action=display(rule.action),
+            duration=duration,
+            email=display(
+                translate("swiftGuard", "Email enabled")
+                if rule.email
+                else translate("swiftGuard", "Email off")
+            ),
+        )
+    )
+
+
+def acknowledge_outcome(window: SwiftGuardWindow) -> None:
+    """
+    Clear the completed incident outcome and refresh the status display.
+
+    :param window: Window providing the page controls and presentation
+        state.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    window.model.acknowledge_outcome()

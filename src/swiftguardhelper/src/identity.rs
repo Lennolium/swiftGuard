@@ -1,0 +1,983 @@
+use crate::policy::{Identity, Policy};
+use crate::{Error, Result};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+pub(crate) const LOCAL_PEERTOKEN: libc::c_int = 0x006;
+
+#[derive(Clone, Copy)]
+/// Kernel-provided socket credentials bound to an audit token.
+pub struct Peer {
+    /// Effective peer user ID.
+    pub uid: u32,
+    /// Effective peer group ID.
+    pub gid: u32,
+    token: [u32; 8],
+}
+
+impl Peer {
+    /// Returns the PID embedded in the audit token.
+    pub fn pid(&self) -> u32 {
+        self.token[5]
+    }
+}
+
+/// Reads and cross-checks kernel socket credentials and audit token.
+///
+/// # Errors
+/// Returns an error when credentials cannot be obtained or do not agree.
+pub fn peer(stream: &UnixStream) -> Result<Peer> {
+    let mut uid = 0;
+    let mut gid = 0;
+    // SAFETY: getpeereid writes two correctly sized output values for a live socket.
+    if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut token = [0u32; 8];
+    let mut length = std::mem::size_of_val(&token) as libc::socklen_t;
+    // SAFETY: LOCAL_PEERTOKEN (macOS sys/un.h) fills the correctly sized audit token.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            0,
+            LOCAL_PEERTOKEN,
+            token.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of_val(&token) || token[1] != uid {
+        return Err(Error::Denied);
+    }
+    Ok(Peer { uid, gid, token })
+}
+
+/// Authenticates a peer against the configured identity.
+///
+/// # Errors
+/// Denies unverifiable peers, untrusted code, or a verification deadline.
+pub fn authorize(stream: &UnixStream, policy: &Policy) -> Result<Peer> {
+    authorize_with_stop(stream, policy, &AtomicBool::new(false))
+}
+
+/// Verifies the immutable on-disk app under the fixed certificate app profile.
+///
+/// Ad-hoc signatures are accepted only with the exact administrator-approved CDHash.
+///
+/// # Errors
+/// Rejects mutable installations, invalid signatures and weakened runtime settings.
+pub fn validate_installation(bundle: &std::path::Path, hash: &str) -> Result<()> {
+    crate::filesystem::immutable_installation(bundle)?;
+    code::validate_static(bundle, hash, code::Profile::CertificateApp)
+}
+
+/// Verifies an immutable helper with strict library validation and no exceptions.
+///
+/// # Errors
+/// Rejects invalid signatures, mutable code and any weakened helper runtime setting.
+pub fn validate_helper_installation(path: &std::path::Path, hash: &str) -> Result<()> {
+    crate::filesystem::immutable_installation(path)?;
+    code::validate_static(path, hash, code::Profile::Helper)
+}
+
+pub(crate) fn authorize_with_stop(
+    stream: &UnixStream,
+    policy: &Policy,
+    stop: &AtomicBool,
+) -> Result<Peer> {
+    let verification = crate::filesystem::Verification {
+        deadline: Instant::now() + Duration::from_secs(3),
+        stop,
+    };
+    let peer = peer(stream).map_err(|error| error.context("peer_credentials"))?;
+    if peer.uid != policy.uid || peer.gid != policy.gid {
+        return Err(Error::Denied.context("peer_uid_gid"));
+    }
+    match &policy.identity {
+        Identity::DevelopmentUser {
+            acknowledge_same_user_trust: true,
+        } => {}
+        Identity::PinnedCode { cdhash, app_bundle } => {
+            code::validate(peer.token, cdhash, app_bundle, &verification)
+                .map_err(|error| error.context("peer_code"))?
+        }
+        _ => return Err(Error::Denied),
+    }
+    verification
+        .check()
+        .map_err(|error| error.context("peer_verification_deadline"))?;
+    Ok(peer)
+}
+
+mod code {
+    use crate::{Error, Result};
+    use std::ffi::{CString, c_void};
+    use std::ptr;
+
+    type CF = *const c_void;
+    const UTF8_ENCODING: u32 = 0x0800_0100;
+    const SIGNING_INFORMATION: u32 = 1 << 1;
+    const STRICT_NESTED_VALIDATION: u32 = (1 << 0) | (1 << 3) | (1 << 4);
+    const CS_OPS_STATUS: u32 = 0;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataCreate(allocator: CF, bytes: *const u8, length: isize) -> CF;
+        fn CFDictionaryCreate(
+            allocator: CF,
+            keys: *const CF,
+            values: *const CF,
+            count: isize,
+            key_callbacks: CF,
+            value_callbacks: CF,
+        ) -> CF;
+        fn CFStringCreateWithCString(allocator: CF, text: *const i8, encoding: u32) -> CF;
+        fn CFDictionaryGetValue(dictionary: CF, key: CF) -> CF;
+        fn CFGetTypeID(value: CF) -> usize;
+        fn CFDictionaryGetTypeID() -> usize;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(number: CF, kind: isize, value: *mut c_void) -> bool;
+        static kCFBooleanFalse: CF;
+        static kCFBooleanTrue: CF;
+        fn CFRelease(value: CF);
+        fn CFURLGetFileSystemRepresentation(
+            url: CF,
+            resolve: bool,
+            buffer: *mut u8,
+            size: isize,
+        ) -> bool;
+        fn CFURLCreateFromFileSystemRepresentation(
+            allocator: CF,
+            bytes: *const u8,
+            length: isize,
+            directory: bool,
+        ) -> CF;
+    }
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        static kSecGuestAttributeAudit: CF;
+        static kSecCodeInfoEntitlementsDict: CF;
+        static kSecCodeInfoFlags: CF;
+        fn SecCodeCopyGuestWithAttributes(
+            host: CF,
+            attributes: CF,
+            flags: u32,
+            code: *mut CF,
+        ) -> i32;
+        fn SecRequirementCreateWithString(text: CF, flags: u32, requirement: *mut CF) -> i32;
+        fn SecCodeCheckValidity(code: CF, flags: u32, requirement: CF) -> i32;
+        fn SecCodeCopyStaticCode(code: CF, flags: u32, static_code: *mut CF) -> i32;
+        fn SecCodeCopyPath(code: CF, flags: u32, path: *mut CF) -> i32;
+        fn SecStaticCodeCheckValidity(code: CF, flags: u32, requirement: CF) -> i32;
+        fn SecCodeCopySigningInformation(code: CF, flags: u32, information: *mut CF) -> i32;
+        fn SecStaticCodeCreateWithPath(path: CF, flags: u32, code: *mut CF) -> i32;
+    }
+
+    unsafe extern "C" {
+        fn csops_audittoken(
+            pid: libc::pid_t,
+            operation: u32,
+            address: *mut c_void,
+            size: usize,
+            token: *mut u32,
+        ) -> i32;
+    }
+
+    enum Data {}
+    enum Dictionary {}
+    enum StringObject {}
+    enum Code {}
+    enum StaticCode {}
+    enum Requirement {}
+    enum Url {}
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Profile {
+        CertificateApp,
+        Helper,
+    }
+
+    impl Profile {
+        fn required_runtime_flags(self) -> u32 {
+            self.required_flags() | 0x1
+        }
+
+        fn required_flags(self) -> u32 {
+            let common = 0x100 | 0x200 | 0x10000;
+            match self {
+                Self::CertificateApp => common,
+                Self::Helper => common | 0x800 | 0x2000,
+            }
+        }
+
+        fn forbidden_flags(self) -> u32 {
+            0x2 | 0x4
+                | if self == Self::CertificateApp {
+                    0x2000
+                } else {
+                    0
+                }
+        }
+    }
+
+    struct Owned<T>(CF, std::marker::PhantomData<T>);
+    impl<T> Owned<T> {
+        fn new(value: CF) -> Result<Self> {
+            if value.is_null() {
+                Err(Error::Denied)
+            } else {
+                Ok(Self(value, std::marker::PhantomData))
+            }
+        }
+    }
+    impl<T> Drop for Owned<T> {
+        fn drop(&mut self) {
+            // SAFETY: Owned holds a non-null +1 reference from a CoreFoundation Copy/Create function.
+            unsafe {
+                CFRelease(self.0);
+            }
+        }
+    }
+
+    fn hardened_flags(code: &Owned<StaticCode>, profile: Profile) -> Result<()> {
+        let mut raw = ptr::null();
+        // SAFETY: The static code is live and raw is a valid output pointer.
+        if unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, &mut raw) } != 0 {
+            return Err(Error::Denied);
+        }
+        let information = Owned::<Dictionary>::new(raw)?;
+        // SAFETY: Security returns a dictionary; the borrowed value lives with information.
+        let flags = unsafe { CFDictionaryGetValue(information.0, kSecCodeInfoFlags) };
+        let mut value: u32 = 0;
+        if flags.is_null()
+            // SAFETY: The non-null value remains owned by information.
+            || unsafe { CFGetTypeID(flags) != CFNumberGetTypeID() }
+            // SAFETY: Type was checked; value is a live 32-bit integer output.
+            || !unsafe { CFNumberGetValue(flags, 3, (&mut value as *mut u32).cast()) }
+            || value & profile.required_flags() != profile.required_flags()
+            || value & profile.forbidden_flags() != 0
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_static(
+        bundle: &std::path::Path,
+        hash: &str,
+        profile: Profile,
+    ) -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Denied);
+        }
+        let bytes = bundle.as_os_str().as_bytes();
+        let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
+        // SAFETY: Live path/text buffers and correctly sized outputs; all Copy/Create results owned.
+        unsafe {
+            let url = Owned::<Url>::new(CFURLCreateFromFileSystemRepresentation(
+                ptr::null(),
+                bytes.as_ptr(),
+                bytes.len() as isize,
+                true,
+            ))?;
+            let mut raw = ptr::null();
+            if SecStaticCodeCreateWithPath(url.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied);
+            }
+            let code = Owned::<StaticCode>::new(raw)?;
+            let string = Owned::<StringObject>::new(CFStringCreateWithCString(
+                ptr::null(),
+                text.as_ptr(),
+                UTF8_ENCODING,
+            ))?;
+            raw = ptr::null();
+            if SecRequirementCreateWithString(string.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied);
+            }
+            let requirement = Owned::<Requirement>::new(raw)?;
+            hardened_flags(&code, profile)?;
+            hardened_entitlements(&code, None, profile)?;
+            if SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) != 0 {
+                return Err(Error::Denied);
+            }
+        }
+        Ok(())
+    }
+
+    fn hardened_entitlements(
+        code: &Owned<StaticCode>,
+        verification: Option<&crate::filesystem::Verification<'_>>,
+        profile: Profile,
+    ) -> Result<()> {
+        let mut raw = ptr::null();
+        // SAFETY: The caller owns a live static code object; the Copy result is RAII-owned.
+        if unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, &mut raw) } != 0 {
+            return Err(Error::Denied);
+        }
+        let information = Owned::<Dictionary>::new(raw)?;
+        // SAFETY: Signing information is a CFDictionary; the static key is provided by Security.
+        let entitlements =
+            unsafe { CFDictionaryGetValue(information.0, kSecCodeInfoEntitlementsDict) };
+        if entitlements.is_null() {
+            return if profile == Profile::CertificateApp {
+                Err(Error::Denied)
+            } else {
+                Ok(())
+            };
+        }
+        // SAFETY: The non-null value remains owned by information.
+        if unsafe { CFGetTypeID(entitlements) != CFDictionaryGetTypeID() } {
+            return Err(Error::Denied);
+        }
+        for entitlement in [
+            c"com.apple.security.cs.disable-library-validation",
+            c"com.apple.security.cs.allow-dyld-environment-variables",
+            c"com.apple.security.cs.allow-unsigned-executable-memory",
+            c"com.apple.security.cs.disable-executable-page-protection",
+            c"com.apple.security.cs.allow-jit",
+            c"com.apple.security.cs.debugger",
+            c"com.apple.security.get-task-allow",
+            c"get-task-allow",
+        ] {
+            if let Some(verification) = verification {
+                verification.check()?;
+            }
+            // SAFETY: The entitlement name is static UTF-8 and the created key is RAII-owned.
+            let key = Owned::<StringObject>::new(unsafe {
+                CFStringCreateWithCString(ptr::null(), entitlement.as_ptr(), UTF8_ENCODING)
+            })?;
+            // SAFETY: The live entitlement dictionary and key are valid.
+            let value = unsafe { CFDictionaryGetValue(entitlements, key.0) };
+            if profile == Profile::CertificateApp
+                && entitlement == c"com.apple.security.cs.disable-library-validation"
+            {
+                // SAFETY: kCFBooleanTrue is the exact CoreFoundation boolean singleton.
+                if value != unsafe { kCFBooleanTrue } {
+                    return Err(Error::Denied);
+                }
+                continue;
+            }
+            // SAFETY: kCFBooleanFalse is a CoreFoundation singleton.
+            if !value.is_null() && value != unsafe { kCFBooleanFalse } {
+                return Err(Error::Denied);
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_runtime(mut token: [u32; 8]) -> Result<()> {
+        let mut status: u32 = 0;
+        // SAFETY: The audit token binds the PID; status is a correctly sized output.
+        let result = unsafe {
+            csops_audittoken(
+                token[5] as i32,
+                CS_OPS_STATUS,
+                (&mut status as *mut u32).cast(),
+                std::mem::size_of_val(&status),
+                token.as_mut_ptr(),
+            )
+        };
+        if result != 0 {
+            return Err(Error::from(std::io::Error::last_os_error()).context("peer_runtime_status"));
+        }
+        let required = Profile::CertificateApp.required_runtime_flags();
+        let forbidden = Profile::CertificateApp.forbidden_flags() | 0x10000000;
+        if status & required != required || status & forbidden != 0 {
+            return Err(Error::Denied.context("peer_runtime_flags"));
+        }
+        Ok(())
+    }
+
+    pub fn validate(
+        token: [u32; 8],
+        hash: &str,
+        bundle: &std::path::Path,
+        verification: &crate::filesystem::Verification<'_>,
+    ) -> Result<()> {
+        verification.check()?;
+        validate_runtime(token)?;
+        let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
+        // SAFETY: All inputs and output pointers are valid; each successful Copy/Create is RAII-owned.
+        unsafe {
+            let data = Owned::<Data>::new(CFDataCreate(ptr::null(), token.as_ptr().cast(), 32))?;
+            let key = kSecGuestAttributeAudit;
+            let attrs = Owned::<Dictionary>::new(CFDictionaryCreate(
+                ptr::null(),
+                &key,
+                &data.0,
+                1,
+                ptr::null(),
+                ptr::null(),
+            ))?;
+            let mut raw = ptr::null();
+            if SecCodeCopyGuestWithAttributes(ptr::null(), attrs.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied.context("peer_guest_code"));
+            }
+            let code = Owned::<Code>::new(raw)?;
+            raw = ptr::null();
+            if SecCodeCopyPath(code.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied.context("peer_code_path"));
+            }
+            let url = Owned::<Url>::new(raw)?;
+            let mut path = [0u8; 4096];
+            if !CFURLGetFileSystemRepresentation(
+                url.0,
+                true,
+                path.as_mut_ptr(),
+                path.len() as isize,
+            ) {
+                return Err(Error::Denied.context("peer_code_path"));
+            }
+            let path = std::ffi::CStr::from_ptr(path.as_ptr().cast()).to_bytes();
+            use std::os::unix::ffi::OsStrExt;
+            let executable = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+            if executable != bundle
+                && (executable.parent() != Some(bundle.join("Contents/MacOS").as_path())
+                    || executable.file_name().is_none())
+            {
+                return Err(Error::Denied.context("peer_installation_path"));
+            }
+            // Python resources and native extensions are part of the trust boundary too.
+            crate::filesystem::immutable_installation_checked(bundle, verification)
+                .map_err(|error| error.context("peer_immutable_installation"))?;
+            verification.check()?;
+            let string = Owned::<StringObject>::new(CFStringCreateWithCString(
+                ptr::null(),
+                text.as_ptr(),
+                UTF8_ENCODING,
+            ))?;
+            raw = ptr::null();
+            if SecRequirementCreateWithString(string.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied);
+            }
+            let requirement = Owned::<Requirement>::new(raw)?;
+            if SecCodeCheckValidity(code.0, 0, requirement.0) != 0 {
+                return Err(Error::Denied.context("peer_dynamic_signature"));
+            }
+            raw = ptr::null();
+            if SecCodeCopyStaticCode(code.0, 0, &mut raw) != 0 {
+                return Err(Error::Denied.context("peer_static_code"));
+            }
+            let static_code = Owned::<StaticCode>::new(raw)?;
+            verification.check()?;
+            hardened_flags(&static_code, Profile::CertificateApp)
+                .map_err(|error| error.context("peer_static_flags"))?;
+            hardened_entitlements(&static_code, Some(verification), Profile::CertificateApp)
+                .map_err(|error| error.context("peer_entitlements"))?;
+            verification.check()?;
+            if SecStaticCodeCheckValidity(static_code.0, STRICT_NESTED_VALIDATION, requirement.0)
+                != 0
+            {
+                return Err(Error::Denied.context("peer_static_signature"));
+            }
+            verification.check()?;
+        }
+        // Recheck the audit-token-bound process after the potentially lengthy tree validation.
+        validate_runtime(token)?;
+        verification.check()?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::io::Write;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::net::UnixListener;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+
+        #[test]
+        fn null_core_foundation_handles_are_rejected() {
+            assert!(Owned::<Dictionary>::new(ptr::null()).is_err());
+        }
+
+        #[test]
+        fn native_ad_hoc_process_status_is_distinct_from_static_signature_flags() {
+            // SAFETY: Identity queries have no preconditions or side effects.
+            assert_ne!(unsafe { libc::geteuid() }, 0, "Never run fixtures as root");
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let source = directory.path().join("client.c");
+            std::fs::write(
+                &source,
+                r#"
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    if (argc != 2) return 2;
+    alarm(10);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    struct sockaddr_un address = {0};
+    address.sun_family = AF_UNIX;
+    if (strlen(argv[1]) >= sizeof(address.sun_path)) return 3;
+    strcpy(address.sun_path, argv[1]);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address))) return 4;
+    char byte;
+    int result = read(fd, &byte, 1) == 1 ? 0 : 5;
+    close(fd);
+    return result;
+}
+"#,
+            )
+            .unwrap();
+            let entitlements = directory.path().join("entitlements.plist");
+            std::fs::write(
+                &entitlements,
+                r#"<?xml version="1.0"?><plist version="1.0"><dict>
+<key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict></plist>"#,
+            )
+            .unwrap();
+            let endpoint = format!("target/sg-peer-{}.sock", std::process::id());
+            let listener = UnixListener::bind(&endpoint).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let identity = std::env::var("SWIFTGUARD_TEST_SIGNING_IDENTITY")
+                .unwrap_or_else(|_| "-".to_owned());
+            for (index, options, accepted) in [
+                (0, "runtime,hard,kill", true),
+                (1, "hard,kill", false),
+                (2, "kill", false),
+            ] {
+                let binary = directory.path().join(format!("client-{index}"));
+                assert!(
+                    Command::new("/usr/bin/cc")
+                        .arg(&source)
+                        .arg("-o")
+                        .arg(&binary)
+                        .output()
+                        .unwrap()
+                        .status
+                        .success()
+                );
+                assert!(
+                    Command::new("/usr/bin/codesign")
+                        .args([
+                            "--force",
+                            "--sign",
+                            &identity,
+                            "--timestamp=none",
+                            "--options",
+                            options
+                        ])
+                        .arg("--entitlements")
+                        .arg(&entitlements)
+                        .arg(&binary)
+                        .output()
+                        .unwrap()
+                        .status
+                        .success()
+                );
+                let mut child = Command::new(&binary).arg(&endpoint).spawn().unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(child.try_wait().unwrap().is_none(), "Fixture exited");
+                            if Instant::now() >= deadline {
+                                child.kill().unwrap();
+                                child.wait().unwrap();
+                                panic!("Native fixture connection timed out");
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("Fixture accept failed: {error}"),
+                    }
+                };
+                let credentials = crate::identity::peer(&stream).unwrap();
+                let token = credentials.token;
+                let policy = crate::policy::Policy {
+                    version: 1,
+                    uid: credentials.uid,
+                    gid: credentials.gid,
+                    identity: crate::policy::Identity::DevelopmentUser {
+                        acknowledge_same_user_trust: true,
+                    },
+                    allow_shutdown: false,
+                    allow_hibernate: false,
+                    allow_exit: false,
+                    filesystem_roots: vec![],
+                    max_bytes: 1024,
+                    max_entries: 10,
+                    action_timeout_seconds: 5,
+                };
+                assert!(crate::identity::authorize(&stream, &policy).is_ok());
+                let stopped_authorization = std::sync::atomic::AtomicBool::new(true);
+                assert_eq!(
+                    crate::identity::authorize_with_stop(&stream, &policy, &stopped_authorization)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_verification_deadline")
+                );
+                let mut wrong_uid = policy.clone();
+                wrong_uid.uid += 1;
+                assert_eq!(
+                    crate::identity::authorize(&stream, &wrong_uid)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_uid_gid")
+                );
+                let mut wrong_gid = policy.clone();
+                wrong_gid.gid += 1;
+                assert_eq!(
+                    crate::identity::authorize(&stream, &wrong_gid)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_uid_gid")
+                );
+                let mut unacknowledged = policy.clone();
+                unacknowledged.identity = crate::policy::Identity::DevelopmentUser {
+                    acknowledge_same_user_trust: false,
+                };
+                assert!(crate::identity::authorize(&stream, &unacknowledged).is_err());
+                let pinned = crate::policy::Policy {
+                    identity: crate::policy::Identity::PinnedCode {
+                        cdhash: "a".repeat(40),
+                        app_bundle: std::path::PathBuf::from("/nonexistent/swiftGuard.app"),
+                    },
+                    ..policy
+                };
+                let stop = std::sync::atomic::AtomicBool::new(true);
+                assert_eq!(
+                    crate::identity::authorize_with_stop(&stream, &pinned, &stop)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_code")
+                );
+                let result = validate_runtime(token);
+                let validation_stop = std::sync::atomic::AtomicBool::new(false);
+                let verification = crate::filesystem::Verification {
+                    deadline: Instant::now() + Duration::from_secs(3),
+                    stop: &validation_stop,
+                };
+                let error = validate(
+                    token,
+                    &"a".repeat(40),
+                    std::path::Path::new("/nonexistent/swiftGuard.app"),
+                    &verification,
+                )
+                .err()
+                .unwrap();
+                assert_eq!(
+                    error.phase(),
+                    Some(if accepted {
+                        "peer_installation_path"
+                    } else {
+                        "peer_runtime_flags"
+                    })
+                );
+                let stopped = std::sync::atomic::AtomicBool::new(true);
+                let stopped_verification = crate::filesystem::Verification {
+                    deadline: Instant::now() + Duration::from_secs(3),
+                    stop: &stopped,
+                };
+                assert!(
+                    validate(
+                        token,
+                        &"a".repeat(40),
+                        std::path::Path::new("/nonexistent/swiftGuard.app"),
+                        &stopped_verification,
+                    )
+                    .is_err()
+                );
+                stream.write_all(&[0]).unwrap();
+                assert!(child.wait().unwrap().success());
+                assert_eq!(result.is_ok(), accepted, "{options}: {result:?}");
+                if !accepted {
+                    assert_eq!(result.unwrap_err().phase(), Some("peer_runtime_flags"));
+                }
+            }
+            drop(listener);
+            std::fs::remove_file(endpoint).unwrap();
+
+            assert_eq!(Profile::CertificateApp.required_flags() & 0x2, 0);
+            assert_eq!(Profile::CertificateApp.forbidden_flags() & 0x2, 0x2);
+            assert_eq!(Profile::CertificateApp.required_runtime_flags() & 0x2, 0);
+            assert_eq!(Profile::CertificateApp.required_runtime_flags() & 0x1, 0x1);
+        }
+
+        #[test]
+        fn approved_certificate_app_profile_is_narrow_and_never_weakens_helper() {
+            // SAFETY: Identity queries have no preconditions or side effects.
+            assert_ne!(unsafe { libc::geteuid() }, 0, "Never sign fixtures as root");
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let binary = directory.path().join("client");
+            let entitlements = directory.path().join("entitlements.plist");
+            let lv = "<key>com.apple.security.cs.disable-library-validation</key>";
+            let valid = format!("{lv}<true/>");
+            let mut cases = vec![
+                ("runtime,hard,kill", valid.clone(), true),
+                ("runtime,hard,kill,restrict", valid.clone(), true),
+                ("runtime,hard,kill,library", valid.clone(), false),
+                ("runtime,kill", valid.clone(), false),
+                ("runtime,hard", valid.clone(), false),
+                ("hard,kill", valid.clone(), false),
+                ("runtime,hard,kill", String::new(), false),
+                ("runtime,hard,kill", format!("{lv}<false/>"), false),
+                (
+                    "runtime,hard,kill",
+                    format!("{lv}<string>true</string>"),
+                    false,
+                ),
+            ];
+            for key in [
+                "com.apple.security.cs.allow-jit",
+                "com.apple.security.cs.allow-unsigned-executable-memory",
+                "com.apple.security.cs.allow-dyld-environment-variables",
+                "com.apple.security.cs.disable-executable-page-protection",
+                "com.apple.security.cs.debugger",
+                "com.apple.security.get-task-allow",
+                "get-task-allow",
+            ] {
+                cases.push((
+                    "runtime,hard,kill",
+                    format!("{valid}<key>{key}</key><true/>"),
+                    false,
+                ));
+            }
+            let identity = std::env::var("SWIFTGUARD_TEST_SIGNING_IDENTITY")
+                .unwrap_or_else(|_| "-".to_owned());
+            for (options, values, accepted) in cases {
+                let result = Command::new("/usr/bin/lipo")
+                    .args([
+                        "/usr/bin/true",
+                        "-thin",
+                        if cfg!(target_arch = "aarch64") {
+                            "arm64e"
+                        } else {
+                            "x86_64"
+                        },
+                        "-output",
+                    ])
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                std::fs::write(&entitlements, format!(
+                    "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>{values}</dict></plist>"
+                )).unwrap();
+                let result = Command::new("/usr/bin/codesign")
+                    .args([
+                        "--force",
+                        "--sign",
+                        &identity,
+                        "--timestamp=none",
+                        "--options",
+                        options,
+                        "--entitlements",
+                    ])
+                    .arg(&entitlements)
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                let output = Command::new("/usr/bin/codesign")
+                    .arg("-dvvv")
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                let text = String::from_utf8(output.stderr).unwrap();
+                let hash = text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("CDHash="))
+                    .unwrap();
+                assert_eq!(
+                    validate_static(&binary, hash, Profile::CertificateApp).is_ok(),
+                    accepted && identity != "-",
+                    "{options} {values}",
+                );
+                assert!(validate_static(&binary, hash, Profile::Helper).is_err());
+            }
+        }
+
+        #[test]
+        fn static_pins_require_exact_hash_and_all_hardened_flags() {
+            // SAFETY: Identity queries have no preconditions or side effects.
+            assert_ne!(unsafe { libc::geteuid() }, 0, "Never sign fixtures as root");
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let binary = directory.path().join("client");
+            let identity = std::env::var("SWIFTGUARD_TEST_SIGNING_IDENTITY")
+                .unwrap_or_else(|_| "-".to_owned());
+            for (options, accepted) in [
+                ("runtime,hard,kill,restrict,library", true),
+                ("runtime", false),
+                ("hard,kill,restrict,library", false),
+            ] {
+                let result = Command::new("/usr/bin/lipo")
+                    .args([
+                        "/usr/bin/true",
+                        "-thin",
+                        if cfg!(target_arch = "aarch64") {
+                            "arm64e"
+                        } else {
+                            "x86_64"
+                        },
+                        "-output",
+                    ])
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                let result = Command::new("/usr/bin/codesign")
+                    .args([
+                        "--force",
+                        "--sign",
+                        &identity,
+                        "--timestamp=none",
+                        "--options",
+                        options,
+                    ])
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                let output = Command::new("/usr/bin/codesign")
+                    .arg("-dvvv")
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                let text = String::from_utf8(output.stderr).unwrap();
+                let hash = text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("CDHash="))
+                    .unwrap_or_else(|| panic!("Missing CDHash in codesign output: {text}"));
+                assert_eq!(
+                    validate_static(&binary, hash, Profile::Helper).is_ok(),
+                    accepted && identity != "-",
+                    "{options}"
+                );
+                assert!(validate_static(&binary, &"0".repeat(40), Profile::Helper).is_err());
+                assert!(validate_static(&binary, "invalid", Profile::Helper).is_err());
+            }
+        }
+
+        #[test]
+        fn signed_entitlements_cannot_weaken_production_runtime() {
+            fn static_code(binary: &std::path::Path) -> Owned<StaticCode> {
+                let bytes = binary.as_os_str().as_bytes();
+                // SAFETY: The filesystem bytes are live and the Create result is RAII-owned.
+                let url = Owned::<Url>::new(unsafe {
+                    CFURLCreateFromFileSystemRepresentation(
+                        ptr::null(),
+                        bytes.as_ptr(),
+                        bytes.len() as isize,
+                        false,
+                    )
+                })
+                .unwrap();
+                let mut raw = ptr::null();
+                // SAFETY: The URL is live and raw is a correctly sized output pointer.
+                let result = unsafe { SecStaticCodeCreateWithPath(url.0, 0, &mut raw) };
+                assert_eq!(result, 0);
+                Owned::<StaticCode>::new(raw).unwrap()
+            }
+
+            // SAFETY: Identity queries have no preconditions or side effects.
+            let uid = unsafe { libc::geteuid() };
+            assert_ne!(uid, 0, "Never sign test fixtures as root");
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let binary = directory.path().join("client");
+            let entitlements = directory.path().join("entitlements.plist");
+            for (key, value, accepted) in [
+                (
+                    "com.apple.security.cs.disable-library-validation",
+                    "<false/>",
+                    true,
+                ),
+                (
+                    "com.apple.security.cs.disable-library-validation",
+                    "<true/>",
+                    false,
+                ),
+                ("com.apple.security.cs.allow-jit", "<true/>", false),
+                (
+                    "com.apple.security.cs.allow-dyld-environment-variables",
+                    "<true/>",
+                    false,
+                ),
+                (
+                    "com.apple.security.get-task-allow",
+                    "<string>false</string>",
+                    false,
+                ),
+            ] {
+                std::fs::copy("/usr/bin/true", &binary).unwrap();
+                std::fs::write(&entitlements, format!(
+                    "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>{key}</key>{value}</dict></plist>"
+                )).unwrap();
+                let result = Command::new("/usr/bin/codesign")
+                    .args([
+                        "--force",
+                        "--sign",
+                        "-",
+                        "--options",
+                        "runtime,hard,kill,restrict,library",
+                        "--entitlements",
+                    ])
+                    .arg(&entitlements)
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                let code = static_code(&binary);
+                assert_eq!(
+                    hardened_entitlements(&code, None, Profile::Helper).is_ok(),
+                    accepted,
+                    "{key}"
+                );
+            }
+
+            std::fs::copy("/usr/bin/true", &binary).unwrap();
+            let result = Command::new("/usr/bin/codesign")
+                .args([
+                    "--force",
+                    "--sign",
+                    "-",
+                    "--options",
+                    "runtime,hard,kill,restrict,library",
+                ])
+                .arg(&binary)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let code = static_code(&binary);
+            assert!(hardened_entitlements(&code, None, Profile::Helper).is_ok());
+            assert!(hardened_entitlements(&code, None, Profile::CertificateApp).is_err());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installation_validation_rejects_missing_bundles() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let missing = directory.path().join("missing.app");
+        assert!(validate_installation(&missing, &"a".repeat(40)).is_err());
+        assert!(validate_helper_installation(&missing, &"a".repeat(40)).is_err());
+    }
+}

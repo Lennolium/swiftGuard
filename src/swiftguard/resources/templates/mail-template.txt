@@ -1,0 +1,34 @@
+$info_heading
+
+$info_origin
+
+$info_highlight
+
+$info_summary
+
+$details_heading
+___________________________________________________
+$date_label: $info_date
+$time_label: $info_time
+$interface_label: $info_interface
+$change_label: $info_action
+$device_label: $info_device
+$selected_label: $info_counter_measure
+$shred_label: $info_shred
+$photo_label: $info_photo
+___________________________________________________
+
+$guidance
+
+$contact
+
+$thanks
+
+$regards
+Lennart Haack
+$developer
+
+$github_link
+https://github.com/Lennolium/swiftGuard
+
+$footer

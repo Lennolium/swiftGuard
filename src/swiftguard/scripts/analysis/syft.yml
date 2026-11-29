@@ -1,0 +1,4 @@
+check-for-app-update: false
+enrich: []
+python:
+  search-remote-licenses: false

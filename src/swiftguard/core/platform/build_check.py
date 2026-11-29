@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+
+"""
+platform/build_check.py: Inert compiled-artifact verification.
+
+Never construct the application, read settings, request permissions or
+contact the helper. This entry point exists only for packaging checks.
+"""
+
+from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+import importlib
+import json
+import ssl
+import subprocess
+import sys
+from pathlib import Path
+
+
+def verify_smtp_worker() -> None:
+    """
+    Exercise the shared worker launch without SMTP or persistent state.
+
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If the inert request fails unexpectedly.
+    """
+
+    from core.notifications.mail import worker_command
+
+    executable, arguments = worker_command()
+    result = subprocess.run(  # noqa: S603 -- Own worker; fixed inert input.
+        [executable, *arguments],
+        input="{}",
+        text=True,
+        capture_output=True,
+        timeout=10,
+        cwd=Path(executable).parent,
+        check=False,
+    )
+    if (
+        result.returncode != 1
+        or result.stdout.strip() != "configuration"
+        or result.stderr
+    ):
+        raise RuntimeError("Compiled SMTP worker launch check failed")
+
+
+def verify() -> int:
+    """
+    Verify native imports, embedded assets and bounded import paths.
+
+    :return: Zero only after every dependency check succeeds.
+    :rtype: int
+    :raises RuntimeError: If not isolated production code.
+    """
+
+    from core.platform._production_identity import (
+        HELPER_CDHASH,
+        PRODUCTION,
+    )
+
+    if not PRODUCTION or "__compiled__" not in globals():
+        raise RuntimeError("Not an isolated production artifact")
+    plugins = Path(sys.executable).parent / "PySide6/qt-plugins"
+    for relative in (
+        "platforms/libqcocoa.dylib",
+        "multimedia/libdarwinmediaplugin.dylib",
+        "imageformats/libqjpeg.dylib",
+        "iconengines/libqsvgicon.dylib",
+    ):
+        if not (plugins / relative).is_file():
+            raise RuntimeError(f"Required Qt plug-in unavailable: {relative}")
+    for module in (
+        "AppKit",
+        "Foundation",
+        "Security",
+        "core.platform.helper_signing",
+        "LocalAuthentication",
+        "keyring.backends.macOS",
+        "cryptography.fernet",
+        "PySide6.QtWidgets",
+        "PySide6.QtSvg",
+        "PySide6.QtMultimedia",
+        "PySide6.QtNetwork",
+        "ui",
+    ):
+        importlib.import_module(module)
+    import Security as native
+    from cryptography.fernet import Fernet
+    from Foundation import NSObject
+    from PySide6.QtCore import (
+        QBuffer,
+        QByteArray,
+        QCoreApplication,
+        QFile,
+        QIODevice,
+    )
+    from PySide6.QtGui import QImage, QImageWriter
+
+    import resources  # noqa: F401 - Registers the compiled Qt collection.
+    from core.platform.helper_signing import NativeSigningKey
+    from core.platform.location import _native_types
+
+    _application = QCoreApplication(["swiftGuard-build-check"])
+    verify_smtp_worker()
+    # Exercise bridge object creation without TCC, Keychain or sensors.
+    if NSObject.alloc().init() is None:
+        raise RuntimeError("Native object bridge unavailable")
+    _native_types()
+    # This memory-only key never accesses the user's Keychain.
+    ephemeral, error = native.SecKeyCreateRandomKey(
+        {
+            native.kSecAttrKeyType: native.kSecAttrKeyTypeECSECPrimeRandom,
+            native.kSecAttrKeySizeInBits: 256,
+            native.kSecAttrIsExtractable: False,
+            native.kSecAttrIsSensitive: True,
+            native.kSecPrivateKeyAttrs: {
+                native.kSecAttrIsPermanent: False,
+            },
+        },
+        None,
+    )
+    if ephemeral is None or error is not None:
+        raise RuntimeError("Native ephemeral signing key unavailable")
+    public_key = native.SecKeyCopyPublicKey(ephemeral)
+    if public_key is None:
+        raise RuntimeError("Native signing public key unavailable")
+    public_data, error = native.SecKeyCopyExternalRepresentation(
+        public_key, None
+    )
+    if public_data is None or error is not None:
+        raise RuntimeError("Native signing public key export unavailable")
+    key = NativeSigningKey(ephemeral, bytes(public_data))
+    message = b"swiftGuard inert build signing check"
+    signature = key.sign(message)
+    verified, error = native.SecKeyVerifySignature(
+        public_key,
+        native.kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+        message,
+        signature,
+        None,
+    )
+    if not verified or error is not None:
+        raise RuntimeError("Native signing verification failed")
+    cipher = Fernet(Fernet.generate_key())
+    if cipher.decrypt(cipher.encrypt(b"build-check")) != b"build-check":
+        raise RuntimeError("Bundled encryption unavailable")
+    context = ssl.create_default_context()
+    if not context.cert_store_stats()["x509_ca"]:
+        raise RuntimeError("System TLS certificate roots unavailable")
+    if not QFile.exists(":/swiftguard/assets/icons/tether.svg"):
+        raise RuntimeError("Compiled resources unavailable")
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    image.fill(0)
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise RuntimeError("Build-check buffer unavailable")
+    writer = QImageWriter(buffer, QByteArray(b"jpeg"))
+    if not writer.write(image):
+        raise RuntimeError("Bundled JPEG image plug-in unavailable")
+    print(json.dumps({"production": True, "helper_cdhash": HELPER_CDHASH}))
+    return 0

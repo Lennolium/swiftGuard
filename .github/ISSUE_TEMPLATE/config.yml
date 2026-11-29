@@ -4,10 +4,10 @@ contact_links:
     url: https://github.com/Lennolium/swiftGuard/discussions/new?category=questions-and-answers
     about: Get friendly support from the community on the forum.
 
-  - name: ✨ Request a Feature
+  - name: ✨ Discuss a Feature
     url: https://github.com/Lennolium/swiftGuard/discussions/new?category=feature-requests
     about: Learn how to request a new feature.
 
-  - name: 🤵 Get Professional Support & Customizations
+  - name: 🤵 Contact the maintainer
     url: https://github.com/Lennolium
-    about: Skip the line and get priority support directly from me.
+    about: Contact the maintainer about support or customization.

@@ -1,99 +1,45 @@
-title: "Feature Request: "
-labels: [ "feature request", ]
+title: "Feature request: "
+labels: ["feature request"]
 body:
   - type: markdown
     attributes:
       value: |
-        <!--- Logo and Header -->
-        <div align="center">  
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/img/banner/banner_dark.png" 
-        width="500vw">
-          <source media="(prefers-color-scheme: light)" 
-        srcset="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/img/banner/banner_light.png" 
-        width="500vw">
-          <img alt="swiftGuard banner" src="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/img/banner/banner_light.png" 
-        width="500vw">
-        </picture>
-        </div>
-        
-        <h2 align="center">Feature Request Submit Form</h2>
         <div align="center">
-          Provide the following information properly, which will help me to address and incorporate your idea into the project. 
-          If you need further help with this form, please do not hesitate and contact me via <a href="mailto:swiftguard@lennolium.dev">email</a>.
-          Also make sure to check the the discussion forum for similar feature requests before submitting this form to avoid duplicates.
-          For <b>issues regarding the package</b>, please open a new issue in the <a href="https://github.com/Lennolium/swiftGuard/issues/new/choose">Issues tab</a>. 
-          <br>
-          For all ideas, feature requests and  future plans, please use this form.
-          <br>
-          <br>
-        
-          <a href="https://github.com/Lennolium/swiftGuard/discussions" > 
-            <img src="https://img.shields.io/github/discussions/Lennolium/swiftGuard?style=flat-square&color=deepskyblue" alt="discussions" >
-          </a>
-        
+          <img src="https://raw.githubusercontent.com/Lennolium/swiftGuard/main/src/swiftguard/resources/assets/branding/app-icon.svg" alt="swiftGuard app icon" width="100">
+          <h2>Feature request</h2>
         </div>
-        <br>
-        <br>
-
-
+        Search existing discussions first. Use [issues](https://github.com/Lennolium/swiftGuard/issues)
+        for bugs and the [security policy](https://github.com/Lennolium/swiftGuard/blob/main/.github/SECURITY.md)
+        for private vulnerability reports. Do not include private data.
   - type: dropdown
     id: category
     attributes:
       label: Category
-      description: What do you want to improve or add?
       options:
         - Application
-        - Features/Functionality
+        - Features and functionality
         - Documentation
-        - Code Quality
-        - Future Plans
-        - Development/Contributing
+        - Code quality
+        - Development and contributing
         - Other
-      default: 0
     validations:
       required: true
-
-  - type: markdown
-    attributes:
-      value: |
-        <br>
-
   - type: textarea
     id: idea
     attributes:
       label: Idea
-      description: Here you specify your idea or feature request and provide detailed information. You can also attach screenshots and files here.
-      placeholder: I have an idea ...
+      description: Describe the problem and your proposed improvement.
     validations:
       required: true
-
-  - type: markdown
-    attributes:
-      value: |
-        <br>
-
   - type: textarea
     id: other-info
     attributes:
-      label: Further Information
-      description: Feel free to add any further information maybe needed here.
-      render: shell
-
-  - type: markdown
-    attributes:
-      value: |
-        <br>
-
+      label: Further information
+      description: Include alternatives, constraints or security implications if relevant.
   - type: checkboxes
     id: terms
     attributes:
-      label: Agreements
-      description: "By submitting this feature request, you acknowledge that you have read, understood, and agreed to the following terms:"
+      label: Before submitting
       options:
-        - label: I have read and agree to follow this project's [Code of Conduct](https://github.com/Lennolium/swiftGuard/blob/master/.github/CODE_OF_CONDUCT.md).
-          required: true
-        - label: I confirm that I have searched the [Discussion Tab](https://github.com/Lennolium/swiftGuard/discussions) for similar requests and this is __not__ a duplicate.
-          required: true
-        - label: I confirm that I have checked the [Roadmap](https://github.com/Lennolium/swiftGuard#roadmap) and this feature is not already planned.
+        - label: I have searched existing discussions and read the Code of Conduct.
           required: true

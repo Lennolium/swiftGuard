@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="210" viewBox="0 0 900 210" role="img" aria-labelledby="title description">
+  <title id="title">Release verification files</title>
+  <desc id="description">An illustration of a package, its checksum file, and a detached GPG signature.</desc>
+  <rect width="900" height="210" rx="18" fill="#f5f6f8"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, sans-serif" fill="#22282f">
+    <text x="32" y="39" font-size="21" font-weight="600">Download matching files from one release</text>
+    <g fill="#fff" stroke="#dce1e7" stroke-width="2">
+      <rect x="30" y="62" width="260" height="116" rx="12"/>
+      <rect x="320" y="62" width="260" height="116" rx="12"/>
+      <rect x="610" y="62" width="260" height="116" rx="12"/>
+    </g>
+    <g font-size="16" font-weight="600" fill="#236aa6">
+      <text x="48" y="100">1 · Installer package</text>
+      <text x="338" y="100">2 · Checksums</text>
+      <text x="628" y="100">3 · GPG signature</text>
+    </g>
+    <g font-size="15">
+      <text x="48" y="133">swiftGuard-… .pkg</text>
+      <text x="338" y="133">SHA256SUMS</text>
+      <text x="628" y="133">SHA256SUMS.asc</text>
+      <text x="48" y="157">Choose your architecture</text>
+      <text x="338" y="157">Match it to the PKG</text>
+      <text x="628" y="157">Authenticate the key first</text>
+    </g>
+  </g>
+</svg>

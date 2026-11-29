@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+
+"""
+scripts/test_build_maintenance.py: Compile native cleanup fixtures.
+"""
+
+from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import build_production
+
+
+@unittest.skipUnless(
+    sys.platform == "darwin" and os.getuid() >= 501,
+    "Native macOS tests must never run as root",
+)
+class NativeMaintenanceTests(unittest.TestCase):
+    """
+    Run only inert checks and nonprivileged cleanup fixtures.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """
+        Compile shared production safety helpers into a temporary tool.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temporary.name)
+        bundle = cls.root / "Inert.app"
+        build_production.build_maintenance(bundle, cls.root)
+        cls.tool = bundle / "Contents/Resources/swiftguard-maintenance"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        """
+        Delete only isolated compiler output and fixture files.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cls.temporary.cleanup()
+
+    def test_native_capability_check_does_not_authorize_or_install(
+        self,
+    ) -> None:
+        """
+        Check actual native output without invoking live maintenance.
+
+        :return: None.
+        :rtype: None
+        """
+
+        result = subprocess.run(
+            [str(self.tool), "--check"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertIn("fixed paths; administrator approval", result.stdout)
+        self.assertIn("start, stop, restart, uninstall", result.stdout)
+
+    def test_cleanup_never_follows_links_outside_exact_target(self) -> None:
+        """
+        Remove only fixture contents, including links not destinations.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sentinel = root / "outside.txt"
+            sentinel.write_text("must survive")
+            target = root / "target"
+            target.mkdir()
+            nested = target / "nested"
+            nested.mkdir()
+            (nested / "data").write_text("fixture")
+            (nested / "link").symlink_to(sentinel)
+            (target / "loop").symlink_to(target, target_is_directory=True)
+            subprocess.run(
+                [str(self.tool), "--fixture-remove", str(target)],
+                check=True,
+                timeout=10,
+            )
+            self.assertFalse(target.exists())
+            self.assertEqual(sentinel.read_text(), "must survive")
+            target.symlink_to(sentinel)
+            subprocess.run(
+                [str(self.tool), "--fixture-remove", str(target)],
+                check=True,
+                timeout=10,
+            )
+            self.assertFalse(target.is_symlink())
+            self.assertEqual(sentinel.read_text(), "must survive")
+
+    def test_intel_compilation_uses_a_separate_native_target(self) -> None:
+        """
+        Verify the native tool follows the selected app architecture.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                build_production.platform, "machine", return_value="x86_64"
+            ),
+            patch.object(build_production, "run") as run,
+        ):
+            root = Path(directory)
+            build_production.build_maintenance(root / "Inert.app", root)
+            arguments = run.call_args_list[0].args[0]
+            self.assertIn("x86_64-apple-macosx14.0", arguments)
+            self.assertEqual(run.call_args_list[-1].args[0][-1], "--check")

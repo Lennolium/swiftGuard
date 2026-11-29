@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+
+"""
+styling/themes.py: Immutable palettes and appearance
+presets.
+"""
+
+from __future__ import annotations
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-29"
+__status__ = "Development"
+
+
+# Imports.
+from dataclasses import dataclass, replace
+
+from presentation.i18n import QT_TRANSLATE_NOOP
+
+
+@dataclass(frozen=True)
+class Theme:
+    """
+    Immutable palette and shape settings used to paint the interface.
+
+    :param title: Display name of the appearance.
+    :type title: str
+    :param background: Main surface background color.
+    :type background: str
+    :param ink: Primary foreground color.
+    :type ink: str
+    :param muted: Secondary foreground color.
+    :type muted: str
+    :param line: Border and separator color.
+    :type line: str
+    :param accent: Highlight color.
+    :type accent: str
+    :param selected: Selection background color.
+    :type selected: str
+    :param radius: Rounded-corner radius in logical pixels.
+    :type radius: int
+    :param glow: Optional sequence of decorative glow colors.
+    :type glow: tuple[str, ...]
+    :param dark: Whether this palette represents a dark appearance.
+    :type dark: bool
+    :param highlight_gradient: Optional card and timer gradient.
+    :type highlight_gradient: tuple[str, ...]
+    """
+
+    title: str
+    background: str
+    ink: str
+    muted: str
+    line: str
+    accent: str
+    selected: str
+    radius: int
+    glow: tuple[str, ...] = ()
+    dark: bool = False
+    highlight_gradient: tuple[str, ...] = ()
+
+    @property
+    def card(self) -> str:
+        """
+        Return the card surface color appropriate to this palette.
+
+        :return: A dark charcoal or white card color.
+        :rtype: str
+        """
+
+        return "#202125" if self.dark else "#ffffff"
+
+
+THEMES: dict[str, Theme] = {
+    "default_light": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "Default · Light"),
+        "#f5f6f8",
+        "#22282f",
+        "#687480",
+        "#dce1e7",
+        "#236aa6",
+        "#e4eef8",
+        32,
+    ),
+    "graphite": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "Silver Mist · Graphite gradient"),
+        "#f5f6f8",
+        "#26292e",
+        "#69717c",
+        "#dce1e7",
+        "#505d70",
+        "#e9edf2",
+        32,
+        ("#8b98a9", "#465364"),
+    ),
+    "cobalt": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "Coastal · Blue & ice"),
+        "#f5f6f8",
+        "#22282f",
+        "#687480",
+        "#dce1e7",
+        "#365da8",
+        "#eaf0fb",
+        32,
+        ("#6894de", "#74c8d3"),
+    ),
+    "forest": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "Northern Light · Sage & gold"),
+        "#f5f6f8",
+        "#22282f",
+        "#687480",
+        "#dce1e7",
+        "#38634e",
+        "#e9f1eb",
+        32,
+        ("#77ad96", "#d0b77d", "#8ba6b7"),
+    ),
+    "ember": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "Dune · Sand & terracotta"),
+        "#f5f6f8",
+        "#22282f",
+        "#687480",
+        "#dce1e7",
+        "#876342",
+        "#f3ede5",
+        32,
+        ("#d5af79", "#cc8b7d", "#a9b5c5"),
+    ),
+    "classic_dark": Theme(
+        QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard Classic · Dark"),
+        "#121315",
+        "#f3f1f5",
+        "#a7a5af",
+        "#35343d",
+        "#ea7987",
+        "#352a30",
+        32,
+        ("#ea7987", "#514998", "#c89370"),
+        True,
+        ("#ea7987", "#ce65a8", "#8964c5"),
+    ),
+}
+THEMES["default_dark"] = replace(
+    THEMES["default_light"],
+    title=QT_TRANSLATE_NOOP("swiftGuard", "Dark"),
+    background="#171a1e",
+    ink="#edf1f5",
+    muted="#a1acb8",
+    line="#39424c",
+    accent="#70b3e0",
+    selected="#253b4e",
+    dark=True,
+)
+THEMES["classic_light"] = replace(
+    THEMES["classic_dark"],
+    title=QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard Classic · Light"),
+    background="#f8f5f6",
+    ink="#2d272d",
+    muted="#766b76",
+    line="#e5dce2",
+    selected="#f9e6e9",
+    dark=False,
+)
+THEMES["high_contrast"] = Theme(
+    QT_TRANSLATE_NOOP("swiftGuard", "High contrast"),
+    "#ffffff",
+    "#000000",
+    "#333333",
+    "#454545",
+    "#003b80",
+    "#dbeaff",
+    32,
+)
