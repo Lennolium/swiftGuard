@@ -1349,7 +1349,12 @@ class MailTests(unittest.TestCase):
                                     sys.executable,
                                     "-B",
                                     "-c",
-                                    "import socket; socket.getfqdn()",
+                                    (
+                                        "import socket; n=socket.getfqdn(); "
+                                        "socket.gethostbyname("
+                                        "socket.gethostname()) "
+                                        "if '.' not in n else None"
+                                    ),
                                 ],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
