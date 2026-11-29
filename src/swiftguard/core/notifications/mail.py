@@ -26,11 +26,14 @@ import base64
 import html as html_escape
 import json
 import logging
+import queue
+import socket
 import sys
 from collections import deque
 from functools import lru_cache
 from pathlib import Path
 from string import Template
+from threading import Thread
 from xml.etree import ElementTree
 
 from email_validator import validate_email
@@ -498,6 +501,50 @@ def validated_smtp(fields: dict[str, str]) -> dict[str, str]:
     return result
 
 
+def smtp_local_hostname(timeout: float = 2.0) -> str:
+    """
+    Resolve the EHLO identity without blocking the worker indefinitely.
+
+    :param timeout: Maximum wait for the local hostname lookup.
+    :type timeout: float
+    :return: Local FQDN or an SMTP address literal.
+    :rtype: str
+    """
+
+    result: queue.Queue[str | None] = queue.Queue(maxsize=1)
+
+    def resolve() -> None:
+        """
+        Follow smtplib's local hostname selection in a daemon thread.
+
+        :return: None.
+        :rtype: None
+        """
+
+        try:
+            hostname = socket.getfqdn()
+            if "." not in hostname:
+                hostname = f"[{socket.gethostbyname(socket.gethostname())}]"
+            result.put_nowait(hostname)
+        except (OSError, UnicodeError):
+            result.put_nowait(None)
+
+    Thread(target=resolve, daemon=True).start()
+    try:
+        hostname = result.get(timeout=timeout)
+    except queue.Empty:
+        logging.getLogger(__name__).warning(
+            "SMTP EHLO hostname lookup timed out; using fallback"
+        )
+        return "[127.0.0.1]"
+    if hostname is None:
+        logging.getLogger(__name__).warning(
+            "SMTP EHLO hostname lookup failed; using fallback"
+        )
+        return "[127.0.0.1]"
+    return hostname
+
+
 def deliver(
     fields: dict[str, str],
     subject: str,
@@ -549,10 +596,19 @@ def deliver(
     context = ssl.create_default_context()
     host = fields["smtp_host"]
     port = int(fields["smtp_port"])
+    local_hostname = smtp_local_hostname()
     server = (
-        smtplib.SMTP_SSL(host, port, timeout=10, context=context)
+        smtplib.SMTP_SSL(
+            host,
+            port,
+            local_hostname=local_hostname,
+            timeout=10,
+            context=context,
+        )
         if fields["smtp_security"] == "TLS"
-        else smtplib.SMTP(host, port, timeout=10)
+        else smtplib.SMTP(
+            host, port, local_hostname=local_hostname, timeout=10
+        )
     )
     with server as connection:
         connection.ehlo()
@@ -868,7 +924,8 @@ class MailService(QObject):
         """
 
         output = bytes(self.process.readAllStandardOutput().data()).strip()
-        stderr_present = not self.process.readAllStandardError().isEmpty()
+        stderr = bytes(self.process.readAllStandardError().data())
+        stderr_present = bool(stderr)
         result = output.decode("ascii", errors="replace")
         success = (
             code == 0
@@ -903,6 +960,10 @@ class MailService(QObject):
         else:
             outcome = result
             stage = "delivery"
+        for reason in ("timed out", "failed"):
+            diagnostic = f"SMTP EHLO hostname lookup {reason}; using fallback"
+            if diagnostic.encode("ascii") in stderr:
+                logging.getLogger(__name__).warning(diagnostic)
         if not success:
             logging.getLogger(__name__).error(
                 f"SMTP worker failed: stage={stage} exit_code={code} "

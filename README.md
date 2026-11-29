@@ -11,6 +11,7 @@
   </picture>
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
   <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard"><img src="https://app.codacy.com/project/badge/Grade/7e4271efc8894c9fab80e2f27f896a87" alt="Codacy code quality"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
@@ -59,7 +60,6 @@ and limitations in detail.
 - [Project status](#project-status)
 - [Security and code quality](#security-and-code-quality)
 - [Community](#community)
-- [AI assistance](#ai-assistance)
 - [Credits](#credits)
 - [License](#license)
 
@@ -287,19 +287,6 @@ the code and project!
 <a href="https://github.com/Lennolium/swiftGuard/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=Lennolium/swiftguard" alt="swiftGuard contributors">
 </a>
-
-&nbsp;
-
-## AI assistance
-
-AI tools were used occasionally during development as an aid to writing and
-reviewing code and documentation. Every line of code was reviewed, with
-particular attention to security-sensitive behavior, error handling and
-consistency with the project's conventions.
-
-The source is available for anyone to inspect, discuss and improve. The
-[WHITEPAPER](WHITEPAPER.md) and technical references explain the design and
-its boundaries for readers who want to examine the implementation in depth.
 
 &nbsp;
 
