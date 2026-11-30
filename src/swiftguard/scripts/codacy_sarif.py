@@ -88,6 +88,25 @@ def _remap_result(
     return item, uri
 
 
+def _validate_metadata(name: str, runs: list[dict[str, Any]]) -> None:
+    """
+    Reject incompatible scanner metadata before combining runs.
+
+    :param name: Scanner name.
+    :param runs: Original runs.
+    :return: None.
+    :rtype: None
+    """
+
+    first = runs[0]
+    if any(
+        run["tool"] != first["tool"]
+        or run["invocations"] != first["invocations"]
+        for run in runs
+    ):
+        raise ValueError(f"Inconsistent SARIF metadata for {name}")
+
+
 def _merge_runs(
     name: str, runs: list[dict[str, Any]], slug: str
 ) -> list[dict[str, Any]]:
@@ -102,12 +121,7 @@ def _merge_runs(
     """
 
     first = runs[0]
-    if any(
-        run["tool"] != first["tool"]
-        or run["invocations"] != first["invocations"]
-        for run in runs
-    ):
-        raise ValueError(f"Inconsistent SARIF metadata for {name}")
+    _validate_metadata(name, runs)
     shards = 4 if name == "Prospector (reported by Codacy)" else 1
     combined = []
     for shard in range(shards):
@@ -134,13 +148,13 @@ def _merge_runs(
     return combined
 
 
-def prepare(report: dict[str, Any]) -> dict[str, Any]:
+def _group_runs(report: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """
-    Combine compatible tool runs with stable, bounded categories.
+    Validate and group the original Codacy scanner runs.
 
     :param report: Codacy SARIF report.
-    :return: SARIF report accepted by GitHub code scanning.
-    :rtype: dict[str, Any]
+    :return: Runs grouped by tool name.
+    :rtype: dict[str, list[dict[str, Any]]]
     """
 
     if report.get("version") != "2.1.0" or not report.get("runs"):
@@ -153,7 +167,19 @@ def prepare(report: dict[str, Any]) -> dict[str, Any]:
         if set(run["tool"]) != {"driver"} or driver.get("rules") != []:
             raise ValueError("Unsupported SARIF tool metadata")
         groups.setdefault(driver["name"], []).append(run)
+    return groups
 
+
+def prepare(report: dict[str, Any]) -> dict[str, Any]:
+    """
+    Combine compatible tool runs with stable, bounded categories.
+
+    :param report: Codacy SARIF report.
+    :return: SARIF report accepted by GitHub code scanning.
+    :rtype: dict[str, Any]
+    """
+
+    groups = _group_runs(report)
     output = copy.deepcopy(report)
     output["runs"] = []
     categories: set[str] = set()
