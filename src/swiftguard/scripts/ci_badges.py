@@ -42,7 +42,11 @@ def _integer(value: object, maximum: int) -> int:
     :rtype: int
     """
 
-    if type(value) is not int or not 0 <= value <= maximum:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 0 <= value <= maximum
+    ):
         raise ValueError("Invalid CI count")
     return value
 
@@ -83,6 +87,57 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _coverage(python_report: Path, rust_report: Path) -> tuple[str, str]:
+    """
+    Calculate weighted Python and Rust coverage.
+
+    :param python_report: Python coverage report.
+    :param rust_report: Rust coverage report.
+    :return: Formatted percentage and badge color.
+    :rtype: tuple[str, str]
+    """
+
+    python = json.loads(python_report.read_text())["totals"]
+    rust = json.loads(rust_report.read_text())["data"][0]["totals"]["lines"]
+    python_covered = _integer(python["covered_lines"], 10_000_000)
+    python_total = _integer(python["num_statements"], 10_000_000)
+    rust_covered = _integer(rust["covered"], 10_000_000)
+    rust_total = _integer(rust["count"], 10_000_000)
+    total = python_total + rust_total
+    if (
+        not python_total
+        or not rust_total
+        or (python_covered > python_total or rust_covered > rust_total)
+    ):
+        raise ValueError("Invalid coverage totals")
+    value = (python_covered + rust_covered) / total * 100
+    color = (
+        "brightgreen" if value >= 90 else "yellow" if value >= 75 else "red"
+    )
+    return f"{value:.1f}", color
+
+
+def _scan_counts(scan_report: Path) -> dict[str, int]:
+    """
+    Validate and combine counts for the displayed scanner scopes.
+
+    :param scan_report: Analysis counts.
+    :return: Counts by badge label.
+    :rtype: dict[str, int]
+    """
+
+    findings = json.loads(
+        scan_report.read_text(), object_pairs_hook=_unique_pairs
+    )
+    expected = {key for keys in SCANS.values() for key in keys}
+    if not isinstance(findings, dict) or set(findings) != expected:
+        raise ValueError("Incomplete analysis report")
+    return {
+        label: sum(_integer(findings[key], 1_000_000) for key in keys)
+        for label, keys in SCANS.items()
+    }
+
+
 def render(
     readme: Path,
     python_report: Path,
@@ -111,34 +166,8 @@ def render(
     day = date.fromisoformat(run_date)
     if language not in ("en", "de"):
         raise ValueError("Invalid README language")
-    python = json.loads(python_report.read_text())["totals"]
-    rust = json.loads(rust_report.read_text())["data"][0]["totals"]["lines"]
-    python_covered = _integer(python["covered_lines"], 10_000_000)
-    python_total = _integer(python["num_statements"], 10_000_000)
-    rust_covered = _integer(rust["covered"], 10_000_000)
-    rust_total = _integer(rust["count"], 10_000_000)
-    total = python_total + rust_total
-    if (
-        not python_total
-        or not rust_total
-        or (python_covered > python_total or rust_covered > rust_total)
-    ):
-        raise ValueError("Invalid coverage totals")
-    value = (python_covered + rust_covered) / total * 100
-    percent = f"{value:.1f}"
-    color = (
-        "brightgreen" if value >= 90 else "yellow" if value >= 75 else "red"
-    )
-    findings = json.loads(
-        scan_report.read_text(), object_pairs_hook=_unique_pairs
-    )
-    expected = {key for keys in SCANS.values() for key in keys}
-    if not isinstance(findings, dict) or set(findings) != expected:
-        raise ValueError("Incomplete analysis report")
-    counts = {
-        label: sum(_integer(findings[key], 1_000_000) for key in keys)
-        for label, keys in SCANS.items()
-    }
+    percent, color = _coverage(python_report, rust_report)
+    counts = _scan_counts(scan_report)
     original = readme.read_text(encoding="utf-8")
     _replace(original, "date", "")
     link = RUN_URL + run_id

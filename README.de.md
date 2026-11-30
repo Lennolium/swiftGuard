@@ -1,3 +1,4 @@
+<!-- markdownlint-disable MD033 -->
 <div align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
@@ -20,6 +21,7 @@
   <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-146.2%20MiB-yellow?style=flat-square" alt="App size: 146.2 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
+<!-- markdownlint-enable MD033 -->
 
 <!-- README-I18N:START -->
 
@@ -267,6 +269,7 @@ Dateien. Der Build installiert die App nicht.
 <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Status der CI-Prüfungen auf Main"></a>
 <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Status des CodeQL-Workflows auf Main"></a>
 
+<!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->
 <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20sec-none-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
 <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-none-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
@@ -275,6 +278,7 @@ Dateien. Der Build installiert die App nicht.
 <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-none-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
 <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-none-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
 <!-- /ci:analysis -->
+<!-- markdownlint-enable MD033 -->
 
 <!-- ci:date -->Coverage und Befunde sind Momentaufnahmen des CI-Laufs vom 2026-11-30. Die Coverage kombiniert Python-Anweisungen und Rust-Zeilen, gewichtet auf ARM.<!-- /ci:date -->
 
