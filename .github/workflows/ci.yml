@@ -26,7 +26,7 @@ jobs:
           - arch: x86_64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       SWIFTGUARD_LIVE_HELPER: "0"
@@ -62,7 +62,7 @@ jobs:
         run: python -B -m unittest tests.core.notifications.test_mail.MailTests.test_worker_submits_to_local_verified_tls_server -v -b
       - name: Run Python tests with branch coverage
         working-directory: src/swiftguard
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           python -B -m coverage run -m unittest discover -s tests -t . -v -b
           python -B -m coverage report

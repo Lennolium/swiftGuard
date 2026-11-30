@@ -1,19 +1,18 @@
 <div align="center">
-  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="110" align="middle"><picture>
+  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="130" align="middle"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
-    <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="90" height="90" align="middle">
+    <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="106" height="106" align="middle">
   </picture>
   &nbsp;&nbsp;&nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
-    <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="285" align="middle">
+    <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="336" align="middle">
   </picture>
   <br><br>
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
-  <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard"><img src="https://app.codacy.com/project/badge/Grade/7e4271efc8894c9fab80e2f27f896a87" alt="Codacy code quality"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
@@ -38,7 +37,8 @@
   Choose which devices and networks to trust, then configure a countdown, an
   optional email notification with a webcam photo, and a local response from
   the menu bar. You can also configure files and folders to be shredded.
-  A disconnected device or a network change can also serve as a signal.</p>
+  When protection is active, monitored device and network changes can trigger
+  the configured response according to your sensor and approval settings.</p>
   <p>Want to understand how it works rather than take my word for it? The
   <a href="WHITEPAPER.md">WHITEPAPER</a> explains the architecture, threat
   model and limitations in detail.</p>
@@ -243,6 +243,20 @@ creates a `.pkg` installer in the `dist/` directory.
 | Add Linux support | Add more translations | Independent professional security review |
 | Expand regression coverage and improve fuzzing| Auto update/guided upgrading (currently: notifying)  | Apple Developer ID signing and notarization |
 | Improve Code Quality| Add user defined local (counter) actions   | CI/CD|
+
+&nbsp;
+
+<a id="project-status"></a>
+## Project status
+
+The project has not undergone an independent security review. Feature requests
+and improvements can be discussed in
+[GitHub Discussions](https://github.com/Lennolium/swiftGuard/discussions).
+
+The size badge shows the uncompressed size of the most recently built Apple
+Silicon `.app`, not the repository or installer download size. The build updates
+the size and version badges after verification; size varies by build and
+architecture.
 
 &nbsp;
 

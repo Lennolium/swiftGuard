@@ -1,19 +1,18 @@
 <div align="center">
-  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="110" align="middle"><picture>
+  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="130" align="middle"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
-    <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="90" height="90" align="middle">
+    <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="106" height="106" align="middle">
   </picture>
   &nbsp;&nbsp;&nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
-    <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="285" align="middle">
+    <img src="docs/branding/banner-light.svg" alt="swiftGuard" width="336" align="middle">
   </picture>
   <br><br>
   <p>Überwachung physischer Veränderungen für macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
-  <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard"><img src="https://app.codacy.com/project/badge/Grade/7e4271efc8894c9fab80e2f27f896a87" alt="Codacy-Codequalität"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
@@ -38,8 +37,9 @@
   Mac. Wähle vertrauenswürdige Geräte und Netzwerke und richte über die
   Menüleiste einen Countdown, eine optionale E-Mail-Benachrichtigung mit
   Webcam-Foto und eine lokale Reaktion ein. Du kannst auch Dateien und Ordner
-  zum Schreddern auswählen. Ein getrenntes Gerät oder eine Netzwerkänderung
-  kann als Signal dienen.</p>
+  zum Schreddern auswählen. Bei aktivem Schutz können überwachte Geräte- und
+  Netzwerkänderungen entsprechend deinen Sensor- und Freigabeeinstellungen
+  die konfigurierte Reaktion auslösen.</p>
   <p>Du möchtest verstehen, wie swiftGuard funktioniert, statt dich auf mein
   Wort zu verlassen? Das <a href="WHITEPAPER.md">WHITEPAPER</a> erklärt
   Architektur, Bedrohungsmodell und Grenzen im Detail.</p>
@@ -186,12 +186,14 @@ Nutzung an:
    WLAN-Netzwerke kannst du auch als Dead-Man-Switches einrichten.
 2. **Sensoren:** Wähle aus, welche USB-, Bluetooth-, WLAN- und Stromänderungen
    überwacht werden sollen.
-3. **Reaktionen:** Stelle einen Countdown ein und wähle eine lokale Reaktion.
-   E-Mail und Webcam-Foto sind optional.
+3. **Reaktionen:** Stelle einen Countdown ein und wähle eine lokale Reaktion,
+   etwa Herunterfahren oder Ruhezustand. E-Mail-Benachrichtigungen,
+   Dateischreddern und ein Webcam-Foto sind optional.
 4. **Schutz aktivieren:** Prüfe deine Auswahl vor der Aktivierung. Wenn ein
    Vorfall beginnt, kannst du den Countdown mit der eingestellten
-   Authentifizierungsmethode entschärfen. Das Pausieren des Schutzes beendet
-   keinen bereits laufenden Countdown.
+   Authentifizierungsmethode entschärfen, falls aktiviert. Das Pausieren des
+   Schutzes beendet keinen bereits laufenden Countdown, erlaubt dir aber,
+   Geräte- oder Netzwerkänderungen ohne neue Reaktion freizugeben.
 5. **Ereignisse:** Sieh erkannte Änderungen und gemeldete Ergebnisse von
    Reaktionen ein.
 
@@ -254,13 +256,9 @@ Dateien. Der Build installiert die App nicht.
 
 | Jetzt | Als Nächstes | Langfristige Ziele |
 | --- | --- | --- |
-| Paketinstallationen und Berechtigungen beim ersten Start auf unterstützten Macs prüfen | Übersetzungen und Barrierefreiheit verbessern | Unabhängige Sicherheitsprüfung |
-| Regressionstests erweitern und gemeldete Fehler untersuchen | Installations- und Upgrade-Anleitung anhand von Feedback verbessern | Apple Developer ID-Signierung und Notarisierung |
-
-Dies sind Arbeitsbereiche und Überlegungen, kein verbindlicher Zeitplan oder
-Funktionsversprechen. Ideen können in
-[GitHub Discussions](https://github.com/Lennolium/swiftGuard/discussions)
-besprochen werden.
+| Linux-Unterstützung hinzufügen | Weitere Übersetzungen hinzufügen | Unabhängige professionelle Sicherheitsprüfung |
+| Regressionstests und Fuzzing erweitern | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
+| Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | CI/CD |
 
 &nbsp;
 
