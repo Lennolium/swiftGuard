@@ -181,7 +181,7 @@ def render(
         + "\n".join(
             f'<a href="{link}"><img src="https://img.shields.io/badge/'
             f"{quote(label, safe='')}-"
-            f"{'clear' if not count else f'{count}%20findings'}-"
+            f"{'passing' if not count else f'{count}%20findings'}-"
             f'{"yellow" if count else "brightgreen"}?style=flat-square" '
             f'alt="{label}: {count} findings"></a>'
             for label, count in counts.items()

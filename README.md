@@ -255,12 +255,12 @@ creates a `.pkg` installer in the `dist/` directory.
 
 <!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20sec-clear-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-clear-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Gitleaks-clear-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Pysa-clear-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-clear-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-clear-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20sec-passing-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-passing-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Gitleaks-passing-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Pysa-passing-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-passing-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-passing-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
 <!-- /ci:analysis -->
 <!-- markdownlint-enable MD033 -->
 
