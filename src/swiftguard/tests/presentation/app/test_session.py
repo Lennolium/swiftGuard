@@ -274,6 +274,65 @@ class SessionTests(unittest.TestCase):
             )
             mail.assert_called_once()
 
+    def test_pending_response_coalesces_new_incidents_and_guards_exit(
+        self,
+    ) -> None:
+        """
+        Preserve committed dispatch and enforce the exit policy.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from datetime import datetime
+
+        session = self.session
+        model = session.model
+        adapter = FakeAdapter()
+        session.responses.adapter = adapter
+        event = Event(
+            datetime.now(),
+            "USB change",
+            "Device",
+            "USB",
+            "Pending",
+            rule=Rule(grace_seconds=0, email=False),
+        )
+        model.incidents.start(event)
+        original = model.incidents.current
+        self.assertTrue(session.responses.in_progress)
+        model.incidents.start(replace(event, sensor="Power"))
+        self.assertIs(model.incidents.current, original)
+        self.assertEqual(adapter.cancelled, 0)
+        model.handle_change("Charger plugged in", "Power", "Power")
+        self.assertIs(model.incidents.current, original)
+        self.assertEqual(model.events[-1].result, "Incident already active")
+        self.assertEqual(len(adapter.requests), 1)
+        blocked = QSignalSpy(model.incidents.shutdown_blocked)
+        authorized = QSignalSpy(model.shutdown_authorized)
+        model.request_shutdown()
+        self.assertEqual(blocked.count(), 1)
+        self.assertEqual(authorized.count(), 0)
+
+        model.require_auth = True
+        with patch.object(model.authentication, "request") as challenge:
+            model.request_shutdown()
+            challenge.assert_called_once()
+            token = challenge.call_args.args[0]
+            model.authentication.completed.emit(token, False)
+            self.assertEqual(authorized.count(), 0)
+            model.request_shutdown()
+            token = challenge.call_args.args[0]
+            model.authentication.completed.emit(token, True)
+        self.assertEqual(authorized.count(), 1)
+        self.assertEqual(adapter.cancelled, 0)
+
+        adapter.callbacks[0]("executed", "confirmed")
+        self.app.processEvents()
+        self.assertFalse(session.responses.in_progress)
+        model.incidents.start(replace(event, sensor="Power"))
+        self.assertIsNot(model.incidents.current, original)
+
     def test_simulation_result_survives_storage_failure_without_execution(
         self,
     ) -> None:

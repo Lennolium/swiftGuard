@@ -24,7 +24,7 @@ from typing import ClassVar
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QVBoxLayout
 
 from core.exceptions import (
     ConfigurationIntegrityError,
@@ -533,6 +533,8 @@ class AudioInterfaceTests(unittest.TestCase):
                 window.model.simulate("usb")
                 play.assert_not_called()
                 self.assertFalse(window.model.alarm)
+                for _ in range(3):
+                    self.app.processEvents()
                 window.model.save_rule(grace_seconds=5, email=False)
                 window.model.simulate("usb")
                 play.assert_called_once()
@@ -541,6 +543,33 @@ class AudioInterfaceTests(unittest.TestCase):
                 self.assertTrue(stop.called)
         finally:
             window.close()
+            window.deleteLater()
+
+    def test_countdown_sound_checkbox_is_left_aligned(self) -> None:
+        """
+        Keep the sound setting aligned to the left of its timing column.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = SwiftGuardWindow(monitoring=False, developer_mode=True)
+        try:
+            checkbox = window.countdown_sound
+            parent = checkbox.parentWidget()
+            self.assertIsNotNone(parent)
+            assert parent is not None
+            layouts = parent.findChildren(QVBoxLayout)
+            rows = [
+                layout.itemAt(layout.indexOf(checkbox))
+                for layout in layouts
+                if layout.indexOf(checkbox) >= 0
+            ]
+            self.assertEqual(len(rows), 1)
+            self.assertTrue(rows[0].alignment() & Qt.AlignmentFlag.AlignLeft)
+        finally:
+            window.close()
+            window.model.history_writer.worker_thread.join(timeout=2)
             window.deleteLater()
 
 

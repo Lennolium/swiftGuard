@@ -622,10 +622,12 @@ complete runtime compatibility.
 `minimum_system_version(release: Path) -> str` exposes the same inspection
 for build-side metadata consumers.
 
-Before replacing code, the authorized installer finds running app instances at
-the exact canonical installation and Applications paths (resolving the link)
-using kernel process enumeration, independently of root's GUI session, and sends
-SIGTERM, including when protection is active. The app's existing
+Before replacing code, the authorized installer checks the protected canonical
+executable and finds its running instances using kernel process enumeration,
+independently of root's GUI session, and sends SIGTERM, including when
+protection is active. An existing legacy app directory under Applications is
+untrusted: the installer never signals a process selected by that directory
+and instead asks the user to quit it before retrying. The app's existing
 signal handler performs cleanup. No Apple Events, app-authentication prompt or
 name-based process killing is used. It waits up to 30 seconds; failure aborts
 replacement rather than force-killing the app. It checks again immediately

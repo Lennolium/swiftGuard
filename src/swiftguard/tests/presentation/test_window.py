@@ -1597,6 +1597,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
 
         s = self.controller
         for outcome in ("critical", "defused"):
+            for _ in range(3):
+                QApplication.processEvents()
             s.model.simulate("usb")
             if outcome == "critical":
                 for _ in range(s.model.countdown):
@@ -1610,6 +1612,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
             QTest.mouseClick(s.outcome_ack, Qt.MouseButton.LeftButton)
             self.assertIsNone(s.model.outcome)
             self.assertFalse(s.message_box.isVisible())
+            for _ in range(3):
+                QApplication.processEvents()
             s.model.simulate("usb")
             if outcome == "critical":
                 for _ in range(s.model.countdown):
@@ -1626,6 +1630,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 self.assertNotIn("#2f7152", s.status.styleSheet())
                 self.assertIn("paused", s.status.text())
             s.model.set_armed(True)
+        for _ in range(3):
+            QApplication.processEvents()
         s.model.simulate("usb")
         self.assertIn("USB Storage", s.alarm_message.text())
 
@@ -2645,6 +2651,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
 
         alert_image = icon("alert").pixmap(QSize(36, 36), 1.0).toImage()
         self.assertGreater(alert_image.pixelColor(18, 25).alpha(), 0)
+        for _ in range(3):
+            QApplication.processEvents()
         s.model.simulate("power")
         self.assertTrue(s.model.alarm)
         self.assertEqual(s.tray_symbol, "alert")

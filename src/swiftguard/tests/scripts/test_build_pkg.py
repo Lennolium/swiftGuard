@@ -493,6 +493,20 @@ selected.waitUntilExit()
 try require(!selected.isRunning, "Selected process was not stopped")
 try require(unrelated.isRunning, "Unrelated process was stopped")
 try stopRunningApplications(executablePaths: paths)
+let legacy = fixtureRoot.appendingPathComponent("legacy.app")
+let legacyMacOS = legacy.appendingPathComponent("Contents/MacOS")
+try fm.createDirectory(at: legacyMacOS, withIntermediateDirectories: true)
+try fm.createSymbolicLink(at: legacyMacOS.appendingPathComponent("swiftGuard"),
+                          withDestinationURL: unrelatedBinary)
+var rejected = false
+do {
+    try requireLegacyApplicationStopped(legacy.path)
+} catch {
+    rejected = true
+}
+try require(rejected, "Untrusted legacy process must block installation")
+try require(unrelated.isRunning,
+            "Untrusted legacy path must not signal its target")
 print("Exact-path stop and unrelated-process preservation verified.")
 """
         child_source = self.root / "fixture-child.c"

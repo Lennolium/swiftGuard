@@ -401,6 +401,9 @@ class SwiftGuardWindow(Box):
         self.session.helper.changed.connect(self.refresh_status)
         self.maintenance.changed.connect(self.refresh_status)
         self.model.shutdown_authorized.connect(self._finish_quit)
+        self.model.incidents.shutdown_blocked.connect(
+            self._show_response_in_progress
+        )
         self.model.access_authorized.connect(self.open_from_tray)
         self.model.authentication.active_changed.connect(
             self.authentication_state_changed
@@ -1083,6 +1086,30 @@ class SwiftGuardWindow(Box):
         self._history_drain_timer.timeout.connect(self._finish_history_drain)
         self._history_drain_timer.start()
         self._finish_history_drain()
+
+    def _show_response_in_progress(self) -> None:
+        """
+        Explain why an unauthenticated exit cannot interrupt a response.
+
+        :return: None.
+        :rtype: None
+        """
+
+        dialog = QMessageBox(self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setWindowTitle("swiftGuard")
+        dialog.setText(
+            translate(
+                "swiftGuard",
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard",
+                    "A protection response is still running. "
+                    "Please wait before quitting.",
+                ),
+            )
+        )
+        dialog.open()
 
     def _finish_history_drain(self) -> None:
         """

@@ -3,7 +3,8 @@ use crate::protocol::{Command, MAX_FRAME, Outcome};
 use crate::{Error, Result, filesystem, logging};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -161,13 +162,12 @@ fn terminate(child: &mut Child, stop: &AtomicBool) {
 }
 
 fn deliver(
-    child: &mut Child,
+    input: &mut (impl Write + AsRawFd),
     bytes: &[u8],
     deadline: Instant,
     stop: &AtomicBool,
     cancel: Option<&AtomicBool>,
 ) -> Result<()> {
-    let mut input = child.stdin.take().ok_or(Error::Unknown)?;
     // SAFETY: F_GETFL/F_SETFL operate on the live pipe descriptor and preserve its other flags.
     let flags = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_GETFL) };
     if flags < 0
@@ -202,7 +202,7 @@ fn deliver(
 
 fn supervise(
     child: &mut Child,
-    bytes: Option<&[u8]>,
+    input: Option<(&mut UnixStream, &[u8])>,
     deadline: Instant,
     stop: &AtomicBool,
     cancel: Option<&AtomicBool>,
@@ -213,8 +213,9 @@ fn supervise(
         reaped: false,
     };
     let status = (|| {
-        if let Some(bytes) = bytes {
-            deliver(guard.child, bytes, deadline, stop, cancel)?;
+        if let Some((stream, bytes)) = input {
+            deliver(stream, bytes, deadline, stop, cancel)?;
+            stream.shutdown(std::net::Shutdown::Write)?;
         }
         wait(guard.child, deadline, stop, cancel)
     })()?;
@@ -411,12 +412,13 @@ fn worker_with_executable(
         Some(path) => path.to_owned(),
         None => std::env::current_exe()?,
     };
+    let (mut parent_input, child_input) = UnixStream::pair()?;
     let mut process = Process::new(executable);
     process
         .arg("--filesystem-worker")
         .env_clear()
         .current_dir("/")
-        .stdin(Stdio::piped())
+        .stdin(Stdio::from(OwnedFd::from(child_input)))
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let uid = policy.uid;
@@ -437,7 +439,13 @@ fn worker_with_executable(
         }
     }
     let mut child = process.spawn()?;
-    let status = supervise(&mut child, Some(&bytes), deadline, stop, cancel)?;
+    let status = supervise(
+        &mut child,
+        Some((&mut parent_input, &bytes)),
+        deadline,
+        stop,
+        cancel,
+    )?;
     if status.success() {
         if matches!(
             command,
@@ -494,14 +502,26 @@ fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
     Ok(output)
 }
 
-/// Runs a worker from standard input after checking its effective credentials.
+/// Runs a worker after authenticating its root parent's input socket.
 ///
 /// # Errors
-/// Returns an error on invalid work, credential mismatch, or an incomplete operation.
+/// Returns an error on an unauthenticated parent, invalid work, credential mismatch,
+/// or an incomplete operation.
 pub fn run_worker() -> Result<()> {
+    authorize_worker(&std::io::stdin())?;
     // SAFETY: geteuid/getegid have no preconditions or side effects.
     let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
     run_worker_with(uid, gid, std::io::stdin(), std::io::stdout())
+}
+
+fn authorize_worker(stream: &impl AsRawFd) -> Result<()> {
+    let peer = crate::identity::peer(stream).map_err(|_| Error::Denied)?;
+    // SAFETY: getppid has no preconditions or side effects.
+    let parent = unsafe { libc::getppid() };
+    if peer.uid != 0 || parent <= 1 || peer.pid() != parent as u32 {
+        return Err(Error::Denied);
+    }
+    Ok(())
 }
 
 fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write) -> Result<()> {
@@ -794,6 +814,12 @@ mod tests {
     }
 
     #[test]
+    fn worker_rejects_a_same_user_socket() {
+        let (input, _peer) = UnixStream::pair().unwrap();
+        assert!(matches!(authorize_worker(&input), Err(Error::Denied)));
+    }
+
+    #[test]
     fn worker_input_validation_fails_closed_before_filesystem_operations() {
         let policy: Policy = serde_json::from_str(include_str!(
             "../tests/fixtures/development-policy.test.json"
@@ -1033,6 +1059,71 @@ mod tests {
     }
 
     #[test]
+    fn worker_shreds_only_its_selected_synthetic_fixture() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let selected = directory.path().join("selected");
+        let untouched = directory.path().join("untouched");
+        std::fs::write(&selected, b"synthetic fixture").unwrap();
+        std::fs::write(&untouched, b"unchanged").unwrap();
+        let policy = test_policy_at(directory.path());
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::Shred {
+                paths: vec![selected.to_string_lossy().into_owned()],
+                force: false,
+            },
+            client_pid: std::process::id(),
+            scope: None,
+        };
+        let mut output = Vec::new();
+        run_worker_with(
+            policy.uid,
+            policy.gid,
+            serde_json::to_vec(&work).unwrap().as_slice(),
+            &mut output,
+        )
+        .unwrap();
+        let report: filesystem::ShredReport = serde_json::from_slice(&output).unwrap();
+        assert_eq!(report.completed_indices, [0]);
+        assert!(report.failed_indices.is_empty());
+        assert!(!selected.exists());
+        assert_eq!(std::fs::read(untouched).unwrap(), b"unchanged");
+    }
+
+    #[test]
+    fn permission_worker_reports_a_locked_fixture_without_writing() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let file = directory.path().join("locked");
+        std::fs::write(&file, b"unchanged").unwrap();
+        let held = std::fs::File::open(&file).unwrap();
+        assert_eq!(
+            // SAFETY: held is a live descriptor and the lock is nonblocking.
+            unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        let policy = test_policy_at(directory.path());
+        let work = Work {
+            policy: policy.clone(),
+            command: Command::Permissions {
+                paths: vec![file.to_string_lossy().into_owned()],
+            },
+            client_pid: std::process::id(),
+            scope: None,
+        };
+        let bytes = serde_json::to_vec(&work).unwrap();
+        for expected in ["file_busy", "ok"] {
+            let mut output = Vec::new();
+            run_worker_with(policy.uid, policy.gid, bytes.as_slice(), &mut output).unwrap();
+            assert_eq!(serde_json::from_slice::<String>(&output).unwrap(), expected);
+            assert_eq!(std::fs::read(&file).unwrap(), b"unchanged");
+            // SAFETY: held remains live for both iterations.
+            assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
+        }
+    }
+
+    #[test]
     fn privacy_worker_reports_access_without_reading_or_changing_fixture_files() {
         let directory =
             tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
@@ -1184,12 +1275,25 @@ mod tests {
             .unwrap()
     }
 
+    fn socket_child(program: &str, arguments: &[&str]) -> (Child, UnixStream) {
+        let (parent, input) = UnixStream::pair().unwrap();
+        (
+            child(
+                program,
+                arguments,
+                Stdio::from(OwnedFd::from(input)),
+                Stdio::null(),
+            ),
+            parent,
+        )
+    }
+
     #[test]
     fn supervisor_delivers_input_and_reports_child_status() {
-        let mut count = child("/usr/bin/wc", &["-c"], Stdio::piped(), Stdio::null());
+        let (mut count, mut input) = socket_child("/usr/bin/wc", &["-c"]);
         let status = supervise(
             &mut count,
-            Some(b"fixture input"),
+            Some((&mut input, b"fixture input")),
             Instant::now() + Duration::from_secs(2),
             &AtomicBool::new(false),
             None,
@@ -1210,17 +1314,22 @@ mod tests {
     }
 
     #[test]
-    fn supervisor_reaps_a_child_when_input_pipe_is_missing() {
+    fn supervisor_reaps_a_child_when_input_socket_is_closed() {
         let mut child = child("/bin/sleep", &["30"], Stdio::null(), Stdio::null());
+        let (mut input, other) = UnixStream::pair().unwrap();
+        drop(other);
         assert!(matches!(
             supervise(
                 &mut child,
-                Some(b"unused"),
+                Some((&mut input, b"unused")),
                 Instant::now() + Duration::from_secs(2),
                 &AtomicBool::new(false),
                 None,
             ),
-            Err(Error::Unknown)
+            Err(Error::ContextIo {
+                phase: "worker_input_write",
+                ..
+            })
         ));
         assert!(child.try_wait().unwrap().is_some());
     }
@@ -1286,13 +1395,13 @@ mod tests {
 
     #[test]
     fn stalled_stdin_delivery_is_bounded_and_child_is_reaped() {
-        let mut child = sleeping_child();
+        let (mut child, mut input) = socket_child("/bin/sleep", &["30"]);
         let start = Instant::now();
         let bytes = vec![0; 1024 * 1024];
         assert!(matches!(
             supervise(
                 &mut child,
-                Some(&bytes),
+                Some((&mut input, &bytes)),
                 start + Duration::from_millis(100),
                 &AtomicBool::new(false),
                 None,
@@ -1334,7 +1443,7 @@ mod tests {
 
     #[test]
     fn permission_preemption_reaps_child_without_stopping_service() {
-        let mut child = sleeping_child();
+        let (mut child, mut input) = socket_child("/bin/sleep", &["30"]);
         let stop = AtomicBool::new(false);
         let cancel = AtomicBool::new(false);
         let start = Instant::now();
@@ -1346,7 +1455,7 @@ mod tests {
             assert!(matches!(
                 supervise(
                     &mut child,
-                    Some(b"inert permission worker input"),
+                    Some((&mut input, b"inert permission worker input")),
                     start + Duration::from_secs(30),
                     &stop,
                     Some(&cancel),

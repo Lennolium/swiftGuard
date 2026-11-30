@@ -394,12 +394,13 @@ optional reconnect, up to 20 seconds for the incident's notification, and the
 The standalone coordinator's default remains five seconds. A missing
 reply becomes **failed / timeout**, meaning execution could not be confirmed,
 not proof that an external action was undone. Adapter failures and invalid
-results are sanitized and surfaced. Duplicate requests/replies and replies
-after a new incident, timeout or shutdown cannot authorize or overwrite a later
-result. A new incident retires pending tracking as **failed / superseded**;
-shutdown retires callbacks without inventing a completion. Cancellation and
-cleanup never join threads or wait for processes. Already dispatched actions
-cannot be undone; retirement prevents subsequent sequential dispatch.
+results are sanitized and surfaced. Duplicate requests and replies after a
+timeout or shutdown cannot authorize or overwrite a later result. While a
+response is pending, subsequent sensor events are recorded as occurring
+during an existing incident instead of cancelling its dispatch. Shutdown retires
+callbacks without inventing a completion. Cancellation and cleanup never
+join threads or wait for processes. Already dispatched actions cannot be
+undone; retirement prevents subsequent sequential dispatch.
 
 Default tests use inert clients and private simulated sockets, never the
 installed root helper. The explicitly opted-in live GUI check authenticates and

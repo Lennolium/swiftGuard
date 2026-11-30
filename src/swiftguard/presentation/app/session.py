@@ -116,6 +116,9 @@ class ProtectionSession(QObject):
         self.responses = ResponseCoordinator(
             self, adapter=self.helper, timeout_ms=205_000
         )
+        self.model.incidents.response_in_progress = lambda: (
+            self.responses.in_progress
+        )
         self.model.incidents.started.connect(self._begin_response)
         self.model.local_response_requested.connect(self._submit_response)
         self.responses.changed.connect(self.model.record_local_response)

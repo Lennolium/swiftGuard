@@ -235,6 +235,9 @@ a later incident. Every permission request and actual shred starts fresh.
 
 Filesystem operations execute in a separate worker that permanently drops
 supplementary groups, GID and UID **before exec**. They never operate as root.
+The worker accepts its policy only through an inherited socket whose
+kernel-provided peer credentials identify its root parent. A direct invocation,
+pipe, or socket created by an ordinary user cannot authorize worker input.
 Only paths strictly below the verified home or genuine mounted-volume roots
 are accepted; root directories themselves, sensitive system/app paths, `..`, symlinks in any path component,
 cross-device recursive traversal, special files, hard-linked files, other owners,
@@ -432,7 +435,8 @@ python3 client.py STATUS --simulation --socket target/helper-test-socket/helper.
 
 It always reports simulation and never executes power/filesystem actions. This
 mode refuses root. `--filesystem-worker` is an internal entry point; it also
-refuses root and can only perform bounded user-level filesystem operations.
+refuses root and requires its input socket to identify its root parent before
+performing bounded user-level filesystem operations.
 
 ## Deployment and service state
 

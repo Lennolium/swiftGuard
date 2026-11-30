@@ -234,9 +234,20 @@ class ResponseCoordinator(QObject):
             self._receive, Qt.ConnectionType.QueuedConnection
         )
 
+    @property
+    def in_progress(self) -> bool:
+        """
+        Report whether an expired incident is still being dispatched.
+
+        :return: Whether an accepted response has not yet finished.
+        :rtype: bool
+        """
+
+        return self._pending is not None
+
     def begin(self, incident: Incident) -> None:
         """
-        Retire old work before accepting the next incident.
+        Accept a new incident only after committed work finishes.
 
         :param incident: Fresh lifecycle identity and immutable context.
         :type incident: Incident
@@ -250,7 +261,8 @@ class ResponseCoordinator(QObject):
         ):
             return
         if self._pending is not None:
-            self._finish("failed", "superseded")
+            LOGGER.warning("New incident rejected: response in progress")
+            return
         self._current = incident
         self._accepted = False
 

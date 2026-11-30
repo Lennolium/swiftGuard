@@ -275,7 +275,7 @@ fn kernel_peer_identity_is_checked_and_fake_code_pins_fail_closed() {
 }
 
 #[test]
-fn filesystem_worker_is_real_but_never_runs_as_root_in_tests() {
+fn direct_filesystem_worker_rejects_untrusted_pipe() {
     let data = support::temporary();
     let file = data.path().join("synthetic-worker-file");
     std::fs::write(&file, b"test fixture, safe to delete").unwrap();
@@ -294,18 +294,48 @@ fn filesystem_worker_is_real_but_never_runs_as_root_in_tests() {
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
-    worker
+    let delivery = worker
         .stdin
         .take()
         .unwrap()
-        .write_all(&serde_json::to_vec(&work).unwrap())
-        .unwrap();
-    assert!(worker.wait().unwrap().success());
-    assert!(!file.exists());
+        .write_all(&serde_json::to_vec(&work).unwrap());
+    assert!(delivery.is_ok() || delivery.unwrap_err().kind() == std::io::ErrorKind::BrokenPipe);
+    assert!(!worker.wait().unwrap().success());
+    assert!(file.exists());
 }
 
 #[test]
-fn permissions_worker_reports_file_lock_then_allows_fresh_check_without_writes() {
+fn filesystem_worker_rejects_a_same_user_socket() {
+    use std::os::fd::OwnedFd;
+    let data = support::temporary();
+    let file = data.path().join("socket-fixture");
+    std::fs::write(&file, b"unchanged").unwrap();
+    let work = swiftguardhelper::actions::Work {
+        policy: support::policy(data.path()),
+        command: protocol::Command::Shred {
+            paths: vec![file.to_str().unwrap().into()],
+            force: false,
+        },
+        client_pid: std::process::id(),
+        scope: None,
+    };
+    let (mut parent, input) = UnixStream::pair().unwrap();
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
+        .arg("--filesystem-worker")
+        .stdin(Stdio::from(OwnedFd::from(input)))
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let delivery = parent.write_all(&serde_json::to_vec(&work).unwrap());
+    assert!(delivery.is_ok() || delivery.unwrap_err().kind() == std::io::ErrorKind::BrokenPipe);
+    drop(parent);
+    let status = worker.wait().unwrap();
+    assert!(!status.success());
+    assert_eq!(std::fs::read(file).unwrap(), b"unchanged");
+}
+
+#[test]
+fn direct_permissions_worker_rejects_untrusted_pipe_without_writes() {
     use std::os::fd::AsRawFd;
     let data = support::temporary();
     let path = data.path().join("permission-fixture");
@@ -324,25 +354,22 @@ fn permissions_worker_reports_file_lock_then_allows_fresh_check_without_writes()
         client_pid: std::process::id(),
         scope: None,
     };
-    for expected in ["file_busy", "ok"] {
+    for _ in 0..2 {
         let mut worker = Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
             .arg("--filesystem-worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        worker
+        let delivery = worker
             .stdin
             .take()
             .unwrap()
-            .write_all(&serde_json::to_vec(&work).unwrap())
-            .unwrap();
+            .write_all(&serde_json::to_vec(&work).unwrap());
+        assert!(delivery.is_ok() || delivery.unwrap_err().kind() == std::io::ErrorKind::BrokenPipe);
         let output = worker.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert_eq!(
-            serde_json::from_slice::<String>(&output.stdout).unwrap(),
-            expected
-        );
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), b"unchanged fixture");
         // SAFETY: The live descriptor's lock is released for the next fresh request.
         assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
@@ -350,7 +377,7 @@ fn permissions_worker_reports_file_lock_then_allows_fresh_check_without_writes()
 }
 
 #[test]
-fn privacy_worker_uses_fixed_home_directory_without_modifying_files() {
+fn direct_privacy_worker_rejects_untrusted_pipe_without_modifying_files() {
     let data = support::temporary();
     let directory = data.path().join("Library/Safari");
     std::fs::create_dir_all(&directory).unwrap();
@@ -368,18 +395,15 @@ fn privacy_worker_uses_fixed_home_directory_without_modifying_files() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    worker
+    let delivery = worker
         .stdin
         .take()
         .unwrap()
-        .write_all(&serde_json::to_vec(&work).unwrap())
-        .unwrap();
+        .write_all(&serde_json::to_vec(&work).unwrap());
+    assert!(delivery.is_ok() || delivery.unwrap_err().kind() == std::io::ErrorKind::BrokenPipe);
     let output = worker.wait_with_output().unwrap();
-    assert!(output.status.success());
-    assert_eq!(
-        serde_json::from_slice::<String>(&output.stdout).unwrap(),
-        "accessible"
-    );
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
     assert_eq!(std::fs::read(file).unwrap(), b"private fixture");
     let malicious = br#"{"protocol":2,"id":"0123456789abcdef0123456789abcdef","command":{"name":"PRIVACY_ACCESS","paths":["/private/arbitrary"]}}"#;
     assert!(serde_json::from_slice::<protocol::Request>(malicious).is_err());
