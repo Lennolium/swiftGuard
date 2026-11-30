@@ -343,6 +343,57 @@ class ProductionBuildTests(unittest.TestCase):
             ):
                 build.run_release_analysis("arm64", helper)
 
+            counts = {}
+            with patch.object(
+                build,
+                "run",
+                side_effect=[
+                    "lines,tokens,occurrences\n12,100,2,a.py,b.py\n",
+                    "lines,tokens,occurrences\n",
+                ],
+            ):
+                build.run_duplication_analysis(
+                    "arm64", ["core"], helper, counts
+                )
+            self.assertEqual(counts, {"PMD CPD python": 1, "PMD CPD rust": 0})
+            with (
+                patch.object(build, "run", return_value="invalid"),
+                self.assertRaisesRegex(ValueError, "Invalid PMD CPD report"),
+            ):
+                build.run_duplication_analysis("arm64", ["core"], helper)
+
+            vulnerability = {
+                "Target": "fixture",
+                "Vulnerabilities": [
+                    {
+                        "PkgName": "example",
+                        "InstalledVersion": "1.0",
+                        "VulnerabilityID": "CVE-2000-0000",
+                        "Severity": "HIGH",
+                    }
+                ],
+            }
+            counts = {}
+            with patch.object(
+                build,
+                "run",
+                side_effect=[
+                    "example==1.0\n",
+                    json.dumps({"Results": [vulnerability]}),
+                    '{"Results": []}',
+                ],
+            ):
+                build.run_dependency_analysis("arm64", helper, counts)
+            self.assertEqual(
+                counts,
+                {"Trivy Python environment": 1, "Trivy Cargo.lock": 0},
+            )
+            with (
+                patch.object(build, "run", side_effect=["", "invalid"]),
+                self.assertRaises(ValueError),
+            ):
+                build.run_dependency_analysis("arm64", helper)
+
     def test_incompatible_dependencies_stop_before_formatting(self) -> None:
         """
         Reject stale build dependencies before any source formatting.
