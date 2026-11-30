@@ -410,7 +410,12 @@ fn worker_with_executable(
     }
     let executable = match process_config.executable {
         Some(path) => path.to_owned(),
-        None => std::env::current_exe()?,
+        None => {
+            let path = std::path::Path::new(crate::trust::HELPER);
+            filesystem::immutable_installation(path)?;
+            check_execution(deadline, stop, cancel, "filesystem_worker_start")?;
+            path.to_owned()
+        }
     };
     let (mut parent_input, child_input) = UnixStream::pair()?;
     let mut process = Process::new(executable);

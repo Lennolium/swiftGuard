@@ -815,6 +815,18 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Countdown-Ton abspielen</translation>
     </message>
     <message>
+        <source>Keep system volume</source>
+        <translation>Systemlautstärke beibehalten</translation>
+    </message>
+    <message>
+        <source>Countdown volume</source>
+        <translation>Countdown-Lautstärke</translation>
+    </message>
+    <message>
+        <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
+        <translation>Ändert Lautstärke und Stummschaltung vorübergehend für alle Tonausgaben. Änderungen gelten ab dem nächsten Countdown.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="613"/>
         <source>Helper not checked</source>
         <translation>Helper noch nicht geprüft</translation>

@@ -203,6 +203,33 @@ def build_responses(window: SwiftGuardWindow) -> None:
         window.session.preferences.preferences.countdown_sound
     )
     timing.addWidget(window.countdown_sound, 0, Qt.AlignmentFlag.AlignLeft)
+    window.countdown_volume = DesignComboBox(window)
+    window.countdown_volume.addItem(
+        QT_TRANSLATE_NOOP("swiftGuard", "Keep system volume"), -1
+    )
+    for level in range(101):
+        window.countdown_volume.addItem(f"{level}%", level)
+    selected = window.session.preferences.preferences.countdown_volume
+    window.countdown_volume.setCurrentIndex(
+        window.countdown_volume.findData(-1 if selected is None else selected)
+    )
+    bind(
+        window.countdown_volume,
+        "accessibleName",
+        QT_TRANSLATE_NOOP("swiftGuard", "Countdown volume"),
+    )
+    bind(
+        window.countdown_volume,
+        "toolTip",
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Temporarily changes the output volume and mute for all audio. "
+            "Changes apply to the next countdown.",
+        ),
+    )
+    window.countdown_volume.setVisible(window.countdown_sound.isChecked())
+    window.countdown_sound.toggled.connect(window.countdown_volume.setVisible)
+    timing.addWidget(window.countdown_volume, 0, Qt.AlignmentFlag.AlignLeft)
     window.instant_note = caption("", 12, True)
     window.instant_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
     timing.addWidget(window.instant_note)

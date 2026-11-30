@@ -184,6 +184,9 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window = self.window()
         window.smtp_host.setText("uncommitted.example.com")
         window.countdown_sound.setChecked(True)
+        window.countdown_volume.setCurrentIndex(
+            window.countdown_volume.findData(75)
+        )
         window.require_defuse_auth.setChecked(
             not self.store.preferences.require_auth
         )
@@ -201,6 +204,7 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertFalse(window.preferences.writer.pending)
         self.assertEqual(window.smtp_host.text(), "")
         self.assertFalse(window.countdown_sound.isChecked())
+        self.assertEqual(window.countdown_volume.currentData(), -1)
         self.assertEqual(
             window.model.require_auth, self.store.preferences.require_auth
         )

@@ -51,6 +51,9 @@ The executable and display name are `swiftGuardhelper` (lowercase `h`), installe
 `/Library/PrivilegedHelperTools/swiftGuardhelper`. Its identifier and launchd
 label are `dev.lennolium.swiftguardhelper`. Build artifact and Cargo crate names
 remain `swiftguardhelper`. Signed metadata changes alter the helper CDHash.
+Filesystem workers are launched from this fixed installed path after checking
+its root-owned, non-writable installation chain; the running executable's
+discovered path is not used as the worker launch authority.
 `NSHumanReadableCopyright` identifies Lennart Haack and the GNU GPLv3 license.
 It supplements the license text; an embedded plist does not guarantee that
 Finder displays every field for a standalone executable.

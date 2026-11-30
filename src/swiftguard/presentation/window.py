@@ -231,6 +231,7 @@ class SwiftGuardWindow(Box):
     filevault_preview: bool
     developer_notice: DesignComboBox
     countdown_sound: CheckOption
+    countdown_volume: DesignComboBox
     check_updates: CheckOption
     autostart: CheckOption
     autostart_status: QLabel
@@ -2188,6 +2189,7 @@ class SwiftGuardWindow(Box):
             self.rule_webcam,
             self.grace_ring,
             self.countdown_sound,
+            self.countdown_volume,
             self.check_updates,
             self.autostart,
             self.update_button,

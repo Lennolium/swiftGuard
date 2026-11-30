@@ -642,6 +642,28 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(self.process.starts, 1)
         self.assertEqual(self.clock(sound).now, 1000)
 
+    def test_player_exceptions_do_not_interrupt_countdown(self) -> None:
+        """
+        Contain unexpected backend exceptions while retaining the clock.
+
+        :return: None.
+        :rtype: None
+        """
+
+        player = Mock(spec=SoundPlayer)
+        player.begin.side_effect = RuntimeError("unavailable")
+        player.play.side_effect = RuntimeError("unavailable")
+        player.stop.side_effect = RuntimeError("unavailable")
+        sound = CountdownSound(player, self.owner)
+        with self.assertLogs("core.platform.audio", level="ERROR"):
+            sound.start(5, 75)
+            self.clock(sound).now = 1000
+            sound.timer.timeout.emit()
+            sound.stop()
+        self.assertFalse(sound.timer.isActive())
+        self.assertEqual(player.play.call_count, 2)
+        player.stop.side_effect = None
+
     def test_stop_zero_restart_and_owner_cleanup_cancel_tones(self) -> None:
         """
         Ignore stale callbacks after stopping or deleting a scheduler.

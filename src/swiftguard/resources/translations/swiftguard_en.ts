@@ -815,6 +815,18 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Play countdown sound</translation>
     </message>
     <message>
+        <source>Keep system volume</source>
+        <translation>Keep system volume</translation>
+    </message>
+    <message>
+        <source>Countdown volume</source>
+        <translation>Countdown volume</translation>
+    </message>
+    <message>
+        <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
+        <translation>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="613"/>
         <source>Helper not checked</source>
         <translation>Helper not checked</translation>
