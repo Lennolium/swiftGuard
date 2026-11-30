@@ -122,11 +122,9 @@ reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
 
 The `CodeQL` workflow analyzes Python, Actions and manually compiled Swift.
-It uploads code-scanning results only when the repository variable
-`CODEQL_ADVANCED_UPLOAD` is set to `true` and GitHub's default CodeQL setup
-is disabled. Otherwise its results are validation only; the Swift SARIF is
-available as an Actions artifact. The Swift analysis includes a generated
-copy of installer helpers, so some locations can point to
+It uploads results to GitHub code scanning and requires GitHub's default
+CodeQL setup to remain disabled. The Swift analysis includes a generated copy
+of installer helpers, so some locations can point to
 `build/codeql/helpers.swift` rather than the tracked installer source.
 
 `Draft signed release` is manually dispatched on `main`. It builds and tests
@@ -191,6 +189,8 @@ changes to `main` while a release is running. The builder's
 of incrementing it independently on each runner.
 Review the draft, both package identities, signed checksums and release notes
 before publication. Configure tag protection to prevent subsequent tag moves.
+Release notes include a comparison with the latest published stable release
+when one exists and its tag is an ancestor of the release commit.
 GitHub's Intel-hosted macOS runners have a published retirement schedule;
 recheck their availability before relying on future Intel releases.
 

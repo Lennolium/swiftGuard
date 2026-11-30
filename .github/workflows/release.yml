@@ -204,11 +204,20 @@ jobs:
           shasum -a 256 -c SHA256SUMS
       - name: Prepare release notes
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           awk -v header="## [$VERSION] - " 'index($0, header)==1 {found=1; next} found && /^## / {exit} found {print}' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
           printf '\nPackages are not Apple Developer ID signed or notarized. See INSTALL.md for verification and installation.\n' >> "$RUNNER_TEMP/release-notes.md"
+          previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if test -n "$previous_tag"; then
+            test "$previous_tag" != "v$VERSION"
+            git merge-base --is-ancestor "refs/tags/$previous_tag^{commit}" "$GITHUB_SHA"
+            encoded_tag="$(jq -nr --arg tag "$previous_tag" '$tag | @uri')"
+            printf '\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n' "$GITHUB_REPOSITORY" "$encoded_tag" "$VERSION" >> "$RUNNER_TEMP/release-notes.md"
+          fi
       - name: Create draft release
         shell: bash
         env:
