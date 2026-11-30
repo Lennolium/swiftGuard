@@ -176,6 +176,7 @@ finally:
             self.assertNotIn("USB Storage", text)
         finally:
             window.close()
+            window.deleteLater()
 
     def test_preflight_refuses_unsupported_os_or_unavailable_lock(
         self,
@@ -529,6 +530,7 @@ finally:
                 self.assertTrue(window.notification.isHidden())
         finally:
             window.close()
+            window.deleteLater()
 
     def test_filevault_notice_opens_only_the_fixed_system_settings_url(
         self,
@@ -576,6 +578,7 @@ finally:
             self.assertEqual(window.notification_target, "filevault")
         finally:
             window.close()
+            window.deleteLater()
 
     def test_filevault_warning_preserves_pending_update_notice(self) -> None:
         """
@@ -607,6 +610,7 @@ finally:
             self.assertTrue(window.notification.isHidden())
         finally:
             window.close()
+            window.deleteLater()
 
     def test_window_cleanup_continues_after_one_resource_fails(self) -> None:
         """
@@ -635,6 +639,7 @@ finally:
         finally:
             window.model.close()
             window.close()
+            window.deleteLater()
 
     def test_developer_filevault_preview_preserves_real_status(self) -> None:
         """
@@ -677,6 +682,7 @@ finally:
             self.assertEqual(window.notification_target, "filevault")
         finally:
             window.close()
+            window.deleteLater()
 
     def test_filevault_preview_is_only_available_in_developer_mode(
         self,
@@ -699,6 +705,7 @@ finally:
             self.assertFalse(window.filevault_preview)
         finally:
             window.close()
+            window.deleteLater()
 
 
 if __name__ == "__main__":

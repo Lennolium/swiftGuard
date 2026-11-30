@@ -543,6 +543,7 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertTrue(window.model.alarm)
         finally:
             window.close()
+            window.deleteLater()
 
     def test_native_policy_and_password_only_access_control(self) -> None:
         """
@@ -686,6 +687,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertFalse(window.notification.isVisible())
         finally:
             window.close()
+            window.deleteLater()
 
     def test_owner_capability_check_reports_missing_password(self) -> None:
         """
@@ -756,6 +758,7 @@ class AuthenticationTests(unittest.TestCase):
                 window.tray_ready = False
         finally:
             window.close()
+            window.deleteLater()
 
     def test_authentication_recovery_keeps_window_visible_briefly(
         self,
@@ -784,6 +787,7 @@ class AuthenticationTests(unittest.TestCase):
         finally:
             window.tray_ready = False
             window.close()
+            window.deleteLater()
 
     def test_opt_out_is_blocked_until_incident_is_defused(self) -> None:
         """
@@ -828,6 +832,7 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertFalse(store.preferences.require_auth)
         finally:
             window.close()
+            window.deleteLater()
 
     def test_native_quit_and_window_close_use_model_guard(self) -> None:
         """
@@ -866,6 +871,7 @@ class AuthenticationTests(unittest.TestCase):
         finally:
             window.exit_on_close = False
             window.close()
+            window.deleteLater()
 
     def test_expired_banner_cannot_be_dismissed_or_opted_out_without_auth(
         self,
@@ -900,6 +906,7 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertFalse(window.require_defuse_auth.isChecked())
         finally:
             window.close()
+            window.deleteLater()
 
 
 if __name__ == "__main__":

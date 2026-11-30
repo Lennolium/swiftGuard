@@ -111,6 +111,7 @@ class UpdateInterfaceTests(unittest.TestCase):
                     self.assertEqual(check.call_count, 3)
             finally:
                 window.close()
+                window.deleteLater()
             restored = ConfigurationStore(path, passwords)
             self.assertFalse(restored.preferences.check_updates)
             self.assertEqual(restored.preferences.last_update_check, 2 * WEEK)
@@ -137,6 +138,7 @@ class UpdateInterfaceTests(unittest.TestCase):
                     check.assert_called_once()
             finally:
                 window.close()
+                window.deleteLater()
             restored = ConfigurationStore(path, passwords)
             self.assertTrue(restored.preferences.check_updates)
 
@@ -197,6 +199,7 @@ class UpdateInterfaceTests(unittest.TestCase):
             self.assertEqual(window.model.countdown, 3)
         finally:
             window.close()
+            window.deleteLater()
         self.assertFalse(dialog.isVisible())
 
     def test_startup_checks_even_after_recent_attempt_in_both_modes(
@@ -224,6 +227,7 @@ class UpdateInterfaceTests(unittest.TestCase):
                     self.assertFalse(window.updates.initial.isActive())
             finally:
                 window.close()
+                window.deleteLater()
 
     def test_configuration_failure_blocks_requests_and_shutdown_cancels(
         self,
@@ -251,6 +255,7 @@ class UpdateInterfaceTests(unittest.TestCase):
                 stop.assert_called_once()
         finally:
             window.close()
+            window.deleteLater()
 
     def test_new_preferences_are_validated_and_old_schema_defaults(
         self,
@@ -295,6 +300,7 @@ class UpdateInterfaceTests(unittest.TestCase):
             self.assertIn("Version", window.update_status.text())
         finally:
             window.close()
+            window.deleteLater()
 
 
 if __name__ == "__main__":

@@ -94,6 +94,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 self.assertFalse(restored.preferences.countdown_sound)
             finally:
                 window.close()
+                window.deleteLater()
 
     def test_countdown_sound_is_optional_and_stops_without_changing_alarm(
         self,
@@ -134,6 +135,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 self.assertEqual(window.model.outcome, "critical")
         finally:
             window.close()
+            window.deleteLater()
 
     def test_integrity_warning_is_shown_once_without_stopping_countdown(
         self,
@@ -170,6 +172,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 warning.accept()
         finally:
             window.close()
+            window.deleteLater()
 
     def test_startup_warning_reports_blocked_monitoring(self) -> None:
         """
@@ -315,6 +318,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 self.assertTrue(store.failed)
             finally:
                 window.close()
+                window.deleteLater()
 
     def test_integrity_warning_is_localized(self) -> None:
         """
@@ -508,6 +512,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 finally:
                     window.session.helper.enabled = False
                     window.close()
+                    window.deleteLater()
 
     def test_zero_delay_and_defusing_cancel_optional_audio(self) -> None:
         """
@@ -536,6 +541,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 self.assertTrue(stop.called)
         finally:
             window.close()
+            window.deleteLater()
 
 
 if __name__ == "__main__":
