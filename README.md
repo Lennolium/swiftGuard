@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="docs/branding/header-spacer.svg" alt="" width="1" height="130" align="middle"><picture>
+  <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
     <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="106" height="106" align="middle">
-  </picture>
+  </picture><img src="docs/branding/header-spacer.svg" alt="" width="1" height="150" align="middle">
   &nbsp;&nbsp;&nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
@@ -13,13 +13,11 @@
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
-  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Python%20coverage%20snapshot-90.1%25-brightgreen?style=flat-square" alt="Python coverage snapshot: 90.1 percent"></a>
-  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20ARM-91.58%25-brightgreen?style=flat-square" alt="Rust ARM line coverage snapshot: 91.58 percent"></a>
-  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20Intel-91.44%25-brightgreen?style=flat-square" alt="Rust Intel line coverage snapshot: 91.44 percent"></a>
+  <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Coverage-91.9%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 91.9 percent"></a><!-- /ci:coverage -->
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
-  <!-- build:app-size --><a href="#project-status"><img src="https://img.shields.io/badge/App%20size-146.2%20MiB-yellow?style=flat-square" alt="App size: 146.2 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-146.2%20MiB-yellow?style=flat-square" alt="App size: 146.2 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 
@@ -64,7 +62,6 @@
 - [Privacy and network access](#privacy-and-network-access)
 - [Development](#development)
 - [Roadmap](#roadmap)
-- [Project status](#project-status)
 - [Security and code quality](#security-and-code-quality)
 - [Community](#community)
 - [Credits](#credits)
@@ -249,37 +246,21 @@ creates a `.pkg` installer in the `dist/` directory.
 
 &nbsp;
 
-<a id="project-status"></a>
-## Project status
-
-The project has not undergone an independent security review. Feature requests
-and improvements can be discussed in
-[GitHub Discussions](https://github.com/Lennolium/swiftGuard/discussions).
-
-The size badge shows the uncompressed size of the most recently built Apple
-Silicon `.app`, not the repository or installer download size. The build updates
-the size and version badges after verification; size varies by build and
-architecture.
-
-&nbsp;
-
 ## Security and code quality
 
 <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a>
 <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a>
 
-These badges report workflow execution status, not the absence of findings.
-The CI analysis includes advisory scans; review its logs and GitHub code-scanning
-alerts for details.
+<!-- ci:analysis -->
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20security-0%20findings-brightgreen?style=flat-square" alt="Ruff security: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-0%20findings-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Gitleaks-0%20findings-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Pysa-0%20findings-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-0%20findings-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-0%20findings-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
+<!-- /ci:analysis -->
 
-The coverage badges above are **manual snapshots**, not live results. They link
-to the successful main-branch run from November 30, 2026. Python reports
-combined statement and branch coverage (the same on both architectures); Rust
-reports line coverage separately for ARM and Intel. To update the badges,
-download the `coverage-arm64` and `coverage-x86_64` artifacts from a newer
-successful CI run, read `python/coverage.json` (`totals.percent_covered_display`)
-and the line-coverage percentage in `rust/summary.txt` (`TOTAL`), then update
-the values, run links, and date in both READMEs.
+<!-- ci:date -->Coverage and findings are snapshots from CI on 2026-11-30. Coverage combines Python statements and Rust lines, weighted on ARM.<!-- /ci:date -->
 
 The [WHITEPAPER](WHITEPAPER.md) describes the threat model and design
 limits. Release builds run isolated Python and Rust tests with coverage,

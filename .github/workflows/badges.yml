@@ -1,0 +1,98 @@
+name: Update badge snapshots
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: badge-snapshots
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Reject stale results
+        id: freshness
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$RUN_SHA" ]; then
+            echo "Results are for an older revision of main."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download ARM coverage
+        if: steps.freshness.outputs.current == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-arm64
+          path: badge-reports/coverage
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Download analysis counts
+        if: steps.freshness.outputs.current == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analysis-counts
+          path: badge-reports/analysis
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Update README snapshots
+        if: steps.freshness.outputs.current == 'true'
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_DATE: ${{ github.event.workflow_run.created_at }}
+        run: |
+          python3 src/swiftguard/scripts/ci_badges.py \
+            --reports badge-reports --run-id "$RUN_ID" --run-date "${RUN_DATE:0:10}"
+      - name: Open a pull request if metrics changed
+        if: steps.freshness.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- README.md README.de.md; then
+            echo "Badge values did not change."
+            exit 0
+          fi
+          if [ -n "$(gh pr list --state open --limit 100 --json headRefName --jq '.[] | select(.headRefName | startswith("automation/badge-snapshot-")) | .headRefName')" ]; then
+            echo "A badge update pull request is already open."
+            exit 0
+          fi
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$RUN_SHA" ]; then
+            echo "Main changed while the badges were prepared."
+            exit 1
+          fi
+          branch="automation/badge-snapshot-$RUN_ID"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README.de.md
+          git commit -m "Update CI badge snapshots"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Update CI badge snapshots" \
+            --body "Updates coverage and advisory finding counts from CI run $RUN_ID."

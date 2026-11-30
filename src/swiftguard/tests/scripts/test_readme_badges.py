@@ -50,6 +50,7 @@ class ReadmeBadgeTests(unittest.TestCase):
             result = readme.read_text()
             self.assertIn("Version-1.2.3-brightgreen", result)
             self.assertIn("2%20MiB-yellow", result)
+            self.assertIn('href="#installation"', result)
             self.assertTrue(result.startswith("before\n"))
             self.assertTrue(result.endswith("\nafter\n"))
             update_readme(readme, bundle, metadata, "arm64")

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+
+"""Tests for CI badge snapshot generation."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.ci_badges import SCANS, render, update_readmes
+
+
+class CIBadgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name)
+        self.readme = root / "README.md"
+        self.readme.write_text(
+            "<!-- ci:coverage -->old<!-- /ci:coverage -->\n"
+            "<!-- ci:analysis -->old<!-- /ci:analysis -->\n"
+            "<!-- ci:date -->old<!-- /ci:date -->\n"
+        )
+        self.python = root / "python.json"
+        self.rust = root / "rust.json"
+        self.scans = root / "scans.json"
+        self.python.write_text(
+            json.dumps(
+                {"totals": {"covered_lines": 90, "num_statements": 100}}
+            )
+        )
+        self.rust.write_text(
+            json.dumps(
+                {"data": [{"totals": {"lines": {"covered": 40, "count": 50}}}]}
+            )
+        )
+        self.counts = {key: 0 for keys in SCANS.values() for key in keys}
+        self.scans.write_text(json.dumps(self.counts))
+
+    def refresh(self, run_id: str = "123") -> bool:
+        text = render(
+            self.readme,
+            self.python,
+            self.rust,
+            self.scans,
+            run_id,
+            "2026-11-30",
+            "en",
+        )
+        if text is not None:
+            self.readme.write_text(text)
+        return text is not None
+
+    def test_weighted_coverage_findings_and_no_repeat_pr(self) -> None:
+        self.counts["Trivy Cargo.lock"] = 2
+        self.scans.write_text(json.dumps(self.counts))
+        self.assertTrue(self.refresh())
+        text = self.readme.read_text()
+        self.assertIn("Coverage-86.7%25", text)
+        self.assertIn("Trivy-2%20findings-yellow", text)
+        self.assertIn("Semgrep-0%20findings-brightgreen", text)
+        self.assertFalse(self.refresh("456"))
+        self.assertEqual(self.readme.read_text(), text)
+
+    def test_incomplete_or_invalid_reports_are_rejected(self) -> None:
+        original = self.readme.read_text()
+        del self.counts["Semgrep"]
+        self.scans.write_text(json.dumps(self.counts))
+        with self.assertRaises(ValueError):
+            self.refresh()
+        self.assertEqual(self.readme.read_text(), original)
+        self.counts["Semgrep"] = -1
+        self.scans.write_text(json.dumps(self.counts))
+        with self.assertRaises(ValueError):
+            self.refresh()
+        self.assertEqual(self.readme.read_text(), original)
+        with self.assertRaises(ValueError):
+            self.refresh("bad/id")
+        for invalid in (True, 1.5, "1"):
+            self.counts["Semgrep"] = invalid
+            self.scans.write_text(json.dumps(self.counts))
+            with self.assertRaises(ValueError):
+                self.refresh()
+        self.scans.write_text('{"Semgrep": 0, "Semgrep": 1}')
+        with self.assertRaisesRegex(ValueError, "Duplicate report key"):
+            self.refresh()
+
+    def test_validate_both_readmes_before_writing(self) -> None:
+        root = Path(self.temporary.name)
+        second = root / "README.de.md"
+        second.write_text("invalid")
+        for path, target in (
+            (self.python, root / "reports/coverage/python/coverage.json"),
+            (self.rust, root / "reports/coverage/rust/coverage.json"),
+            (self.scans, root / "reports/analysis/counts.json"),
+        ):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(path.read_text())
+        original = self.readme.read_text()
+        with self.assertRaises(ValueError):
+            update_readmes(
+                ((self.readme, "en"), (second, "de")),
+                root / "reports",
+                "123",
+                "2026-11-30",
+            )
+        self.assertEqual(self.readme.read_text(), original)
+
+
+if __name__ == "__main__":
+    unittest.main()

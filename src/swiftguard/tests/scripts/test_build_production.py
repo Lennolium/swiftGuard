@@ -264,7 +264,21 @@ class ProductionBuildTests(unittest.TestCase):
                 patch.object(build.shutil, "which", return_value="/tool"),
                 patch.object(build, "run", side_effect=execute),
             ):
-                build.run_release_analysis("arm64", helper)
+                counts: dict[str, int] = {}
+                build.run_release_analysis("arm64", helper, counts)
+            self.assertEqual(
+                counts,
+                {
+                    "Ruff security": 0,
+                    "Semgrep": 0,
+                    "Gitleaks dir": 0,
+                    "Pysa (scoped models)": 0,
+                    "PMD CPD python": 0,
+                    "PMD CPD rust": 0,
+                    "Trivy Python environment": 0,
+                    "Trivy Cargo.lock": 0,
+                },
+            )
             self.assertEqual(len(calls), 9)
             self.assertIn("--exit-zero", calls[0])
             self.assertIn("--no-fix", calls[0])
