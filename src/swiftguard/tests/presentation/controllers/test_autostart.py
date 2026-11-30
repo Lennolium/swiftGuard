@@ -84,6 +84,7 @@ class AutostartInterfaceTests(unittest.TestCase):
                 self.assertFalse(window.autostart.isEnabled())
             finally:
                 window.close()
+                window.deleteLater()
             service.stop.assert_called_once()
 
     def test_unavailable_or_unsafe_registration_is_not_overwritten(
@@ -109,6 +110,7 @@ class AutostartInterfaceTests(unittest.TestCase):
                     service.set_enabled.assert_not_called()
                 finally:
                     window.close()
+                    window.deleteLater()
 
     def test_existing_legacy_opt_in_is_migrated_without_checkbox_changes(
         self,
@@ -137,6 +139,7 @@ class AutostartInterfaceTests(unittest.TestCase):
                 self.assertTrue(window.autostart.isEnabled())
             finally:
                 window.close()
+                window.deleteLater()
 
 
 if __name__ == "__main__":

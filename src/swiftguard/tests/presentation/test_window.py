@@ -36,6 +36,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (
     QByteArray,
+    QCoreApplication,
     QEvent,
     QPoint,
     QPointF,
@@ -68,6 +69,7 @@ from PySide6.QtWidgets import (
     QStyleOptionViewItem,
     QSystemTrayIcon,
 )
+from shiboken6 import isValid
 
 from core.platform.helper import HelperService
 from core.protection.model import Rule
@@ -134,6 +136,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
         """
 
         cls.app = QApplication.instance() or QApplication([])
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         cls.app.setStyle("Fusion")
 
     def setUp(self) -> None:
@@ -165,6 +168,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.controller.close()
         self.controller.deleteLater()
         self.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertFalse(isValid(self.controller))
 
     def test_helper_controls_are_localized_and_inert_in_fixtures(
         self,
@@ -3559,6 +3564,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
             self.assertEqual(window.theme, "default_light")
         finally:
             window.close()
+            window.deleteLater()
 
     def test_old_classic_selections_resolve_to_adaptive_classic(self) -> None:
         """
@@ -3582,6 +3588,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 )
             finally:
                 window.close()
+                window.deleteLater()
 
     def test_high_contrast_palette_meets_text_and_boundary_targets(
         self,

@@ -390,6 +390,7 @@ class USBMonitorTests(unittest.TestCase):
                 window.model.defuse()
         finally:
             window.close()
+            window.deleteLater()
 
     def test_all_sensor_ui_header_and_independent_failures(self) -> None:
         """
