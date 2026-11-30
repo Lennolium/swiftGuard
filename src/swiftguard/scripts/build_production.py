@@ -835,7 +835,12 @@ def run_release_tests(
     )
 
 
-def analysis_summary(machine: str, label: str, details: list[str]) -> None:
+def analysis_summary(
+    machine: str,
+    label: str,
+    details: list[str],
+    counts: dict[str, int] | None = None,
+) -> None:
     """
     Distinguish advisory findings from clean, successful analysis.
 
@@ -845,10 +850,16 @@ def analysis_summary(machine: str, label: str, details: list[str]) -> None:
     :type label: str
     :param details: Safe metadata, never secrets or source text.
     :type details: list[str]
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
     :return: None.
     :rtype: None
     """
 
+    if counts is not None:
+        if label in counts:
+            raise ValueError(f"Duplicate analysis result: {label}")
+        counts[label] = len(details)
     status = "WARN" if details else "PASS"
     progress(
         machine,
@@ -859,7 +870,12 @@ def analysis_summary(machine: str, label: str, details: list[str]) -> None:
         print(f"  {' '.join(detail.split())}", flush=True)
 
 
-def report_secrets(machine: str, command: list[str], base: Path) -> None:
+def report_secrets(
+    machine: str,
+    command: list[str],
+    base: Path,
+    counts: dict[str, int] | None = None,
+) -> None:
     """
     Display Gitleaks locations without exposing matched text or secrets.
 
@@ -869,6 +885,8 @@ def report_secrets(machine: str, command: list[str], base: Path) -> None:
     :type command: list[str]
     :param base: Snapshot or repository root.
     :type base: pathlib.Path
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
     :return: None.
     :rtype: None
     """
@@ -883,7 +901,7 @@ def report_secrets(machine: str, command: list[str], base: Path) -> None:
             f"{path}:{finding['StartLine']} "
             f"[{finding['RuleID']}] (secret redacted)"
         )
-    analysis_summary(machine, f"Gitleaks {command[1]}", details)
+    analysis_summary(machine, f"Gitleaks {command[1]}", details, counts)
 
 
 def prepare_analysis_environment(machine: str) -> Path:
@@ -927,7 +945,72 @@ def prepare_analysis_environment(machine: str) -> Path:
     return analysis_bin
 
 
-def run_release_analysis(machine: str, helper_root: Path) -> None:
+def run_secret_analysis(
+    machine: str, counts: dict[str, int] | None = None
+) -> None:
+    """
+    Scan the repository snapshot and available Git history for secrets.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
+    :return: None.
+    :rtype: None
+    """
+
+    from scripts.scan_sources import stage_scan_sources
+
+    progress(machine, "Scanning nonignored repository files with Gitleaks")
+    repository = ROOT.parent.parent
+    secret_options = [
+        "--config",
+        str(ROOT / "scripts/analysis/gitleaks.toml"),
+        "--redact",
+        "--no-banner",
+        "--no-color",
+        "--ignore-gitleaks-allow",
+        "--exit-code",
+        "0",
+        "--report-format",
+        "json",
+        "--report-path",
+        "-",
+    ]
+    with tempfile.TemporaryDirectory(
+        prefix="swiftguard-secrets-"
+    ) as directory:
+        snapshot = Path(directory)
+        stage_scan_sources(repository, snapshot)
+        report_secrets(
+            machine,
+            ["gitleaks", "dir", *secret_options, str(snapshot)],
+            snapshot,
+            counts,
+        )
+    if (repository / ".git").exists():
+        progress(machine, "Scanning all local Git history with Gitleaks")
+        report_secrets(
+            machine,
+            [
+                "gitleaks",
+                "git",
+                "--log-opts=--all",
+                *secret_options,
+                str(repository),
+            ],
+            repository,
+            counts,
+        )
+    else:
+        progress(
+            machine, "Git history scan unavailable: no repository initialized"
+        )
+
+
+def run_release_analysis(
+    machine: str, helper_root: Path, counts: dict[str, int] | None = None
+) -> None:
     """
     Run advisory checks before release assembly.
 
@@ -935,6 +1018,8 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
     :type machine: str
     :param helper_root: Sibling helper source directory.
     :type helper_root: pathlib.Path
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
     :return: None.
     :rtype: None
     """
@@ -984,7 +1069,7 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
         details.append(
             f"{item['filename']}:{location['row']} [{item['code']}]"
         )
-    analysis_summary(machine, "Ruff security", details)
+    analysis_summary(machine, "Ruff security", details, counts)
     progress(
         machine, "Checking Python and Rust security patterns with Semgrep"
     )
@@ -1021,52 +1106,8 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
         details.append(
             f"{item['path']}:{location['line']} [{item['check_id']}]"
         )
-    analysis_summary(machine, "Semgrep", details)
-    from scripts.scan_sources import stage_scan_sources
-
-    progress(machine, "Scanning nonignored repository files with Gitleaks")
-    repository = ROOT.parent.parent
-    secret_options = [
-        "--config",
-        str(ROOT / "scripts/analysis/gitleaks.toml"),
-        "--redact",
-        "--no-banner",
-        "--no-color",
-        "--ignore-gitleaks-allow",
-        "--exit-code",
-        "0",
-        "--report-format",
-        "json",
-        "--report-path",
-        "-",
-    ]
-    with tempfile.TemporaryDirectory(
-        prefix="swiftguard-secrets-"
-    ) as directory:
-        snapshot = Path(directory)
-        stage_scan_sources(repository, snapshot)
-        report_secrets(
-            machine,
-            ["gitleaks", "dir", *secret_options, str(snapshot)],
-            snapshot,
-        )
-    if (repository / ".git").exists():
-        progress(machine, "Scanning all local Git history with Gitleaks")
-        report_secrets(
-            machine,
-            [
-                "gitleaks",
-                "git",
-                "--log-opts=--all",
-                *secret_options,
-                str(repository),
-            ],
-            repository,
-        )
-    else:
-        progress(
-            machine, "Git history scan unavailable: no repository initialized"
-        )
+    analysis_summary(machine, "Semgrep", details, counts)
+    run_secret_analysis(machine, counts)
     progress(machine, "Analyzing Python data flows with Pysa")
     findings = json_findings(
         run(
@@ -1094,7 +1135,33 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
             f"{item['path']}:{item['line']} [{item['code']}]"
             for item in findings
         ],
+        counts,
     )
+    run_duplication_analysis(machine, sources, helper_root, counts)
+    run_dependency_analysis(machine, helper_root, counts)
+
+
+def run_duplication_analysis(
+    machine: str,
+    sources: list[str],
+    helper_root: Path,
+    counts: dict[str, int] | None = None,
+) -> None:
+    """
+    Check Python and Rust sources for duplication.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param sources: Python source paths.
+    :type sources: list[str]
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
+    :return: None.
+    :rtype: None
+    """
+
     progress(machine, "Checking Python and Rust duplication with PMD CPD")
     for language, directories, cwd in (
         ("python", sources, ROOT),
@@ -1125,7 +1192,26 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
                 for row in rows[1:]
                 if row
             ],
+            counts,
         )
+
+
+def run_dependency_analysis(
+    machine: str, helper_root: Path, counts: dict[str, int] | None = None
+) -> None:
+    """
+    Scan Python and Rust dependencies for vulnerabilities.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
+    :return: None.
+    :rtype: None
+    """
+
     progress(machine, "Scanning Python and Rust dependencies with Trivy")
     packages = run(
         [sys.executable, "-B", "-m", "pip", "list", "--format=freeze"],
@@ -1168,7 +1254,7 @@ def run_release_analysis(machine: str, helper_root: Path) -> None:
             scope = (
                 "Python environment" if target != helper_root else "Cargo.lock"
             )
-            analysis_summary(machine, f"Trivy {scope}", details)
+            analysis_summary(machine, f"Trivy {scope}", details, counts)
 
 
 def main() -> int:

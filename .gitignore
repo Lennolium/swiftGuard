@@ -40,7 +40,6 @@ __pycache__/
 dist/
 /concepts.zip
 /src.zip
-/README.beautified-preview.md
 /build/
 
 # Application-local outputs

@@ -82,7 +82,7 @@ def update_readme(
         size_mib = round(size / (1024 * 1024), 1)
         size_label = quote(f"{size_mib:g} MiB", safe="")
         replacements["app-size"] = (
-            '<a href="#project-status"><img src="https://img.shields.io/'
+            '<a href="#installation"><img src="https://img.shields.io/'
             f'badge/App%20size-{size_label}-yellow?style=flat-square" '
             f'alt="App size: {size_mib:g} MiB"></a>'
         )

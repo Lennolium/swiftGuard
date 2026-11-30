@@ -114,4 +114,11 @@ jobs:
         working-directory: src/swiftguard
         run: |
           .venv-python315/bin/python -B -c \
-            'from scripts.build_production import ROOT, run_release_analysis; run_release_analysis("arm64", ROOT.parent / "swiftguardhelper")'
+            'import json; from pathlib import Path; from scripts.build_production import ROOT, run_release_analysis; counts = {}; run_release_analysis("arm64", ROOT.parent / "swiftguardhelper", counts); out = ROOT.parent.parent / "build" / "analysis" / "counts.json"; out.parent.mkdir(parents=True, exist_ok=True); out.write_text(json.dumps(counts))'
+      - name: Save analysis counts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analysis-counts
+          path: build/analysis/counts.json
+          if-no-files-found: error
+          retention-days: 14

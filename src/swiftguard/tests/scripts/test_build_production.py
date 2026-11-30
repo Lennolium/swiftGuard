@@ -264,7 +264,21 @@ class ProductionBuildTests(unittest.TestCase):
                 patch.object(build.shutil, "which", return_value="/tool"),
                 patch.object(build, "run", side_effect=execute),
             ):
-                build.run_release_analysis("arm64", helper)
+                counts: dict[str, int] = {}
+                build.run_release_analysis("arm64", helper, counts)
+            self.assertEqual(
+                counts,
+                {
+                    "Ruff security": 0,
+                    "Semgrep": 0,
+                    "Gitleaks dir": 0,
+                    "Pysa (scoped models)": 0,
+                    "PMD CPD python": 0,
+                    "PMD CPD rust": 0,
+                    "Trivy Python environment": 0,
+                    "Trivy Cargo.lock": 0,
+                },
+            )
             self.assertEqual(len(calls), 9)
             self.assertIn("--exit-zero", calls[0])
             self.assertIn("--no-fix", calls[0])
@@ -328,6 +342,57 @@ class ProductionBuildTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "Missing analysis tool"),
             ):
                 build.run_release_analysis("arm64", helper)
+
+            counts = {}
+            with patch.object(
+                build,
+                "run",
+                side_effect=[
+                    "lines,tokens,occurrences\n12,100,2,a.py,b.py\n",
+                    "lines,tokens,occurrences\n",
+                ],
+            ):
+                build.run_duplication_analysis(
+                    "arm64", ["core"], helper, counts
+                )
+            self.assertEqual(counts, {"PMD CPD python": 1, "PMD CPD rust": 0})
+            with (
+                patch.object(build, "run", return_value="invalid"),
+                self.assertRaisesRegex(ValueError, "Invalid PMD CPD report"),
+            ):
+                build.run_duplication_analysis("arm64", ["core"], helper)
+
+            vulnerability = {
+                "Target": "fixture",
+                "Vulnerabilities": [
+                    {
+                        "PkgName": "example",
+                        "InstalledVersion": "1.0",
+                        "VulnerabilityID": "CVE-2000-0000",
+                        "Severity": "HIGH",
+                    }
+                ],
+            }
+            counts = {}
+            with patch.object(
+                build,
+                "run",
+                side_effect=[
+                    "example==1.0\n",
+                    json.dumps({"Results": [vulnerability]}),
+                    '{"Results": []}',
+                ],
+            ):
+                build.run_dependency_analysis("arm64", helper, counts)
+            self.assertEqual(
+                counts,
+                {"Trivy Python environment": 1, "Trivy Cargo.lock": 0},
+            )
+            with (
+                patch.object(build, "run", side_effect=["", "invalid"]),
+                self.assertRaises(ValueError),
+            ):
+                build.run_dependency_analysis("arm64", helper)
 
     def test_incompatible_dependencies_stop_before_formatting(self) -> None:
         """
