@@ -78,7 +78,11 @@ class VolumeOverride:
         :rtype: None
         """
 
-        if type(percent) is not int or not 0 <= percent <= 100:
+        if (
+            not isinstance(percent, int)
+            or isinstance(percent, bool)
+            or not 0 <= percent <= 100
+        ):
             raise ValueError("Invalid countdown volume")
         if self._active:
             raise RuntimeError("Volume override already active")

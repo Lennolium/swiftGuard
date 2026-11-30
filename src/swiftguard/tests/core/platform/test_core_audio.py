@@ -83,7 +83,7 @@ class CoreAudioTests(unittest.TestCase):
         with (
             patch.object(self.audio, "_uint", side_effect=uint),
             patch.object(self.audio, "_array", side_effect=array),
-            patch.object(self.audio, "uid", side_effect=lambda n: str(n)),
+            patch.object(self.audio, "uid", side_effect=str),
         ):
             self.assertEqual(self.audio.outputs(), ([(1, "1")], 4))
 

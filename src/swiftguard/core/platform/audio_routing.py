@@ -145,30 +145,50 @@ class AudioWorker(QObject):
             generation, volume, available, default = request
             if not generation or not self._current(generation):
                 continue
-            uid = default
-            try:
-                core = CoreAudio()
-                candidates, _ = core.outputs()
-                uid = next(
-                    (name for _, name in candidates if name in available),
-                    default,
-                )
-                device = core.device_for_uid(uid)
-                if volume is not None and self._current(generation):
-                    override = VolumeOverride(core.controls(device))
-                    override.apply(volume)
-            except Exception:
-                LOGGER.warning(
-                    "Countdown audio device setup failed", exc_info=True
-                )
-                if override is not None:
-                    override.restore()
-                override = None
+            uid, override = self._prepare(
+                generation, volume, available, default
+            )
             if self._current(generation):
                 self.ready.emit(generation, uid)
             elif override is not None:
                 override.restore()
                 override = None
+
+    def _prepare(
+        self,
+        generation: int,
+        volume: int | None,
+        available: tuple[str, ...],
+        default: str,
+    ) -> tuple[str, VolumeOverride | None]:
+        """
+        Select an output and attempt the optional volume transaction.
+
+        :return: Selected UID and an active override, if successful.
+        :rtype: tuple[str, VolumeOverride | None]
+        """
+
+        uid = default
+        override: VolumeOverride | None = None
+        try:
+            core = CoreAudio()
+            candidates, _ = core.outputs()
+            uid = next(
+                (name for _, name in candidates if name in available),
+                default,
+            )
+            device = core.device_for_uid(uid)
+            if volume is not None and self._current(generation):
+                override = VolumeOverride(core.controls(device))
+                override.apply(volume)
+        except Exception:
+            LOGGER.warning(
+                "Countdown audio device setup failed", exc_info=True
+            )
+            if override is not None:
+                override.restore()
+            override = None
+        return uid, override
 
 
 class RoutedSoundPlayer(QObject):

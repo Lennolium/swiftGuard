@@ -222,7 +222,11 @@ def countdown_volume(value: object) -> int | None:
 
     if value is None:
         return None
-    if type(value) is not int or not 0 <= value <= 100:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 0 <= value <= 100
+    ):
         raise ValueError("Invalid countdown volume")
     return value
 

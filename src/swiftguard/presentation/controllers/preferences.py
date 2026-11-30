@@ -217,7 +217,11 @@ class PreferencesController(QObject):
         if self.loading:
             return
         value = self.window.countdown_volume.currentData()
-        if type(value) is not int or not -1 <= value <= 100:
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not -1 <= value <= 100
+        ):
             raise ValueError("Invalid countdown volume selection")
         self.writer.edit(countdown_volume=None if value == -1 else value)
 
