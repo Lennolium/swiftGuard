@@ -121,6 +121,14 @@ Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
 
+The `CodeQL` workflow analyzes Python, Actions and manually compiled Swift.
+It uploads code-scanning results only when the repository variable
+`CODEQL_ADVANCED_UPLOAD` is set to `true` and GitHub's default CodeQL setup
+is disabled. Otherwise its results are validation only; the Swift SARIF is
+available as an Actions artifact. The Swift analysis includes a generated
+copy of installer helpers, so some locations can point to
+`build/codeql/helpers.swift` rather than the tracked installer source.
+
 `Draft signed release` is manually dispatched on `main`. It builds and tests
 each architecture separately, using the existing release checks and pinned
 signing identities. Both builds must succeed before a second job verifies
@@ -172,11 +180,15 @@ secrets until the workflow and runner trust have been reviewed.
 Prepare a release on a clean local branch first. Allocate the version/build
 once with `prepare_metadata`, commit its changes and a dated changelog section
 of the form `## [1.2.3] - YYYY-MM-DD`, and merge the reviewed commit to
-`main`. Only after CI passes, create and push an annotated `v1.2.3` tag on
-that exact commit. Dispatch the workflow from `main` with `1.2.3`; it requires
-the tag to match `main`, checks the version, and refuses inconsistent source
-metadata. The builder's `--use-existing-metadata` option uses that committed
-version/build/date instead of incrementing it independently on each runner.
+`main`. After CI passes, dispatch the workflow from `main` with `1.2.3`.
+It checks the version and refuses inconsistent source metadata. Once both
+builds and checksum verification succeed, it creates an annotated `v1.2.3`
+tag on the tested commit before creating the draft. It refuses to move an
+existing tag and checks that `main` still points to the tested commit before
+creating the tag. This check and tag creation are not atomic; avoid merging
+changes to `main` while a release is running. The builder's
+`--use-existing-metadata` option uses the committed version/build/date instead
+of incrementing it independently on each runner.
 Review the draft, both package identities, signed checksums and release notes
 before publication. Configure tag protection to prevent subsequent tag moves.
 GitHub's Intel-hosted macOS runners have a published retirement schedule;
@@ -191,12 +203,7 @@ For example, to allocate version `1.2.3` from `src/swiftguard/`:
 
 This modifies `release-metadata.json` and first-party version headers. Review
 and commit those changes along with the changelog; do not run it twice for the
-same release. From the reviewed `main` commit, tag and push only after checks:
-
-```bash
-git tag -a v1.2.3 -m "Release swiftGuard 1.2.3"
-git push origin v1.2.3
-```
+same release. The release workflow creates the version tag after its checks.
 
 When `.venv-python315` is absent, `build.command` uses an installed
 `python3.15` to create it and installs `requirements-build.txt`. With source

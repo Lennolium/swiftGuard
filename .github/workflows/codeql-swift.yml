@@ -1,0 +1,92 @@
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "27 3 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: codeql-swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upload-configuration:
+    name: Verify CodeQL uploads
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require advanced upload on main
+        env:
+          CODEQL_ADVANCED_UPLOAD: ${{ vars.CODEQL_ADVANCED_UPLOAD }}
+        run: |
+          if [ "$CODEQL_ADVANCED_UPLOAD" != true ]; then
+            echo "::error::CodeQL uploads are disabled; review the advanced setup."
+            exit 1
+          fi
+  swift:
+    name: Analyze Swift
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          languages: swift
+          build-mode: manual
+      - name: Compile Swift components without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/codeql
+          python3 -c 'from pathlib import Path; t=Path("src/swiftguard/deployment/pkg/Install.swift").read_text(); marker="\ndo {\n    let arguments = Array(CommandLine.arguments"; assert t.count(marker)==1; Path("build/codeql/helpers.swift").write_text(t.split(marker)[0])'
+          ln -s ../../src/swiftguard/deployment/Maintenance.swift build/codeql/main.swift
+          xcrun swiftc -O -target arm64-apple-macosx13.0 -whole-module-optimization -framework SystemConfiguration src/swiftguard/deployment/pkg/Install.swift -o build/codeql/installer
+          xcrun swiftc -O -target arm64-apple-macosx14.0 build/codeql/helpers.swift build/codeql/main.swift -o build/codeql/maintenance
+      - name: Analyze Swift
+        uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          category: /language:swift
+          upload: ${{ vars.CODEQL_ADVANCED_UPLOAD == 'true' }}
+          output: ${{ runner.temp }}/codeql-swift-results
+      - name: Save Swift analysis for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codeql-swift-validation
+          path: ${{ runner.temp }}/codeql-swift-results/
+          if-no-files-found: error
+          retention-days: 7
+  interpreted:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - name: Analyze
+        uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ vars.CODEQL_ADVANCED_UPLOAD == 'true' }}
