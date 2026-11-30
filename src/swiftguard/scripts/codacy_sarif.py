@@ -82,6 +82,11 @@ def prepare(report: dict[str, Any]) -> dict[str, Any]:
                     "partialFingerprints",
                 }:
                     raise ValueError("Unsupported SARIF result metadata")
+                # GitHub must calculate its own line hash from source.
+                if "partialFingerprints" in item:
+                    item["partialFingerprints"].pop(
+                        "primaryLocationLineHash", None
+                    )
                 locations = item["locations"]
                 if not locations:
                     raise ValueError("SARIF result has no location")

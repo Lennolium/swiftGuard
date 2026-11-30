@@ -39,6 +39,10 @@ def fixture(name: str, paths: list[str]) -> dict[str, Any]:
             {
                 "ruleId": "fixture",
                 "message": {"text": path},
+                "partialFingerprints": {
+                    "primaryLocationLineHash": "codacy-hash",
+                    "otherFingerprint": "preserved",
+                },
                 "locations": [
                     {
                         "physicalLocation": {
@@ -95,6 +99,10 @@ class CodacySarifTests(unittest.TestCase):
                 self.assertNotIn(category, found)
                 found[category] = set()
                 for result in run["results"]:
+                    self.assertEqual(
+                        result["partialFingerprints"],
+                        {"otherFingerprint": "preserved"},
+                    )
                     reference = result["locations"][0]["physicalLocation"][
                         "artifactLocation"
                     ]
