@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 
-"""Tests for CI badge snapshot generation."""
+"""
+scripts/test_ci_badges.py: Verify CI badge snapshot generation.
+"""
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-30"
+__status__ = "Development"
 
 import json
 import tempfile
@@ -11,7 +21,18 @@ from scripts.ci_badges import SCANS, render, update_readmes
 
 
 class CIBadgeTests(unittest.TestCase):
+    """
+    Check coverage, findings and README validation.
+    """
+
     def setUp(self) -> None:
+        """
+        Prepare isolated report and README fixtures.
+
+        :return: None.
+        :rtype: None
+        """
+
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         root = Path(self.temporary.name)
@@ -38,6 +59,14 @@ class CIBadgeTests(unittest.TestCase):
         self.scans.write_text(json.dumps(self.counts))
 
     def refresh(self, run_id: str = "123") -> bool:
+        """
+        Apply a snapshot to the fixture README.
+
+        :param run_id: Source workflow run identifier.
+        :return: Whether the README changed.
+        :rtype: bool
+        """
+
         text = render(
             self.readme,
             self.python,
@@ -52,6 +81,13 @@ class CIBadgeTests(unittest.TestCase):
         return text is not None
 
     def test_weighted_coverage_findings_and_no_repeat_pr(self) -> None:
+        """
+        Verify weighted coverage, findings, and idempotence.
+
+        :return: None.
+        :rtype: None
+        """
+
         self.counts["Trivy Cargo.lock"] = 2
         self.scans.write_text(json.dumps(self.counts))
         self.assertTrue(self.refresh())
@@ -63,6 +99,13 @@ class CIBadgeTests(unittest.TestCase):
         self.assertEqual(self.readme.read_text(), text)
 
     def test_incomplete_or_invalid_reports_are_rejected(self) -> None:
+        """
+        Reject invalid results without changing the README.
+
+        :return: None.
+        :rtype: None
+        """
+
         original = self.readme.read_text()
         del self.counts["Semgrep"]
         self.scans.write_text(json.dumps(self.counts))
@@ -86,6 +129,13 @@ class CIBadgeTests(unittest.TestCase):
             self.refresh()
 
     def test_validate_both_readmes_before_writing(self) -> None:
+        """
+        Validate both READMEs before writing either one.
+
+        :return: None.
+        :rtype: None
+        """
+
         root = Path(self.temporary.name)
         second = root / "README.de.md"
         second.write_text("invalid")

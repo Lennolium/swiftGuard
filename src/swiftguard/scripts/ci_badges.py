@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
 
-"""Update README badge snapshots from a successful CI run."""
+"""
+scripts/ci_badges.py: Update README snapshots from a successful CI run.
+"""
 
 from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.34"
+__date__ = "2026-11-30"
+__status__ = "Development"
 
 import argparse
 import json
@@ -23,12 +33,31 @@ RUN_URL = "https://github.com/Lennolium/swiftGuard/actions/runs/"
 
 
 def _integer(value: object, maximum: int) -> int:
+    """
+    Validate a bounded integer without accepting booleans.
+
+    :param value: Untrusted count.
+    :param maximum: Maximum accepted count.
+    :return: Validated count.
+    :rtype: int
+    """
+
     if type(value) is not int or not 0 <= value <= maximum:
         raise ValueError("Invalid CI count")
     return value
 
 
 def _replace(text: str, name: str, content: str) -> str:
+    """
+    Replace exactly one marked badge section.
+
+    :param text: README contents.
+    :param name: Marker name.
+    :param content: Replacement contents.
+    :return: Updated README.
+    :rtype: str
+    """
+
     pattern = rf"(<!-- ci:{name} -->).*?(<!-- /ci:{name} -->)"
     matches = list(re.finditer(pattern, text, re.DOTALL))
     if len(matches) != 1:
@@ -38,6 +67,14 @@ def _replace(text: str, name: str, content: str) -> str:
 
 
 def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """
+    Reject duplicate JSON keys rather than silently accepting them.
+
+    :param pairs: JSON object entries.
+    :return: Object with unique keys.
+    :rtype: dict[str, object]
+    """
+
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
@@ -55,7 +92,20 @@ def render(
     run_date: str,
     language: str,
 ) -> str | None:
-    """Render validated results when displayed metrics change."""
+    """
+    Render validated results when displayed metrics change.
+
+    :param readme: README to update.
+    :param python_report: Python coverage report.
+    :param rust_report: Rust coverage report.
+    :param scan_report: Analysis counts.
+    :param run_id: Source workflow run identifier.
+    :param run_date: Source workflow run date.
+    :param language: README language.
+    :return: Updated text or None if metrics did not change.
+    :rtype: str or None
+    """
+
     if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
         raise ValueError("Invalid CI run ID")
     day = date.fromisoformat(run_date)
@@ -132,7 +182,17 @@ def update_readmes(
     run_id: str,
     run_date: str,
 ) -> None:
-    """Validate all README updates before writing any of them."""
+    """
+    Validate all README updates before writing any of them.
+
+    :param readmes: README paths and languages.
+    :param reports: Downloaded artifact directory.
+    :param run_id: Source workflow run identifier.
+    :param run_date: Source workflow run date.
+    :return: None.
+    :rtype: None
+    """
+
     updates = [
         (
             path,
@@ -154,6 +214,13 @@ def update_readmes(
 
 
 def main() -> None:
+    """
+    Update both README files from downloaded CI artifacts.
+
+    :return: None.
+    :rtype: None
+    """
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
