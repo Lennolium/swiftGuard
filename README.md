@@ -4,7 +4,7 @@
     <source media="(prefers-reduced-motion: reduce)" srcset="src/swiftguard/resources/assets/branding/app-icon.svg">
     <source type="image/png" srcset="docs/branding/swiftguard-sheen-hd.png">
     <img src="src/swiftguard/resources/assets/branding/app-icon.svg" alt="" width="106" height="106" align="middle">
-  </picture><img src="docs/branding/header-spacer.svg" alt="" width="1" height="150" align="middle">
+  </picture><picture><source media="(max-width: 480px)" srcset="docs/branding/header-spacer-mobile.svg"><img src="docs/branding/header-spacer.svg" alt="" width="1" align="middle"></picture>
   &nbsp;&nbsp;&nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
@@ -255,12 +255,12 @@ creates a `.pkg` installer in the `dist/` directory.
 
 <!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20sec-none-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-none-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Gitleaks-none-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Pysa-none-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-none-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-none-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Ruff%20sec-clear-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Semgrep-clear-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Gitleaks-clear-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Pysa-clear-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/PMD%20CPD-clear-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Trivy-clear-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
 <!-- /ci:analysis -->
 <!-- markdownlint-enable MD033 -->
 

@@ -448,8 +448,11 @@ Rejected edits restore the checkbox before encrypted saving.
 Footer exit, window close in normal launches, and Qt/native application quit
 requests use the separate access-authentication gate, even when paused. During
 an active countdown, either the access or defusal opt-in requires authentication
-before quitting. Without an active countdown (including after expiry), quitting
-uses only the separate access preference, as before.
+before quitting. After expiry, while a response is still pending, either opt-in
+also requires authentication; with neither opt-in, quitting is blocked until
+the response finishes or times out. An authenticated exit may still interrupt
+work not yet dispatched to the helper. At other times, quitting uses the
+separate access preference.
 The themed quit confirmation is application-modal but asynchronous: no nested
 `QDialog.exec()` loop. Repeated requests reuse one prompt; rejecting it leaves
 protection active, and accepting it enters the current authentication policy.

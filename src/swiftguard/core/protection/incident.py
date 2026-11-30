@@ -115,6 +115,7 @@ class IncidentLifecycle(QObject):
     acknowledged = Signal()
     countdown_changed = Signal()
     authentication_failed = Signal()
+    shutdown_blocked = Signal()
     shutdown_authorized = Signal()
     access_authorized = Signal()
     protection_toggle_authorized = Signal()
@@ -154,6 +155,8 @@ class IncidentLifecycle(QObject):
         self._touch_id = touch_id
         self._record_transition = record_transition
         self._clock = clock
+        self.response_in_progress: Callable[[], bool] = lambda: False
+        self._dispatching_response = False
         self._closed = False
         self._serial = 0
         self._pending: tuple[int, str | None, Operation] | None = None
@@ -181,6 +184,17 @@ class IncidentLifecycle(QObject):
         """
 
         return self.phase == "countdown"
+
+    @property
+    def response_committed(self) -> bool:
+        """
+        Include the synchronous expiry handoff in the response gate.
+
+        :return: Whether an expired response is in handoff or dispatch.
+        :rtype: bool
+        """
+
+        return self._dispatching_response or self.response_in_progress()
 
     @property
     def outcome(self) -> Literal["critical", "defused"] | None:
@@ -222,7 +236,9 @@ class IncidentLifecycle(QObject):
         :raises ValueError: If the trigger has no protection rule.
         """
 
-        if self._closed or self.active:
+        if self._closed or self.active or self.response_committed:
+            if not self._closed and not self.active:
+                LOGGER.info("Incident coalesced: response in progress")
             return
         if event.rule is None:
             raise ValueError("An incident requires a rule snapshot")
@@ -270,17 +286,21 @@ class IncidentLifecycle(QObject):
                 self.countdown_changed.emit()
             return
         self.timer.stop()
-        self.phase = "expired"
-        self.completed_at = datetime.now()
-        self.response_unacknowledged = True
-        request = ResponseRequest(self.current, self.completed_at)
-        self.response = request
-        self._cancel_authentication()
-        if self._closed:
-            return
-        self._record_transition(request.incident, "expired")
-        if not self._closed:
-            self.response_requested.emit(request)
+        self._dispatching_response = True
+        try:
+            self.phase = "expired"
+            self.completed_at = datetime.now()
+            self.response_unacknowledged = True
+            request = ResponseRequest(self.current, self.completed_at)
+            self.response = request
+            self._cancel_authentication()
+            if self._closed:
+                return
+            self._record_transition(request.incident, "expired")
+            if not self._closed:
+                self.response_requested.emit(request)
+        finally:
+            self._dispatching_response = False
 
     def request(
         self, operation: Operation, *, notice_pending: bool = False
@@ -315,6 +335,15 @@ class IncidentLifecycle(QObject):
             )
         ):
             return
+        if (
+            operation == "quit"
+            and self.response_committed
+            and not self._authentication_required(True)
+            and not self._authentication_required(False)
+        ):
+            LOGGER.warning("Exit rejected: response in progress")
+            self.shutdown_blocked.emit()
+            return
         if operation in ("defuse", "acknowledge"):
             required = (
                 operation == "defuse" or self.outcome == "critical"
@@ -322,7 +351,7 @@ class IncidentLifecycle(QObject):
         else:
             required = self._authentication_required(True) or (
                 operation in ("quit", "toggle_protection")
-                and self.active
+                and (self.active or self.response_committed)
                 and self._authentication_required(False)
             )
         if not required:

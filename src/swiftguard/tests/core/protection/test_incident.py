@@ -327,6 +327,46 @@ class IncidentTests(unittest.TestCase):
             ["persist", "persist", "request"],
         )
 
+    def test_expiry_handoff_blocks_reentrant_quit_and_incident(
+        self,
+    ) -> None:
+        """
+        Protect the response during synchronous expiry callbacks.
+
+        :return: None.
+        :rtype: None
+        """
+
+        lifecycle = self.lifecycle
+        lifecycle.start(self.event)
+        original = lifecycle.current
+        blocked = QSignalSpy(lifecycle.shutdown_blocked)
+        authorized = QSignalSpy(lifecycle.shutdown_authorized)
+        requested = QSignalSpy(lifecycle.response_requested)
+
+        def reenter(incident: Incident, transition: Transition) -> None:
+            """
+            Attempt replacement and quit while recording an expiry.
+
+            :param incident: Incident being recorded.
+            :param transition: Lifecycle transition.
+            :return: None.
+            :rtype: None
+            """
+
+            self.record(incident, transition)
+            if transition == "expired":
+                lifecycle.start(replace(self.event, device="Later device"))
+                lifecycle.request("quit")
+
+        self.storage.side_effect = reenter
+        self.expire()
+        self.assertIs(lifecycle.current, original)
+        self.assertEqual(blocked.count(), 1)
+        self.assertEqual(authorized.count(), 0)
+        self.assertEqual(requested.count(), 1)
+        self.assertFalse(lifecycle.response_committed)
+
     def test_defusal_acknowledgement_preserves_incident_and_history(
         self,
     ) -> None:

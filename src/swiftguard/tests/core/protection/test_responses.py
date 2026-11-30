@@ -275,9 +275,9 @@ class ResponseTests(unittest.TestCase):
             self.app.processEvents()
         self.assertEqual(self.results[-1].reason, "timeout")
 
-    def test_new_incident_and_close_retire_old_results(self) -> None:
+    def test_new_incident_cannot_cancel_committed_response(self) -> None:
         """
-        Ignore callbacks after replacement or application teardown.
+        Preserve the response until completion or owner shutdown.
 
         :return: None.
         :rtype: None
@@ -286,11 +286,15 @@ class ResponseTests(unittest.TestCase):
         self.owner.submit(self.request)
         next_incident = replace(self.incident, identifier="next")
         self.owner.begin(next_incident)
-        self.assertEqual(self.results[-1].reason, "superseded")
-        self.owner.submit(self.request)
         self.owner.submit(ResponseRequest(next_incident, datetime.now()))
+        self.assertEqual(self.adapter.cancelled, 0)
+        self.assertTrue(self.owner.in_progress)
         self.adapter.callbacks[0]("executed", "confirmed")
         self.app.processEvents()
+        self.assertEqual(self.results[-1].status, "executed")
+        self.assertFalse(self.owner.in_progress)
+        self.owner.begin(next_incident)
+        self.owner.submit(ResponseRequest(next_incident, datetime.now()))
         self.assertEqual(self.results[-1].status, "requested")
         before = len(self.results)
         self.owner.close()

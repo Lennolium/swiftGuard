@@ -1809,7 +1809,7 @@ class ProtectionModel(QObject):
             )
         ):
             result = QT_TRANSLATE_NOOP("swiftGuard", "Allowed")
-        elif self.alarm:
+        elif self.alarm or self.incidents.response_committed:
             result = QT_TRANSLATE_NOOP("swiftGuard", "Incident already active")
         elif not (
             switch_loss

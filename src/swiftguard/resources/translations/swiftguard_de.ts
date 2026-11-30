@@ -2560,6 +2560,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Vorfall bereits aktiv</translation>
     </message>
     <message>
+        <source>A protection response is still running. Please wait before quitting.</source>
+        <translation>Eine Schutzreaktion läuft noch. Bitte warte mit dem Beenden.</translation>
+    </message>
+    <message>
         <location filename="../../core/protection/model.py" line="1798"/>
         <source>Recorded only · paused</source>
         <translation>Nur erfasst · pausiert</translation>

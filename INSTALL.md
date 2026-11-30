@@ -313,9 +313,10 @@ or install updates automatically. Opening a release page uses your browser.
 ## Updating an existing installation
 
 Verify each new PKG and its own signed checksums before installing it. A
-running swiftGuard is closed during installation, including active protection;
-the helper is stopped and replaced. If the app cannot close in time,
-installation stops. Current settings, key registrations and the request
+running managed swiftGuard is closed during installation, including active
+protection; the helper is stopped and replaced. Quit an older standalone
+`/Applications/swiftGuard.app` before installing. If the app cannot close in
+time, installation stops. Current settings, key registrations and the request
 journal are intended to be preserved; legacy settings are not migrated.
 Review the installer screens and release notes before proceeding.
 

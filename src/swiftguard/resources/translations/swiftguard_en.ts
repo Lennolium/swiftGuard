@@ -2560,6 +2560,10 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Incident already active</translation>
     </message>
     <message>
+        <source>A protection response is still running. Please wait before quitting.</source>
+        <translation>A protection response is still running. Please wait before quitting.</translation>
+    </message>
+    <message>
         <location filename="../../core/protection/model.py" line="1798"/>
         <source>Recorded only · paused</source>
         <translation>Recorded only · paused</translation>

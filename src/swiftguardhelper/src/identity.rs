@@ -28,7 +28,7 @@ impl Peer {
 ///
 /// # Errors
 /// Returns an error when credentials cannot be obtained or do not agree.
-pub fn peer(stream: &UnixStream) -> Result<Peer> {
+pub fn peer(stream: &impl AsRawFd) -> Result<Peer> {
     let mut uid = 0;
     let mut gid = 0;
     // SAFETY: getpeereid writes two correctly sized output values for a live socket.

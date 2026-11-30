@@ -202,7 +202,7 @@ def build_responses(window: SwiftGuardWindow) -> None:
     window.countdown_sound.setChecked(
         window.session.preferences.preferences.countdown_sound
     )
-    timing.addWidget(window.countdown_sound, 0, Qt.AlignmentFlag.AlignHCenter)
+    timing.addWidget(window.countdown_sound, 0, Qt.AlignmentFlag.AlignLeft)
     window.instant_note = caption("", 12, True)
     window.instant_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
     timing.addWidget(window.instant_note)
