@@ -112,15 +112,18 @@ class PreferenceInterfaceTests(unittest.TestCase):
 
         window = self.window()
         self.assertFalse(window.preferences.writer.pending)
-        window.smtp_host.setText("smtp.example.com")
-        window.smtp_password.setText("fixture-secret")
-        window.countdown_sound.setChecked(True)
-        window.model.set_sensor("USB", False)
-        window.model.save_rule(grace_seconds=5)
+        writer = window.preferences.writer
+        with QSignalBlocker(writer._timer):
+            window.smtp_host.setText("smtp.example.com")
+            window.smtp_password.setText("fixture-secret")
+            window.countdown_sound.setChecked(True)
+            window.model.set_sensor("USB", False)
+            window.model.save_rule(grace_seconds=5)
+        self.assertTrue(writer.pending)
         with patch.object(
             self.store, "update", wraps=self.store.update
         ) as update:
-            QTest.qWait(650)
+            writer._timer.timeout.emit()
             update.assert_called_once()
         restored = ConfigurationStore(self.path, self.passwords).preferences
         self.assertEqual(restored.smtp["smtp_host"], "smtp.example.com")
