@@ -13,6 +13,9 @@
   <p>Überwachung physischer Veränderungen für macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Python%20coverage%20snapshot-90.1%25-brightgreen?style=flat-square" alt="Python-Coverage-Momentaufnahme: 90,1 Prozent"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20ARM-91.58%25-brightgreen?style=flat-square" alt="Rust-ARM-Zeilenabdeckung, Momentaufnahme: 91,58 Prozent"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20Intel-91.44%25-brightgreen?style=flat-square" alt="Rust-Intel-Zeilenabdeckung, Momentaufnahme: 91,44 Prozent"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
@@ -74,7 +77,7 @@
 
 - **Überwachung:** USB-, Bluetooth-, WLAN- und Stromänderungen kontinuierlich beobachten.
 - **Freigaben:** Vertrauenswürdige Geräte und Netzwerke freigeben und Dead-Man-Switches einrichten.
-- **Schutzreaktionen:** Countdown und eine Reaktion wie Herunterfahren oder Bildschirmsperre wählen, optional mit E-Mail-Benachrichtigung, Webcam-Foto und Dateischreddern.
+- **Schutzreaktionen:** Countdown und eine Reaktion wie Herunterfahren oder Ruhezustand wählen, optional mit E-Mail-Benachrichtigung, Webcam-Foto und Dateischreddern.
 - **Anpassbar:** Biometrische Authentifizierung, Tastenkürzel und Countdown-Töne konfigurieren.
 - **Ressourcenschonend:** Auf geringen Ressourcenverbrauch für gute Leistung und Akkulaufzeit ausgelegt.
 - **Unauffällig:** Läuft in der macOS-Menüleiste und hält Unterbrechungen gering.
@@ -98,15 +101,15 @@ Einige Gründe, swiftGuard zu nutzen:
   zeigt, warum ein entsperrter Computer an einem öffentlichen Ort verwundbar
   sein kann.
 - **Ein entfernbares Anwesenheitssignal:** Ein vertrauenswürdiges USB-Gerät lässt sich als
-  Dead-Man-Switch einrichten. Bei seiner Trennung kann swiftGuard einen
-  Countdown starten und die gewählte Reaktion anfordern.
+  Dead-Man-Switch einrichten. Bei seiner Trennung startet swiftGuard einen
+  Countdown und führt die gewählte Reaktion aus.
 - **Verwaltete Umgebungen:** Die Überwachung kann bestehende physische
   Sicherheitsmaßnahmen ergänzen, auch auf einem Mac als Server. Sie ersetzt
   keine Zugriffskontrollen und stellt keine regulatorische Konformität her.
 
 > **Tipp:** Befestige ein USB-Gerät mit einem Kabel an dir und richte es als
 > Dead-Man-Switch ein. Wenn du ausgeraubt oder anderweitig von deinem Mac
-> getrennt wirst, fordert swiftGuard die konfigurierte Reaktion an.
+> getrennt wirst, führt swiftGuard die konfigurierte Reaktion aus.
 
 &nbsp;
 
@@ -278,6 +281,23 @@ Prüfung; die Größe variiert je nach Build und Architektur.
 &nbsp;
 
 ## Sicherheit und Codequalität
+
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Status der CI-Prüfungen auf Main"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Status des CodeQL-Workflows auf Main"></a>
+
+Die Badges zeigen den Ausführungsstatus der Workflows, nicht das Fehlen von
+Befunden. Die CI-Analyse umfasst nicht blockierende Scans; Details stehen in den
+Logs und den Code-Scanning-Meldungen auf GitHub.
+
+Die Coverage-Badges oben sind **manuelle Momentaufnahmen**, keine Live-Werte.
+Sie verweisen auf den erfolgreichen Main-Branch-Lauf vom 30. November 2026.
+Python zeigt die kombinierte Anweisungs- und Zweigabdeckung (auf beiden
+Architekturen gleich); Rust zeigt die Zeilenabdeckung getrennt für ARM und
+Intel. Zum Aktualisieren die Artefakte `coverage-arm64` und `coverage-x86_64`
+eines neueren erfolgreichen CI-Laufs herunterladen, in `python/coverage.json`
+den Wert `totals.percent_covered_display` und in `rust/summary.txt` die
+Zeilenabdeckung bei `TOTAL` ablesen und Werte, Links und Datum in beiden READMEs
+anpassen.
 
 Das [WHITEPAPER](WHITEPAPER.md) beschreibt Bedrohungsmodell und
 Designgrenzen. Release-Builds führen isolierte Python- und Rust-Tests mit
