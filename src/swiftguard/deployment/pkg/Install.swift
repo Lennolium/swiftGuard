@@ -544,15 +544,15 @@ func stopRunningApplications(executablePaths: Set<String>) throws {
     }
 }
 func requireLegacyApplicationStopped(_ legacy: String) throws {
-    var st = stat()
-    if lstat(legacy, &st) == 0 {
-        if st.st_mode & S_IFMT == S_IFDIR {
+    var entry = stat()
+    if lstat(legacy, &entry) == 0 {
+        if entry.st_mode & S_IFMT == S_IFDIR {
             let legacyExecutable = legacy + "/Contents/MacOS/swiftGuard"
             let resolved = URL(fileURLWithPath: legacyExecutable).resolvingSymlinksInPath().path
             try require(try runningApplicationPIDs([resolved]).isEmpty,
                         "Quit the existing Applications/swiftGuard.app and retry installation")
         } else {
-            try require(st.st_mode & S_IFMT == S_IFLNK, "Unexpected Applications entry")
+            try require(entry.st_mode & S_IFMT == S_IFLNK, "Unexpected Applications entry")
         }
     } else {
         try require(errno == ENOENT, "Cannot inspect existing Applications app")
