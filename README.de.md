@@ -144,12 +144,22 @@ Für den manuellen Download und die Prüfung:
    gpg --import ~/Downloads/swiftguard-release-key.asc
    gpg --fingerprint
    gpg --verify SHA256SUMS.asc SHA256SUMS
-   shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   Der Schlüsseldateiname ist ein Beispiel. Prüfe, ob die Signatur zum
-   unabhängig authentifizierten Schlüssel gehört und dein ausgewähltes Paket
-   `OK` meldet; die Prüfsummendatei kann beide Architekturen enthalten.
+   Der Schlüsseldateiname ist ein Beispiel. Prüfe vor der Paketprüfung, ob die
+   Signatur zum unabhängig authentifizierten Schlüssel gehört. Führe den
+   Befehl für das heruntergeladene Paket aus:
+
+   ```bash
+   # Apple Silicon
+   grep -E '^[0-9a-f]{64}  swiftGuard-arm64\.pkg$' SHA256SUMS | shasum -a 256 -c
+   # Intel
+   grep -E '^[0-9a-f]{64}  swiftGuard-x86_64\.pkg$' SHA256SUMS | shasum -a 256 -c
+   ```
+
+   Dein ausgewähltes Paket muss `OK` melden. Das andere Paket muss nicht
+   heruntergeladen werden und kann die Prüfung des ausgewählten Pakets nicht
+   bestehen lassen.
    Schlägt die Prüfung fehl oder lässt sich der Schlüssel nicht
    authentifizieren, installiere das Paket nicht. Die
    [Prüfanleitung](INSTALL.md#verify-the-download) erklärt die einzelnen Schritte.

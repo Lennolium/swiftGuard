@@ -140,12 +140,21 @@ To download and verify manually:
    gpg --import ~/Downloads/swiftguard-release-key.asc
    gpg --fingerprint
    gpg --verify SHA256SUMS.asc SHA256SUMS
-   shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   The key filename is an example. Check that the signature belongs to the
-   independently authenticated key and that your selected package reports
-   `OK`; the checksum file can list both architectures.
+   The key filename is an example. Confirm the signature belongs to the
+   independently authenticated key before checking the package. Run the
+   command for the package you downloaded:
+
+   ```bash
+   # Apple Silicon
+   grep -E '^[0-9a-f]{64}  swiftGuard-arm64\.pkg$' SHA256SUMS | shasum -a 256 -c
+   # Intel
+   grep -E '^[0-9a-f]{64}  swiftGuard-x86_64\.pkg$' SHA256SUMS | shasum -a 256 -c
+   ```
+
+   Your selected package must report `OK`. The other package need not be
+   downloaded; it cannot cause the selected package's check to pass.
    If verification fails or the key cannot be authenticated, do not install.
    See the [step-by-step verification guide](INSTALL.md#verify-the-download).
 3. **Install:** Log in as the person who will use swiftGuard, open the PKG and
