@@ -13,6 +13,9 @@
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Python%20coverage%20snapshot-90.1%25-brightgreen?style=flat-square" alt="Python coverage snapshot: 90.1 percent"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20ARM-91.58%25-brightgreen?style=flat-square" alt="Rust ARM line coverage snapshot: 91.58 percent"></a>
+  <a href="https://github.com/Lennolium/swiftGuard/actions/runs/46448514190"><img src="https://img.shields.io/badge/Rust%20coverage%20snapshot%20Intel-91.44%25-brightgreen?style=flat-square" alt="Rust Intel line coverage snapshot: 91.44 percent"></a>
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
@@ -73,7 +76,7 @@
 
 - **Monitoring:** Continuously observe USB, Bluetooth, Wi-Fi and power changes.
 - **Whitelisting:** Approve trusted devices or networks and configure dead-man switches.
-- **Mitigation:** Choose a countdown and power response like shut down or screen locking, with optional email notification, webcam photo and file shredding.
+- **Mitigation:** Choose a countdown and power response like shut down or sleep, with optional email notification, webcam photo and file shredding.
 - **Customizable:** Configure biometric authentication, hotkeys and countdown sounds.
 - **Lightweight:** Designed to consume minimal system resources for optimal performance and battery life.
 - **Discrete:** Operates in the macOS system tray, minimizing interruptions.
@@ -94,8 +97,8 @@ A few reasons you might use swiftGuard:
   under constant observation. The [Silk Road laptop seizure](https://www.ccn.com/fbi-illegally-stole-ross-ulbrichts-laptop-brought-silk-road/)
   illustrates why an unlocked computer can be vulnerable in a public place.
 - **A removable presence signal:** A trusted USB device can be configured as a
-  dead-man switch. If it disconnects, swiftGuard can start a countdown and
-  request your selected response.
+  dead-man switch. If it disconnects, swiftGuard starts a countdown and
+  executes the selected response.
 - **Managed environments:** Monitoring may complement existing physical
   security procedures, including on a Mac used as a server, but it does not
   establish regulatory compliance or replace access controls.
@@ -261,6 +264,22 @@ architecture.
 &nbsp;
 
 ## Security and code quality
+
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a>
+
+These badges report workflow execution status, not the absence of findings.
+The CI analysis includes advisory scans; review its logs and GitHub code-scanning
+alerts for details.
+
+The coverage badges above are **manual snapshots**, not live results. They link
+to the successful main-branch run from November 30, 2026. Python reports
+combined statement and branch coverage (the same on both architectures); Rust
+reports line coverage separately for ARM and Intel. To update the badges,
+download the `coverage-arm64` and `coverage-x86_64` artifacts from a newer
+successful CI run, read `python/coverage.json` (`totals.percent_covered_display`)
+and the line-coverage percentage in `rust/summary.txt` (`TOTAL`), then update
+the values, run links, and date in both READMEs.
 
 The [WHITEPAPER](WHITEPAPER.md) describes the threat model and design
 limits. Release builds run isolated Python and Rust tests with coverage,
