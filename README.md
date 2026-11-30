@@ -37,8 +37,8 @@
   <p>swiftGuard monitors USB, Bluetooth, Wi-Fi and power changes on your Mac.
   Choose which devices and networks to trust, then configure a countdown, an
   optional email notification with a webcam photo, and a local response from
-  the menu bar. A disconnected device or a network change can also serve as a
-  signal.</p>
+  the menu bar. You can also configure files and folders to be shredded.
+  A disconnected device or a network change can also serve as a signal.</p>
   <p>Want to understand how it works rather than take my word for it? The
   <a href="WHITEPAPER.md">WHITEPAPER</a> explains the architecture, threat
   model and limitations in detail.</p>
@@ -140,21 +140,12 @@ To download and verify manually:
    gpg --import ~/Downloads/swiftguard-release-key.asc
    gpg --fingerprint
    gpg --verify SHA256SUMS.asc SHA256SUMS
+   shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   The key filename is an example. Confirm the signature belongs to the
-   independently authenticated key before checking the package. Run the
-   command for the package you downloaded:
-
-   ```bash
-   # Apple Silicon
-   grep -E '^[0-9a-f]{64}  swiftGuard-arm64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   # Intel
-   grep -E '^[0-9a-f]{64}  swiftGuard-x86_64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   ```
-
-   Your selected package must report `OK`. The other package need not be
-   downloaded; it cannot cause the selected package's check to pass.
+   The key filename is an example. Check that the signature belongs to the
+   independently authenticated key and that your selected package reports
+   `OK`; the checksum file can list both architectures.
    If verification fails or the key cannot be authenticated, do not install.
    See the [step-by-step verification guide](INSTALL.md#verify-the-download).
 3. **Install:** Log in as the person who will use swiftGuard, open the PKG and
@@ -182,7 +173,8 @@ Wi-Fi permissions, updates and troubleshooting.
 Open swiftGuard from the menu bar and tailor monitoring to your setup:
 
 1. **Devices:** Review connected devices and approve only identities you trust.
-   You can also designate a trusted USB device as a dead-man switch.
+   Trusted USB and Bluetooth devices or Wi-Fi networks can also act as
+   dead-man switches.
 2. **Sensors:** Choose which interfaces to monitor: USB, Bluetooth, Wi-Fi and power changes.
 3. **Responses:** Set a countdown and choose a local power response, like shutting
    down or sleeping the Mac. Email notifications, file shredding and a webcam photo are optional.
@@ -191,10 +183,9 @@ Open swiftGuard from the menu bar and tailor monitoring to your setup:
    to approve a device or network change without triggering a response.
 5. **Events:** Review detected changes and reported response outcomes.
 
-Helper-backed responses require the helper; a configured action is not proof
-that it succeeded. Settings and approvals are encrypted and authenticated;
-event history is stored separately and is neither encrypted nor tamper-proof.
-See the [RUNTIME-REFERENCE](docs/reference/RUNTIME-REFERENCE.md) for details.
+A separate privileged helper runs in the background and carries out responses
+such as shutdown and file and folder shredding. See the
+[RUNTIME-REFERENCE](docs/reference/RUNTIME-REFERENCE.md) for details.
 
 &nbsp;
 

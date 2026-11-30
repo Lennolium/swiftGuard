@@ -37,8 +37,9 @@
   <p>swiftGuard überwacht USB-, Bluetooth-, WLAN- und Stromänderungen an deinem
   Mac. Wähle vertrauenswürdige Geräte und Netzwerke und richte über die
   Menüleiste einen Countdown, eine optionale E-Mail-Benachrichtigung mit
-  Webcam-Foto und eine lokale Reaktion ein. Auch ein getrenntes Gerät oder
-  eine Netzwerkänderung kann als Signal dienen.</p>
+  Webcam-Foto und eine lokale Reaktion ein. Du kannst auch Dateien und Ordner
+  zum Schreddern auswählen. Ein getrenntes Gerät oder eine Netzwerkänderung
+  kann als Signal dienen.</p>
   <p>Du möchtest verstehen, wie swiftGuard funktioniert, statt dich auf mein
   Wort zu verlassen? Das <a href="WHITEPAPER.md">WHITEPAPER</a> erklärt
   Architektur, Bedrohungsmodell und Grenzen im Detail.</p>
@@ -144,22 +145,12 @@ Für den manuellen Download und die Prüfung:
    gpg --import ~/Downloads/swiftguard-release-key.asc
    gpg --fingerprint
    gpg --verify SHA256SUMS.asc SHA256SUMS
+   shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   Der Schlüsseldateiname ist ein Beispiel. Prüfe vor der Paketprüfung, ob die
-   Signatur zum unabhängig authentifizierten Schlüssel gehört. Führe den
-   Befehl für das heruntergeladene Paket aus:
-
-   ```bash
-   # Apple Silicon
-   grep -E '^[0-9a-f]{64}  swiftGuard-arm64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   # Intel
-   grep -E '^[0-9a-f]{64}  swiftGuard-x86_64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   ```
-
-   Dein ausgewähltes Paket muss `OK` melden. Das andere Paket muss nicht
-   heruntergeladen werden und kann die Prüfung des ausgewählten Pakets nicht
-   bestehen lassen.
+   Der Schlüsseldateiname ist ein Beispiel. Prüfe, ob die Signatur zum
+   unabhängig authentifizierten Schlüssel gehört und dein ausgewähltes Paket
+   `OK` meldet; die Prüfsummendatei kann beide Architekturen enthalten.
    Schlägt die Prüfung fehl oder lässt sich der Schlüssel nicht
    authentifizieren, installiere das Paket nicht. Die
    [Prüfanleitung](INSTALL.md#verify-the-download) erklärt die einzelnen Schritte.
@@ -191,8 +182,8 @@ Schlüsselbund- und WLAN-Berechtigungen, Updates und Fehlerbehebung.
 Nutzung an:
 
 1. **Geräte:** Prüfe angeschlossene Geräte und gib nur vertrauenswürdige
-   Identitäten frei. Ein vertrauenswürdiges USB-Gerät kannst du auch als
-   Dead-Man-Switch einrichten.
+   Identitäten frei. Vertrauenswürdige USB- und Bluetooth-Geräte oder
+   WLAN-Netzwerke kannst du auch als Dead-Man-Switches einrichten.
 2. **Sensoren:** Wähle aus, welche USB-, Bluetooth-, WLAN- und Stromänderungen
    überwacht werden sollen.
 3. **Reaktionen:** Stelle einen Countdown ein und wähle eine lokale Reaktion.
@@ -204,11 +195,9 @@ Nutzung an:
 5. **Ereignisse:** Sieh erkannte Änderungen und gemeldete Ergebnisse von
    Reaktionen ein.
 
-Helper-gestützte Reaktionen benötigen den Helper; eine konfigurierte Aktion
-ist kein Nachweis ihrer erfolgreichen Ausführung. Einstellungen und Freigaben
-werden verschlüsselt und authentifiziert gespeichert; der Ereignisverlauf
-wird separat gespeichert und ist weder verschlüsselt noch manipulationssicher.
-Details stehen in der [Laufzeitreferenz](docs/reference/RUNTIME-REFERENCE.md).
+Im Hintergrund läuft ein separater privilegierter Helper, der Reaktionen wie
+Herunterfahren und das Schreddern von Dateien und Ordnern ausführt. Details
+stehen in der [Laufzeitreferenz](docs/reference/RUNTIME-REFERENCE.md).
 
 &nbsp;
 
