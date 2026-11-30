@@ -517,7 +517,7 @@ pub fn run_worker() -> Result<()> {
 fn authorize_worker(stream: &impl AsRawFd) -> Result<()> {
     let peer = crate::identity::peer(stream).map_err(|_| Error::Denied)?;
     // SAFETY: getppid has no preconditions or side effects.
-    let parent = unsafe { libc::getppid() };
+    let parent = unsafe { libc::getppid() }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
     if peer.uid != 0 || parent <= 1 || peer.pid() != parent as u32 {
         return Err(Error::Denied);
     }
