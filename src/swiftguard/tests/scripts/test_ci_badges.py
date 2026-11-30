@@ -94,7 +94,8 @@ class CIBadgeTests(unittest.TestCase):
         text = self.readme.read_text()
         self.assertIn("Coverage-86.7%25", text)
         self.assertIn("Trivy-2%20findings-yellow", text)
-        self.assertIn("Semgrep-0%20findings-brightgreen", text)
+        self.assertIn("Semgrep-none-brightgreen", text)
+        self.assertIn("Ruff%20sec-none-brightgreen", text)
         self.assertFalse(self.refresh("456"))
         self.assertEqual(self.readme.read_text(), text)
 

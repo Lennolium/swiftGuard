@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 SCANS = {
-    "Ruff security": ("Ruff security",),
+    "Ruff sec": ("Ruff security",),
     "Semgrep": ("Semgrep",),
     "Gitleaks": ("Gitleaks dir", "Gitleaks git"),
     "Pysa": ("Pysa (scoped models)",),
@@ -151,7 +151,8 @@ def render(
         "\n"
         + "\n".join(
             f'<a href="{link}"><img src="https://img.shields.io/badge/'
-            f"{quote(label, safe='')}-{count}%20findings-"
+            f"{quote(label, safe='')}-"
+            f"{'none' if not count else f'{count}%20findings'}-"
             f'{"yellow" if count else "brightgreen"}?style=flat-square" '
             f'alt="{label}: {count} findings"></a>'
             for label, count in counts.items()
