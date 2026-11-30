@@ -137,32 +137,28 @@ identity.
    gpg --import ~/Downloads/swiftguard-release-key.asc
    gpg --fingerprint
    gpg --verify SHA256SUMS.asc SHA256SUMS
+   shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
    The key filename is an example; use the actual verified file. Compare the
    full fingerprint with the one authenticated through a trusted channel.
-   Confirm that GPG reports a **good signature from the authenticated release
-   key** before continuing. A good
+   `cd` is important: the signed checksum file contains a relative PKG
+   filename, so `shasum -c` checks the package in the current directory.
+   The file may list both architectures; `--ignore-missing` permits checking
+   just one downloaded package. Confirm that your selected package says `OK`,
+   not merely that another package passed.
+   If the files are elsewhere, change into their folder instead.
+   To display the Apple Silicon package's hash separately, run
+   `shasum -a 256 ~/Downloads/swiftGuard-arm64.pkg` and compare the output
+   with the authenticated `SHA256SUMS`; for Intel use
+   `~/Downloads/swiftGuard-x86_64.pkg`. Printing a hash alone does not verify it.
+3. Confirm that GPG reports a **good signature from the authenticated release
+   key**, and that the checksum result for your chosen PKG is **OK**. A good
    signature from a different or unauthenticated key is not enough. GPG may
    separately warn about its trust database even for a cryptographically good
    signature; authenticate the fingerprint independently rather than ignoring
-   the warning blindly.
-3. Check the package you downloaded against the signed checksum file. Run
-   only the command for your architecture:
-
-   ```bash
-   # Apple Silicon
-   grep -E '^[0-9a-f]{64}  swiftGuard-arm64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   # Intel
-   grep -E '^[0-9a-f]{64}  swiftGuard-x86_64\.pkg$' SHA256SUMS | shasum -a 256 -c
-   ```
-
-   The selected package must report **OK**. `cd` is important because
-   `shasum -c` checks relative filenames in the current directory. If the
-   files are elsewhere, change into their folder instead. The command does
-   not require the other architecture's package. If a command fails, a file
-   is missing, the fingerprint differs or the checksum does not match, do not
-   install.
+   the warning blindly. If a command fails, a file is missing, the fingerprint
+   differs or the checksum does not match, do not install.
 
 The signature covers the checksum file; the matching checksum binds the PKG to
 that file. This verification is separate from Apple's Gatekeeper and
