@@ -57,6 +57,14 @@ jobs:
           max-allowed-issues: 2147483647
           fail-if-incomplete: true
 
+      - name: Save Codacy SARIF report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codacy-sarif
+          path: results.sarif
+          if-no-files-found: error
+          retention-days: 7
+
       # Upload the SARIF file generated in the previous step
       - name: Upload SARIF results file
         uses: github/codeql-action/upload-sarif@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
