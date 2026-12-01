@@ -164,7 +164,7 @@ so it is not included in the dependency inventory.
 
 ## Rust helper dependencies
 
-`../swiftguardhelper/Cargo.toml` identifies `libc`, `serde`, `serde_json`,
+`../swiftguardhelper/Cargo.toml` identifies `libc`, `rustix`, `serde`, `serde_json`,
 `signal-hook`, `sha2` and `thiserror` as normal dependencies, and `tempfile`
 as a development-only dependency. The versions below are from that sibling's
 `Cargo.lock`; crate provenance is the [crates.io registry](https://crates.io/).
@@ -182,6 +182,8 @@ Links identify each upstream crate:
 | `MIT` | [generic-array 0.14.7](https://crates.io/crates/generic-array), [zmij 1.0.23](https://crates.io/crates/zmij) |
 | `Unlicense OR MIT` | [memchr 2.8.3](https://crates.io/crates/memchr) |
 | `Apache-2.0 OR MIT` | [signal-hook 0.3.18](https://crates.io/crates/signal-hook) |
+| `MIT OR Apache-2.0` | [bitflags 2.13.2](https://crates.io/crates/bitflags) |
+| `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | [rustix 1.1.6](https://crates.io/crates/rustix) |
 | `(MIT OR Apache-2.0) AND Unicode-3.0` | [unicode-ident 1.0.27](https://crates.io/crates/unicode-ident) |
 
 `serde_derive`, `thiserror-impl`, `proc-macro2`, `quote`, `syn`,
@@ -194,11 +196,10 @@ is used, retain the notices required by that crate's selected license.
 ### Helper tests and non-macOS targets
 
 Cargo.lock also records `tempfile 3.27.0` (`MIT OR Apache-2.0`) for helper
-tests, with `bitflags 2.13.2`, `fastrand 2.5.0`, `getrandom 0.4.3`,
+tests, with `fastrand 2.5.0`, `getrandom 0.4.3`,
 `once_cell 1.21.4`, `rustix 1.1.6` and target-specific packages in its
-dependency tree. These test-only crates are not macOS helper runtime
-requirements. `rustix` declares
-`Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`.
+dependency tree. `rustix` and its `bitflags` dependency are also used by the
+macOS helper at runtime; the other listed crates are test-only.
 The locally cached manifests declare `bitflags 2.13.2` as
 `MIT OR Apache-2.0`, `fastrand 2.5.0` as `Apache-2.0 OR MIT`,
 `getrandom 0.4.3` and `once_cell 1.21.4` as `MIT OR Apache-2.0`,

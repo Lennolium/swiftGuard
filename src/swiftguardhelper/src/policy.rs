@@ -1,3 +1,5 @@
+//! Parse and validate helper identity, resource limits and allowed paths.
+
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -53,6 +55,7 @@ pub struct ValidatedPolicy(Policy);
 impl TryFrom<Policy> for ValidatedPolicy {
     type Error = Error;
 
+    /// Validate the policy before creating an immutable snapshot.
     fn try_from(policy: Policy) -> Result<Self> {
         policy.validate()?;
         Ok(Self(policy))
@@ -62,6 +65,7 @@ impl TryFrom<Policy> for ValidatedPolicy {
 impl std::ops::Deref for ValidatedPolicy {
     type Target = Policy;
 
+    /// Borrow the policy without allowing it to be mutated.
     fn deref(&self) -> &Policy {
         &self.0
     }
@@ -182,6 +186,7 @@ impl Policy {
                 .any(|root| path != root && path.starts_with(root))
     }
 
+    /// Exclude application bundles and sensitive directories inside policy roots.
     fn is_sensitive_path(&self, path: &Path) -> bool {
         let system_roots = [
             "/System",
@@ -257,6 +262,7 @@ impl Policy {
 mod tests {
     use super::*;
 
+    /// Load a development fixture with a representative user-home scope.
     fn test_policy() -> Policy {
         let mut policy: Policy = serde_json::from_str(include_str!(
             "../tests/fixtures/development-policy.test.json"
@@ -266,6 +272,7 @@ mod tests {
         policy
     }
 
+    /// Configured byte, entry and time budgets cannot exceed fixed ceilings.
     #[test]
     fn policy_bounds_cannot_exceed_fixed_runtime_ceilings() {
         let policy = test_policy();

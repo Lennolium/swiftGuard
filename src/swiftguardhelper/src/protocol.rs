@@ -1,3 +1,5 @@
+//! Define and validate the bounded local socket protocol and its frames.
+
 use crate::policy::MAX_SELECTED_PATHS;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -204,6 +206,7 @@ impl Response {
     }
 }
 
+/// Reject an expired absolute frame deadline.
 fn remaining(deadline: Instant) -> io::Result<Duration> {
     deadline
         .checked_duration_since(Instant::now())
@@ -230,6 +233,7 @@ pub fn read_frame(stream: &mut UnixStream, idle: Duration) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Read exactly the requested bytes without extending the absolute deadline.
 fn read_until(stream: &mut UnixStream, mut buffer: &mut [u8], deadline: Instant) -> Result<()> {
     while !buffer.is_empty() {
         wait_ready(stream, libc::POLLIN, deadline)?;
@@ -271,6 +275,7 @@ pub fn write_frame(stream: &mut UnixStream, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Poll for socket readiness while preserving the original deadline.
 fn wait_ready(stream: &UnixStream, events: i16, deadline: Instant) -> Result<()> {
     use std::os::fd::AsRawFd;
     loop {
@@ -299,6 +304,7 @@ fn wait_ready(stream: &UnixStream, events: i16, deadline: Instant) -> Result<()>
 mod tests {
     use super::*;
 
+    /// Expired deadlines reject both empty reads and already-ready sockets.
     #[test]
     fn expired_deadlines_reject_even_empty_or_ready_operations() {
         let (mut client, _peer) = UnixStream::pair().unwrap();
@@ -311,6 +317,7 @@ mod tests {
         assert!(wait_ready(&client, libc::POLLOUT, deadline).is_err());
     }
 
+    /// Peer disconnection cannot be reported as a successful exchange.
     #[test]
     fn closed_peers_fail_reads_and_writes_without_success() {
         let (mut client, peer) = UnixStream::pair().unwrap();
@@ -319,6 +326,7 @@ mod tests {
         assert!(read_frame(&mut client, Duration::from_secs(1)).is_err());
     }
 
+    /// Verify command classification and correlated response fields.
     #[test]
     fn command_names_and_durable_reservations_match_the_wire_contract() {
         let commands = [

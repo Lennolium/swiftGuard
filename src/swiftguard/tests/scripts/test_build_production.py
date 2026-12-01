@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 import configparser
@@ -1058,6 +1058,10 @@ class ProductionBuildTests(unittest.TestCase):
                     )
                 if self.expected_checks:
                     self.assertIn("Running Rust helper tests", milestones)
+                    self.assertIn(
+                        "PASS: Rust helper tests and coverage completed",
+                        milestones,
+                    )
                     self.assertIn(
                         "Running Python tests with branch coverage", milestones
                     )

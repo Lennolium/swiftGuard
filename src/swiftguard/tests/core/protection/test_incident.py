@@ -12,8 +12,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -601,6 +601,7 @@ class IncidentTests(unittest.TestCase):
             unified_reactions=True, simulation_enabled=True
         )
         self.addCleanup(model.close)
+        model.sensors["Power"] = True
         model.save_rule(grace_seconds=2, action="Hibernate", email=True)
         model.simulate("usb")
         current = model.incidents.current

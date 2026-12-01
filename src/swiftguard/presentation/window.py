@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 
@@ -441,7 +441,9 @@ class SwiftGuardWindow(Box):
         self.rule_webcam.toggled.connect(
             lambda enabled: (
                 self.session.camera.request_permission()
-                if enabled and not self.preferences.loading
+                if enabled
+                and not self.preferences.loading
+                and not self.loading_rule
                 else None
             )
         )

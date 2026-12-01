@@ -1,3 +1,5 @@
+//! Authenticate local socket peers and verify production signing identities.
+
 use crate::policy::{Identity, Policy};
 use crate::{Error, Result};
 use std::os::fd::AsRawFd;
@@ -81,6 +83,7 @@ pub fn validate_helper_installation(path: &std::path::Path, hash: &str) -> Resul
     code::validate_static(path, hash, code::Profile::Helper)
 }
 
+/// Bind peer credentials and code identity to the policy within a stop-aware deadline.
 pub(crate) fn authorize_with_stop(
     stream: &UnixStream,
     policy: &Policy,
@@ -110,11 +113,13 @@ pub(crate) fn authorize_with_stop(
     Ok(peer)
 }
 
+/// Inspect audit-token-bound processes and their signed installation using macOS APIs.
 mod code {
     use crate::{Error, Result};
     use std::ffi::{CString, c_void};
     use std::ptr;
 
+    /// Opaque Core Foundation handle used by the native signing APIs.
     type CF = *const c_void;
     const UTF8_ENCODING: u32 = 0x0800_0100;
     const SIGNING_INFORMATION: u32 = 1 << 1;
@@ -123,7 +128,9 @@ mod code {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
+        /// Copy bytes into an owned Core Foundation data object.
         fn CFDataCreate(allocator: CF, bytes: *const u8, length: isize) -> CF;
+        /// Create a dictionary with the supplied keys, values and callbacks.
         fn CFDictionaryCreate(
             allocator: CF,
             keys: *const CF,
@@ -132,21 +139,30 @@ mod code {
             key_callbacks: CF,
             value_callbacks: CF,
         ) -> CF;
+        /// Create an owned string from NUL-terminated text.
         fn CFStringCreateWithCString(allocator: CF, text: *const i8, encoding: u32) -> CF;
+        /// Borrow a dictionary value for the lifetime of the dictionary.
         fn CFDictionaryGetValue(dictionary: CF, key: CF) -> CF;
+        /// Return the runtime type identifier of a Core Foundation object.
         fn CFGetTypeID(value: CF) -> usize;
+        /// Return the dictionary type identifier.
         fn CFDictionaryGetTypeID() -> usize;
+        /// Return the number type identifier.
         fn CFNumberGetTypeID() -> usize;
+        /// Convert a Core Foundation number into a caller-provided value.
         fn CFNumberGetValue(number: CF, kind: isize, value: *mut c_void) -> bool;
         static kCFBooleanFalse: CF;
         static kCFBooleanTrue: CF;
+        /// Release an owned Core Foundation reference.
         fn CFRelease(value: CF);
+        /// Copy a URL's filesystem representation into the supplied buffer.
         fn CFURLGetFileSystemRepresentation(
             url: CF,
             resolve: bool,
             buffer: *mut u8,
             size: isize,
         ) -> bool;
+        /// Create an owned file URL from a filesystem path.
         fn CFURLCreateFromFileSystemRepresentation(
             allocator: CF,
             bytes: *const u8,
@@ -160,22 +176,31 @@ mod code {
         static kSecGuestAttributeAudit: CF;
         static kSecCodeInfoEntitlementsDict: CF;
         static kSecCodeInfoFlags: CF;
+        /// Copy a live code object selected by kernel-bound guest attributes.
         fn SecCodeCopyGuestWithAttributes(
             host: CF,
             attributes: CF,
             flags: u32,
             code: *mut CF,
         ) -> i32;
+        /// Compile a code-signing requirement string.
         fn SecRequirementCreateWithString(text: CF, flags: u32, requirement: *mut CF) -> i32;
+        /// Verify a live code object against a signing requirement.
         fn SecCodeCheckValidity(code: CF, flags: u32, requirement: CF) -> i32;
+        /// Copy the static code associated with a live process.
         fn SecCodeCopyStaticCode(code: CF, flags: u32, static_code: *mut CF) -> i32;
+        /// Copy the filesystem URL of a signed code object.
         fn SecCodeCopyPath(code: CF, flags: u32, path: *mut CF) -> i32;
+        /// Verify static code and its nested content against a requirement.
         fn SecStaticCodeCheckValidity(code: CF, flags: u32, requirement: CF) -> i32;
+        /// Copy the signing metadata dictionary for a code object.
         fn SecCodeCopySigningInformation(code: CF, flags: u32, information: *mut CF) -> i32;
+        /// Create a static code object for the supplied filesystem URL.
         fn SecStaticCodeCreateWithPath(path: CF, flags: u32, code: *mut CF) -> i32;
     }
 
     unsafe extern "C" {
+        /// Query process signing status bound to a kernel audit token.
         fn csops_audittoken(
             pid: libc::pid_t,
             operation: u32,
@@ -185,14 +210,22 @@ mod code {
         ) -> i32;
     }
 
+    /// Marker for a Core Foundation data reference.
     enum Data {}
+    /// Marker for a Core Foundation dictionary reference.
     enum Dictionary {}
+    /// Marker for a Core Foundation string reference.
     enum StringObject {}
+    /// Marker for a live Security code reference.
     enum Code {}
+    /// Marker for a static Security code reference.
     enum StaticCode {}
+    /// Marker for a compiled signing requirement.
     enum Requirement {}
+    /// Marker for a Core Foundation URL reference.
     enum Url {}
 
+    /// Select the distinct runtime and entitlement requirements for each binary.
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(super) enum Profile {
         CertificateApp,
@@ -200,10 +233,12 @@ mod code {
     }
 
     impl Profile {
+        /// Include the live-process validity bit in the required static flags.
         fn required_runtime_flags(self) -> u32 {
             self.required_flags() | 0x1
         }
 
+        /// Return the signing flags required for this code profile.
         fn required_flags(self) -> u32 {
             let common = 0x100 | 0x200 | 0x10000;
             match self {
@@ -212,6 +247,7 @@ mod code {
             }
         }
 
+        /// Reject debug and inappropriate signing flags for the profile.
         fn forbidden_flags(self) -> u32 {
             0x2 | 0x4
                 | if self == Self::CertificateApp {
@@ -222,8 +258,10 @@ mod code {
         }
     }
 
+    /// Release a non-null owned Core Foundation reference on drop.
     struct Owned<T>(CF, std::marker::PhantomData<T>);
     impl<T> Owned<T> {
+        /// Reject failed native creation before taking ownership.
         fn new(value: CF) -> Result<Self> {
             if value.is_null() {
                 Err(Error::Denied)
@@ -233,6 +271,7 @@ mod code {
         }
     }
     impl<T> Drop for Owned<T> {
+        /// Release the owned Core Foundation reference.
         fn drop(&mut self) {
             // SAFETY: Owned holds a non-null +1 reference from a CoreFoundation Copy/Create function.
             unsafe {
@@ -241,6 +280,7 @@ mod code {
         }
     }
 
+    /// Require the signed code flags to satisfy the selected hardened profile.
     fn hardened_flags(code: &Owned<StaticCode>, profile: Profile) -> Result<()> {
         let mut raw = ptr::null();
         // SAFETY: The static code is live and raw is a valid output pointer.
@@ -264,6 +304,7 @@ mod code {
         Ok(())
     }
 
+    /// Check the exact CDHash, nested signature, flags and entitlements on disk.
     pub(super) fn validate_static(
         bundle: &std::path::Path,
         hash: &str,
@@ -307,6 +348,7 @@ mod code {
         Ok(())
     }
 
+    /// Reject weakening entitlements, except the app's required library-validation exception.
     fn hardened_entitlements(
         code: &Owned<StaticCode>,
         verification: Option<&crate::filesystem::Verification<'_>>,
@@ -368,6 +410,7 @@ mod code {
         Ok(())
     }
 
+    /// Verify live code-signing status using the kernel audit token, not PID alone.
     fn validate_runtime(mut token: [u32; 8]) -> Result<()> {
         let mut status: u32 = 0;
         // SAFETY: The audit token binds the PID; status is a correctly sized output.
@@ -391,6 +434,7 @@ mod code {
         Ok(())
     }
 
+    /// Verify the live peer and immutable pinned installation within the deadline.
     pub fn validate(
         token: [u32; 8],
         hash: &str,
@@ -431,7 +475,9 @@ mod code {
             ) {
                 return Err(Error::Denied.context("peer_code_path"));
             }
-            let path = std::ffi::CStr::from_ptr(path.as_ptr().cast()).to_bytes();
+            let path = crate::bounded_c_string(&path)
+                .map_err(|error| error.context("peer_code_path"))?
+                .to_bytes();
             use std::os::unix::ffi::OsStrExt;
             let executable = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
             if executable != bundle
@@ -490,11 +536,13 @@ mod code {
         use std::process::Command;
         use std::time::{Duration, Instant};
 
+        /// Null Core Foundation handles cannot become owned references.
         #[test]
         fn null_core_foundation_handles_are_rejected() {
             assert!(Owned::<Dictionary>::new(ptr::null()).is_err());
         }
 
+        /// Live ad-hoc signing status is not confused with static signature flags.
         #[test]
         fn native_ad_hoc_process_status_is_distinct_from_static_signature_flags() {
             // SAFETY: Identity queries have no preconditions or side effects.
@@ -706,6 +754,7 @@ int main(int argc, char **argv) {
             assert_eq!(Profile::CertificateApp.required_runtime_flags() & 0x1, 0x1);
         }
 
+        /// The approved application profile does not relax helper requirements.
         #[test]
         fn approved_certificate_app_profile_is_narrow_and_never_weakens_helper() {
             // SAFETY: Identity queries have no preconditions or side effects.
@@ -801,6 +850,7 @@ int main(int argc, char **argv) {
             }
         }
 
+        /// Static code requires the exact pin and every required hardened flag.
         #[test]
         fn static_pins_require_exact_hash_and_all_hardened_flags() {
             // SAFETY: Identity queries have no preconditions or side effects.
@@ -863,8 +913,10 @@ int main(int argc, char **argv) {
             }
         }
 
+        /// Production rejects signatures with runtime-weakening entitlements.
         #[test]
         fn signed_entitlements_cannot_weaken_production_runtime() {
+            /// Create a static Security code reference for a signed fixture binary.
             fn static_code(binary: &std::path::Path) -> Owned<StaticCode> {
                 let bytes = binary.as_os_str().as_bytes();
                 // SAFETY: The filesystem bytes are live and the Create result is RAII-owned.
@@ -972,6 +1024,7 @@ int main(int argc, char **argv) {
 mod tests {
     use super::*;
 
+    /// Missing app bundles cannot pass installation identity validation.
     #[test]
     fn installation_validation_rejects_missing_bundles() {
         let directory =

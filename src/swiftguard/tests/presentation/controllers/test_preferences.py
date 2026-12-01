@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -185,7 +185,7 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window.smtp_host.setText("uncommitted.example.com")
         window.countdown_sound.setChecked(True)
         window.countdown_volume.setCurrentIndex(
-            window.countdown_volume.findData(75)
+            window.countdown_volume.findData(70)
         )
         window.require_defuse_auth.setChecked(
             not self.store.preferences.require_auth

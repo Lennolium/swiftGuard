@@ -1,3 +1,6 @@
+//! Verify embedded helper metadata and command-line privilege boundaries.
+
+/// The built binary embeds the release metadata and privacy display plist.
 #[test]
 fn helper_binary_contains_the_explicit_privacy_display_metadata() {
     let binary = std::fs::read(env!("CARGO_BIN_EXE_swiftguardhelper")).unwrap();
@@ -31,6 +34,7 @@ fn helper_binary_contains_the_explicit_privacy_display_metadata() {
     assert_eq!(release["build"], env!("SWIFTGUARD_BUILD"));
 }
 
+/// Every Mach-O deployment target declares macOS 14 as its minimum.
 #[test]
 fn helper_executable_targets_macos_14() {
     let output = std::process::Command::new("/usr/bin/vtool")
@@ -47,6 +51,7 @@ fn helper_executable_targets_macos_14() {
     assert!(minimums.iter().all(|minimum| *minimum == "14.0"), "{text}");
 }
 
+/// The public version output matches the metadata compiled into the binary.
 #[test]
 fn helper_version_command_matches_the_embedded_release() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
@@ -65,6 +70,7 @@ fn helper_version_command_matches_the_embedded_release() {
     );
 }
 
+/// Privileged modes reject unprivileged callers after accepting valid CLI shapes.
 #[test]
 fn privileged_cli_entry_points_refuse_unprivileged_callers_before_work() {
     // SAFETY: geteuid has no preconditions or side effects.

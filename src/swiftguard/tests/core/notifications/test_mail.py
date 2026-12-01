@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -1523,6 +1523,8 @@ class MailTests(unittest.TestCase):
         )
         notifications = QSignalSpy(model.notification_requested)
         try:
+            model.set_sensor("Power", True)
+            model.set_sensor("Bluetooth", True)
             model.save_rule(grace_seconds=0, email=True)
             model.enable_observation("Power")
             model.apply_power_snapshot(

@@ -16,8 +16,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -60,6 +60,22 @@ else:
     from PySide6.QtCore import QT_TRANSLATE_NOOP
 
 LOGGER = logging.getLogger(__name__)
+
+
+def default_sensors() -> dict[str, bool]:
+    """
+    Enable only USB monitoring for a new configuration.
+
+    :return: Independent default sensor selection.
+    :rtype: dict[str, bool]
+    """
+
+    return {
+        "USB": True,
+        "Bluetooth": False,
+        QT_TRANSLATE_NOOP("swiftGuard", "Wi-Fi"): False,
+        QT_TRANSLATE_NOOP("swiftGuard", "Power"): False,
+    }
 
 
 class RuleChanges(TypedDict, total=False):
@@ -367,15 +383,7 @@ class ProtectionModel(QObject):
         self.setup_required = False
         self._integrity_unacknowledged = False
         self.event_revision = 0
-        self.sensors: dict[str, bool] = dict.fromkeys(
-            (
-                "USB",
-                "Bluetooth",
-                QT_TRANSLATE_NOOP("swiftGuard", "Wi-Fi"),
-                QT_TRANSLATE_NOOP("swiftGuard", "Power"),
-            ),
-            True,
-        )
+        self.sensors: dict[str, bool] = default_sensors()
         self.trusted: set[str] = set()
         self.dead_man_switches: set[str] = set()
         self.devices: dict[str, Device] = {}

@@ -1,7 +1,10 @@
+//! Verify durable replay reservations and fail-closed journal behavior.
+
 use std::io::{Seek, SeekFrom, Write};
 use swiftguardhelper::Error;
 use swiftguardhelper::journal::{Journal, MAX_RECORDS};
 
+/// A durable reservation remains replay-protected after reopening the journal.
 #[test]
 fn reservations_survive_restarts_and_are_not_replayed() {
     let file = tempfile::tempfile_in("target").unwrap();
@@ -18,6 +21,7 @@ fn reservations_survive_restarts_and_are_not_replayed() {
         .unwrap();
 }
 
+/// Partial, malformed and duplicate records prevent the journal from opening.
 #[test]
 fn incomplete_corrupted_and_duplicate_journals_fail_closed() {
     for data in [
@@ -32,6 +36,7 @@ fn incomplete_corrupted_and_duplicate_journals_fail_closed() {
     }
 }
 
+/// Invalid identifiers do not append attacker-controlled bytes to the journal.
 #[test]
 fn invalid_ids_are_not_written() {
     let file = tempfile::tempfile_in("target").unwrap();
@@ -41,6 +46,7 @@ fn invalid_ids_are_not_written() {
     assert_eq!(duplicate.metadata().unwrap().len(), 0);
 }
 
+/// An append failure disables future reservations rather than risking replay.
 #[test]
 fn write_failure_poisoned_journal_cannot_be_used_again() {
     let temporary = tempfile::tempdir_in("target").unwrap();
@@ -55,6 +61,7 @@ fn write_failure_poisoned_journal_cannot_be_used_again() {
     ));
 }
 
+/// A full journal rejects new IDs while retaining replay detection across restarts.
 #[test]
 fn near_capacity_warning_and_exhaustion_preserve_replay_ids() {
     let mut file = tempfile::tempfile_in("target").unwrap();
@@ -85,6 +92,7 @@ fn near_capacity_warning_and_exhaustion_preserve_replay_ids() {
     ));
 }
 
+/// Records at the former limit remain protected and new IDs can still be reserved.
 #[test]
 fn former_capacity_remains_replay_protected_and_allows_new_reservations() {
     let mut file = tempfile::tempfile_in("target").unwrap();
@@ -108,6 +116,7 @@ fn former_capacity_remains_replay_protected_and_allows_new_reservations() {
     assert_eq!(reopened.used(), 32_769);
 }
 
+/// A file exceeding the maximum serialized record size is refused.
 #[test]
 fn oversized_journal_is_rejected_at_the_exact_record_limit() {
     let file = tempfile::tempfile_in("target").unwrap();
@@ -115,6 +124,7 @@ fn oversized_journal_is_rejected_at_the_exact_record_limit() {
     assert!(matches!(Journal::open(file), Err(Error::Capacity)));
 }
 
+/// The warning becomes active exactly when ten percent of capacity remains.
 #[test]
 fn warning_starts_at_ten_percent_remaining() {
     let mut file = tempfile::tempfile_in("target").unwrap();

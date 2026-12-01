@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-30"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 import argparse
@@ -189,6 +189,7 @@ def render(
         + "\n"
     )
     updated = _replace(original, "coverage", coverage)
+    updated = _replace(updated, "coverage-quality", coverage)
     updated = _replace(updated, "analysis", badges)
     # A new run alone must not create another badge-only PR.
     if re.sub(re.escape(RUN_URL) + r"[0-9]+", RUN_URL, updated) == re.sub(

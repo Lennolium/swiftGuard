@@ -1,3 +1,5 @@
+//! Exercise helper service requests against an unprivileged simulation server.
+
 mod support;
 
 use std::io::Write;
@@ -7,12 +9,14 @@ use std::time::{Duration, Instant};
 use swiftguardhelper::protocol::{self, Outcome, Response};
 use swiftguardhelper::{identity, policy::Identity};
 
+/// Own an unprivileged simulation server and its temporary runtime directory.
 struct Server {
     child: Child,
     directory: tempfile::TempDir,
 }
 
 impl Drop for Server {
+    /// Terminate and reap the fixture server if it has not already exited.
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
             let _ = self.child.kill();
@@ -22,6 +26,7 @@ impl Drop for Server {
 }
 
 impl Server {
+    /// Start the fixture and wait a bounded time for its local socket.
     fn start(policy: &swiftguardhelper::policy::Policy, directory: tempfile::TempDir) -> Self {
         let config = directory.path().join("policy.json");
         let relative = directory
@@ -51,6 +56,7 @@ impl Server {
         server
     }
 
+    /// Return the short relative socket path used by the macOS fixture.
     fn socket(&self) -> std::path::PathBuf {
         self.directory
             .path()
@@ -59,6 +65,7 @@ impl Server {
             .join("helper.sock")
     }
 
+    /// Stop the simulation via EXIT and retain its runtime directory for inspection.
     fn stop(mut self, stream: &mut UnixStream) -> tempfile::TempDir {
         assert_eq!(
             request(stream, 250, "EXIT", None).outcome,
@@ -77,6 +84,7 @@ impl Server {
     }
 }
 
+/// Send a correlated fixture request and decode its bounded response.
 fn request(
     stream: &mut UnixStream,
     number: u64,
@@ -95,6 +103,7 @@ fn request(
     serde_json::from_slice(&protocol::read_frame(stream, Duration::from_secs(2)).unwrap()).unwrap()
 }
 
+/// Journal exhaustion blocks mutations without preventing permission checks.
 #[test]
 fn full_journal_blocks_actions_but_not_access_checks() {
     let data = support::temporary();
@@ -140,6 +149,7 @@ fn full_journal_blocks_actions_but_not_access_checks() {
     assert_eq!(std::fs::read(journal).unwrap(), records);
 }
 
+/// Simulated commands remain replay-protected across a service restart.
 #[test]
 fn all_commands_work_without_executing_protection_actions_and_replays_survive_restart() {
     let data = support::temporary();
@@ -226,6 +236,7 @@ fn all_commands_work_without_executing_protection_actions_and_replays_survive_re
     drop(stream);
 }
 
+/// Authentication, strict request decoding and policy restrictions are enforced.
 #[test]
 fn requires_login_rejects_malformed_requests_and_respects_policy() {
     let data = support::temporary();
@@ -256,6 +267,7 @@ fn requires_login_rejects_malformed_requests_and_respects_policy() {
     assert!(protocol::read_frame(&mut malformed, Duration::from_secs(1)).is_err());
 }
 
+/// A mismatched UID and an incorrect code pin are rejected for a socket peer.
 #[test]
 fn kernel_peer_identity_is_checked_and_fake_code_pins_fail_closed() {
     let data = support::temporary();
@@ -274,6 +286,7 @@ fn kernel_peer_identity_is_checked_and_fake_code_pins_fail_closed() {
     assert!(identity::authorize(&server, &pinned).is_err());
 }
 
+/// A pipe supplied directly by a caller is not a trusted worker channel.
 #[test]
 fn direct_filesystem_worker_rejects_untrusted_pipe() {
     let data = support::temporary();
@@ -304,6 +317,7 @@ fn direct_filesystem_worker_rejects_untrusted_pipe() {
     assert!(file.exists());
 }
 
+/// Same-user ownership alone cannot make a socket a trusted worker channel.
 #[test]
 fn filesystem_worker_rejects_a_same_user_socket() {
     use std::os::fd::OwnedFd;
@@ -334,6 +348,7 @@ fn filesystem_worker_rejects_a_same_user_socket() {
     assert_eq!(std::fs::read(file).unwrap(), b"unchanged");
 }
 
+/// Permission workers reject untrusted input without modifying fixture files.
 #[test]
 fn direct_permissions_worker_rejects_untrusted_pipe_without_writes() {
     use std::os::fd::AsRawFd;
@@ -376,6 +391,7 @@ fn direct_permissions_worker_rejects_untrusted_pipe_without_writes() {
     }
 }
 
+/// Privacy workers reject untrusted input without modifying fixture files.
 #[test]
 fn direct_privacy_worker_rejects_untrusted_pipe_without_modifying_files() {
     let data = support::temporary();
@@ -409,6 +425,7 @@ fn direct_privacy_worker_rejects_untrusted_pipe_without_modifying_files() {
     assert!(serde_json::from_slice::<protocol::Request>(malicious).is_err());
 }
 
+/// Startup never replaces an existing regular file at the socket path.
 #[test]
 fn existing_regular_file_at_socket_path_is_preserved_and_refused() {
     let data = support::temporary();
@@ -431,6 +448,7 @@ fn existing_regular_file_at_socket_path_is_preserved_and_refused() {
     assert_eq!(std::fs::read(path).unwrap(), b"must not be unlinked");
 }
 
+/// Group- or world-writable runtime directories cannot host the service.
 #[test]
 fn runtime_refuses_a_group_or_world_writable_private_directory() {
     use std::os::unix::fs::PermissionsExt;
@@ -456,6 +474,7 @@ fn runtime_refuses_a_group_or_world_writable_private_directory() {
     assert!(config.is_file());
 }
 
+/// A second instance cannot remove the first instance's active socket.
 #[test]
 fn duplicate_instance_does_not_unlink_the_existing_service_socket() {
     let data = support::temporary();
@@ -476,6 +495,7 @@ fn duplicate_instance_does_not_unlink_the_existing_service_socket() {
     server.stop(&mut stream);
 }
 
+/// Shutdown leaves a replacement at the former socket path untouched.
 #[test]
 fn shutdown_preserves_a_replaced_socket_path() {
     let data = support::temporary();
@@ -494,6 +514,7 @@ fn shutdown_preserves_a_replaced_socket_path() {
     );
 }
 
+/// Service exit disconnects idle clients without waiting for their full deadline.
 #[test]
 fn exit_disconnects_idle_clients_instead_of_waiting_for_the_idle_deadline() {
     let data = support::temporary();
@@ -509,6 +530,7 @@ fn exit_disconnects_idle_clients_instead_of_waiting_for_the_idle_deadline() {
     assert!(protocol::read_frame(&mut idle, Duration::from_millis(100)).is_err());
 }
 
+/// Production startup refuses to proceed without a trusted signing identity.
 #[test]
 fn production_service_fails_closed_without_a_signed_identity_path() {
     for arguments in [vec!["--serve"], vec!["--serve", "/some/policy.json"]] {
@@ -521,6 +543,7 @@ fn production_service_fails_closed_without_a_signed_identity_path() {
     }
 }
 
+/// Production entry points do not accept caller-supplied policy paths.
 #[test]
 fn real_service_entry_points_reject_external_policy_arguments() {
     let output = Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
@@ -533,6 +556,7 @@ fn real_service_entry_points_reject_external_policy_arguments() {
     assert!(!stderr.contains("I/O operation failed"));
 }
 
+/// A termination signal interrupts a client that sends an incomplete frame.
 #[test]
 fn service_signal_interrupts_a_partially_received_frame() {
     let data = support::temporary();

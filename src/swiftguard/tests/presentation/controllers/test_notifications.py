@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -172,6 +172,7 @@ class NotificationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.set_sensor("Power", True)
         self.model.enable_observation("Power")
         self.model.save_rule(grace_seconds=1, email=True, webcam=False)
         for language, connected, disconnected in (

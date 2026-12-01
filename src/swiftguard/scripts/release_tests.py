@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 import os
@@ -111,6 +111,11 @@ def run_release_tests(
         helper_root,
         overrides=rust_environment,
         stream=True,
+    )
+    progress(
+        machine,
+        "PASS: Rust helper tests and coverage completed",
+        complete=True,
     )
     python_coverage = root.parent.parent / "build/coverage/python"
     coverage_env = {"COVERAGE_FILE": str(python_coverage / ".coverage")}
