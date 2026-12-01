@@ -17,13 +17,15 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QSignalBlocker
 
+from core.platform.authentication import AuthenticationService
 from core.storage.preference_writer import PreferenceWriter
 from presentation.app.hotkeys import Action
-from presentation.i18n import QT_TRANSLATE_NOOP, bind
+from presentation.i18n import QT_TRANSLATE_NOOP, bind, translate
 from presentation.pages.settings import email_fields, smtp_text_fields
 
 if TYPE_CHECKING:
@@ -59,6 +61,18 @@ class PreferencesController(QObject):
         self.window = window
         self.loading = False
         self.writer = writer
+        self.authentication = AuthenticationService(self)
+        self.authentication.completed.connect(self._authentication_completed)
+        self.authentication.active_changed.connect(
+            lambda active: window.authentication_state_changed(
+                active, policy=True
+            )
+        )
+        self._authentication_serial = 0
+        self._authentication_incident = window.model.incidents.current
+        self._authentication_edit: (
+            tuple[tuple[bool, bool, bool], tuple[bool, bool, bool]] | None
+        ) = None
         self.shortcuts: dict[
             Action, tuple[ShortcutRecorder, ShortcutRemoveButton, QLabel]
         ] = {
@@ -324,6 +338,137 @@ class PreferencesController(QObject):
 
         if self.loading:
             return
+        window = self.window
+        previous = (
+            window.model._authentication_required(False),
+            window.model._authentication_required(True),
+            window.model._touch_id_allowed(),
+        )
+        requested = (
+            window.require_defuse_auth.isChecked(),
+            window.require_access_auth.isChecked(),
+            window.allow_touch_id.isChecked(),
+        )
+        relaxing = (
+            (previous[0] and not requested[0])
+            or (previous[1] and not requested[1])
+            or (any(previous[:2]) and not previous[2] and requested[2])
+        )
+        if self._authentication_edit is not None or relaxing:
+            self._set_authentication_controls(previous)
+            if self._authentication_edit is not None:
+                return
+            if (
+                window.model.alarm
+                or window.model.incidents.response_committed
+                or window.model.outcome == "critical"
+            ):
+                logging.getLogger(__name__).warning(
+                    "Authentication policy relaxation blocked during incident"
+                )
+                return
+            self._authentication_serial += 1
+            self._authentication_incident = window.model.incidents.current
+            self._authentication_edit = (previous, requested)
+            self.authentication.request(
+                self._authentication_serial,
+                previous[2],
+                translate(
+                    "swiftGuard",
+                    QT_TRANSLATE_NOOP(
+                        "swiftGuard",
+                        "Authenticate to change security settings.",
+                    ),
+                ),
+            )
+            return
+        self._apply_authentication_controls()
+
+    def _set_authentication_controls(
+        self, values: tuple[bool, bool, bool]
+    ) -> None:
+        """
+        Restore authentication controls without accepting pending edits.
+
+        :param values: Defusal, access and biometric choices.
+        :type values: tuple[bool, bool, bool]
+        :return: None.
+        :rtype: None
+        """
+
+        for control, checked in zip(
+            (
+                self.window.require_defuse_auth,
+                self.window.require_access_auth,
+                self.window.allow_touch_id,
+            ),
+            values,
+            strict=True,
+        ):
+            with QSignalBlocker(control):
+                control.setChecked(checked)
+
+    def _authentication_completed(self, token: int, success: bool) -> None:
+        """
+        Revalidate the prior policy before applying an authorized edit.
+
+        :param token: Native challenge identity.
+        :type token: int
+        :param success: Whether native authentication succeeded.
+        :type success: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if (
+            token != self._authentication_serial
+            or self._authentication_edit is None
+        ):
+            return
+        previous, requested = self._authentication_edit
+        self._authentication_edit = None
+        model = self.window.model
+        current = (
+            model._authentication_required(False),
+            model._authentication_required(True),
+            model._touch_id_allowed(),
+        )
+        if (
+            not success
+            or current != previous
+            or model.alarm
+            or model.incidents.current != self._authentication_incident
+            or model.incidents.response_committed
+            or model.outcome == "critical"
+            or model.configuration_error
+        ):
+            logging.getLogger(__name__).warning(
+                "Authentication policy edit denied or no longer applicable"
+            )
+            return
+        self._set_authentication_controls(requested)
+        self._apply_authentication_controls()
+
+    def stop(self) -> None:
+        """
+        Cancel pending policy authorization before window shutdown.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self._authentication_serial += 1
+        self._authentication_edit = None
+        self.authentication.cancel()
+
+    def _apply_authentication_controls(self) -> None:
+        """
+        Persist accepted policy controls using the existing writer.
+
+        :return: None.
+        :rtype: None
+        """
+
         window = self.window
         for control, access in (
             (window.require_defuse_auth, False),

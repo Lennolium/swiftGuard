@@ -109,10 +109,13 @@ func maintain(_ operation: String, removeData: Bool) throws {
                 trust["helper_binary"] as? String == helper &&
                 lowerHex(trust["app_cdhash"], count: 40),
                 "Installed trust does not authorize this console user")
+    guard let appPin = trust["app_cdhash"] as? String else {
+        throw Failure("Invalid installed app identity")
+    }
     let fd = try openProtected(maintenance)
     close(fd)
     try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R",
-        "=cdhash H\"\(trust["app_cdhash"] as! String)\"", app])
+        "=cdhash H\"\(appPin)\"", app])
     let lock = try openProtected(base + "/production-install.lock", privateMode: true)
     defer { close(lock) }
     try require(flock(lock, LOCK_EX | LOCK_NB) == 0, "Another installation or maintenance is active")

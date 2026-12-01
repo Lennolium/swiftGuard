@@ -63,11 +63,12 @@ Finder displays every field for a standalone executable.
 The extensionless filename
 avoids macOS hiding the last component of the old reverse-domain filename;
 embedded metadata alone did not fix that UI.
-Both production installers validate the old fixed binary if present, stop
-the existing service, preserve journal/enrollment, commit the new paths and
-move the old binary into protected staging for cleanup before restarting.
+The native package installer validates the old fixed binary if present, stops
+the existing service, preserves journal/enrollment, commits the new paths and
+moves the old binary into protected staging for cleanup before restarting.
 The development installer also retires the former binary. No old-path
-authentication fallback is added; only the installed executable/name changes.
+authentication fallback is added; only the installed
+executable/name changes.
 Rebuild/install the matching release rather than renaming a live binary.
 The new path may require manually granting Full Disk Access again. Installers
 do not reset TCC or automatically alter approvals. The label is not evidence
@@ -93,8 +94,8 @@ No server authentication, replay or filesystem checks are removed.
 ## Trust boundary and supported modes
 
 Default helper builds exclude the development service entirely.
-The production builder explicitly uses `--no-default-features`; only the
-development installer enables the Cargo feature `development-service`.
+The production builder explicitly uses `--no-default-features`; only an
+explicit build enables the Cargo feature `development-service`.
 Neither a runtime argument nor an environment variable can enable that service
 in the production artifact.
 
@@ -452,32 +453,54 @@ performing bounded user-level filesystem operations.
 
 ## Deployment and service state
 
-Build and install/update the development helper from this directory:
+Close swiftGuard and explicitly build and install the development helper from
+this directory as your ordinary user, not with sudo:
 
 ```sh
 sh scripts/install_development.sh
-# Use the macOS administrator dialog instead of terminal sudo:
+# Alternatively, use the macOS administrator dialog:
 sh scripts/install_development.sh --gui
 ```
 
-Close swiftGuard first. Run the script as the ordinary user, not with `sudo`:
-it builds the locked release with `--no-default-features --features development-service`
-and elevates only deployment. The installer uses a
-private temporary transfer directory outside Documents for macOS TCC, verifies
-the copied binary's SHA-256, installs root-owned files atomically, and loads the
-development LaunchDaemon. It stops an already loaded instance before replacing
-it. Existing replay-journal contents are verified unchanged and never reset,
-rotated or migrated. A deployment error is fatal; inspect it rather than
-resetting helper state. This installs the explicitly same-user-trusting
-development service, **not** production client authentication.
+The script builds with `--no-default-features --features development-service`,
+captures deployment code and the helper SHA-256 before prompting, and copies
+the helper into a private transfer directory under `/Users/Shared` for macOS
+TCC. After approval, an isolated system Python interpreter (`-I -S`) receives the
+captured code as an argument with a cleared environment; it does not load a
+checkout script. It stages the helper under root control and verifies its
+approved digest before stopping the service. It generates the entire launchd
+configuration itself; it never loads a user-supplied template. It uses the
+shared installation and service locks, preserves and verifies the replay
+journal, retires the former helper path and starts the development daemon.
+Failures after stopping can leave the service stopped; inspect and explicitly
+retry, never reset the journal. This is a real, same-user-trusting privileged
+service, not a simulation or production authentication. For isolated tests,
+use the unprivileged simulation-only server described above.
+
+The initiating shell, checkout, build tools and helper must be trusted until
+the code and digest have been captured; these steps do not authenticate a
+malicious initial checkout or compromised same-user process. A change to the
+captured installer file during the administrator prompt cannot change the
+executed code; a changed transfer helper fails the root-stage digest check.
+Apple developer tools are required; the running helper does not require
+Python. Before approval, the scripts prefer Command Line Tools in
+`/Library/Developer/CommandLineTools`, otherwise the selected Xcode developer
+directory. A system Perl validator checks root ownership, non-writable modes,
+and absence of ACLs on the toolchain ancestors and Python framework tree;
+framework links must stay inside the tree. The resolved interpreter path is
+captured before the prompt. Unsafe or unverifiable paths fail closed: install
+or repair root-protected Command Line Tools. For example, an Xcode installation
+under a group-writable `/Applications` is rejected. This relies on trusted
+Apple system tools, an initially trusted checkout and no root compromise.
 
 There are no external action-policy files or policy-validation CLI commands.
-The development LaunchDaemon template is
-`deployment/dev.lennolium.swiftguardhelper.development.plist`; it runs
+The development LaunchDaemon reference template is
+`deployment/dev.lennolium.swiftguardhelper.development.plist`; it specifies
 `--serve-development`, which derives and fixes the active console identity at
 startup and refreshes the eligible mounted-volume scope for each filesystem
-request. `deployment/dev.lennolium.swiftguardhelper.plist` is the production
-`--serve` profile. The production installer generates the equivalent fixed
+request, but is not read by the installer.
+`deployment/dev.lennolium.swiftguardhelper.plist` is the production
+`--serve` profile. The native installer generates its own fixed production
 plist rather than trusting a release-supplied launchd template.
 
 ### Explicit production installation of a local pinned build
@@ -632,24 +655,43 @@ Finalize resources and nested signatures before signing the app. Materialize
 framework symlinks before signing: this trust boundary deliberately rejects all
 bundle symlinks, hardlinks and special entries rather than weakening traversal.
 
-Only when deliberately approved by the administrator, close the app and run:
+For a local full release, build the native PKG as described in the
+[build reference](../../docs/reference/BUILD-REFERENCE.md#native-macos-installer-package-no-developer-id),
+then follow the [PKG verification and installation guide](../../INSTALL.md).
+The complete build creates signed checksums; the standalone PKG builder does
+not. Close the app and explicitly approve only the verified package in macOS
+Installer. This installs and starts the production root service, not a
+development service.
+
+Alternatively, explicitly install a local pinned release from this helper
+directory, as the ordinary user:
 
 ```sh
 sh scripts/install_production.sh /absolute/path/to/dist/buildid
 ```
 
-This command **installs and starts the root service**; it is not part of building
-or testing. It prints and binds the manifest SHA-256 before explicit sudo
-approval. The installer requires `/usr/bin/python3` (Apple developer tools);
-the running daemon does not require Python. Administrator processes must be able
-to read both scripts and the release directory; TCC may deny Documents access.
-The installer does not work around TCC or copy artifacts into global temporary
-locations. Use an explicitly accessible local checkout/release location.
+The wrapper captures the Python deployment code and manifest SHA-256 before
+sudo, then passes the code to isolated system Python (`-I -S`) with a cleared
+environment. Root never reads the checkout Python file. The release manifest
+and artifacts must be readable by the administrator process; macOS TCC may
+deny access to Documents. Direct invocation of the Python file is rejected.
+The initiating shell, checkout and release must be trusted until capture;
+this is not authentication against a malicious initial checkout or process.
+Changes after capture to the Python file cannot change the privileged code;
+manifest or artifact replacement is detected against the captured pins.
+
+The PKG is not Apple-signed. Its self-signed driver and embedded manifest
+digest do not authenticate the package or its installation scripts before
+execution. Verify its signed checksums and authenticate the release key as
+described in the guide; a same-user process able to replace the package after
+verification remains outside that verification boundary. A locally built
+package is not publisher-authenticated merely because its contents are signed.
+Protect the build and package from other processes until installation.
 
 The manifest is not a root trust authority: explicit administrator execution
-authorizes that exact manifest digest and artifact pins. Sources are opened with
-no-follow traversal; bounded copies go into new root-controlled staging
-directories on each destination filesystem. The entire app is root-owned and
+authorizes the package and its embedded manifest digest and artifact pins.
+The native installer checks its root-controlled payload and stages replacements
+on their destination filesystems. The entire app is root-owned and
 not writable by other users, including Python resources/native extensions.
 After transfer, the installer verifies helper SHA-256, exact app/helper CDHashes,
 strict nested signatures, immutable trees, required hardened flags and forbidden

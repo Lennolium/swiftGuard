@@ -331,8 +331,10 @@ func validateEnrollment(_ uid: UInt32) throws -> [String: String] {
         try require(Set(record.keys) == Set(permit ? ["version", "uid"] : ["version", "uid", "public_key"]),
                     "Unexpected enrollment fields")
         if !permit {
-            try require(lowerHex(record["public_key"], count: 130) &&
-                        (record["public_key"] as! String).hasPrefix("04"), "Invalid enrollment key")
+            guard let publicKey = record["public_key"] as? String,
+                  lowerHex(publicKey, count: 130), publicKey.hasPrefix("04") else {
+                throw Failure("Invalid enrollment key")
+            }
         }
         // Enforce unique fields by counting decoded JSON keys, including escaped spellings.
         try uniqueJSONKeys(data)
@@ -366,8 +368,11 @@ func uniqueJSONKeys(_ data: Data) throws {
         while next < text.count && [9, 10, 13, 32].contains(text[next]) { next += 1 }
         if next < text.count && text[next] == 58 {
             let encoded = Data([91] + text[start...end] + [93])
-            let values = try JSONSerialization.jsonObject(with: encoded) as! [String]
-            try require(keys.insert(values[0]).inserted, "Duplicate JSON field")
+            guard let values = try JSONSerialization.jsonObject(with: encoded) as? [String],
+                  values.count == 1, let key = values.first else {
+                throw Failure("Invalid JSON field")
+            }
+            try require(keys.insert(key).inserted, "Duplicate JSON field")
         }
     }
 }
@@ -580,8 +585,10 @@ func install() throws {
     try require(try digest(payload + "/production-manifest.json") == approvedDigest,
                 "Package manifest is not the compiled approved build")
     let approval = try manifest(readProtected(payload + "/production-manifest.json", maximum: 4096))
-    let appPin = approval["app_cdhash"] as! String
-    let helperPin = approval["helper_cdhash"] as! String
+    guard let appPin = approval["app_cdhash"] as? String,
+          let helperPin = approval["helper_cdhash"] as? String else {
+        throw Failure("Invalid manifest identity pins")
+    }
     for path in [app, helper, legacyHelper, daemon, base + "/production-trust.json"] where exists(path) {
         try check(path, directory: path == app)
     }
@@ -778,9 +785,13 @@ do {
         let data = try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
         _ = try manifest(data)
         print("Native manifest fixture accepted; installation was not attempted.")
-    } else if arguments == ["--preflight"] { try preflight() }
-    else if arguments == ["--install"] { try install() }
-    else { throw Failure("Expected --check, --preflight or --install") }
+    } else if arguments == ["--preflight"] {
+        try preflight()
+    } else if arguments == ["--install"] {
+        try install()
+    } else {
+        throw Failure("Expected --check, --preflight or --install")
+    }
 } catch {
     fputs("swiftGuard package installation failed: \(error)\n", stderr)
     exit(1)

@@ -108,6 +108,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     message_layout.setContentsMargins(10, 4, 6, 4)
     window.message_box.setLayout(message_layout)
     window.alarm_message = caption("", 12, True)
+    window.alarm_message.setTextFormat(Qt.TextFormat.PlainText)
     message_layout.addWidget(window.alarm_message, 1)
     window.outcome_ack = action(
         "", window.acknowledge_outcome, "close", role="icon"
@@ -417,7 +418,7 @@ def build_about(window: SwiftGuardWindow) -> None:
     window.maintenance.changed.connect(
         lambda: window.about_uninstall.setEnabled(not window.maintenance.busy)
     )
-    credits = window.new_box(
+    acknowledgements_box = window.new_box(
         "acknowledgements",
         QT_TRANSLATE_NOOP("swiftGuard", "Acknowledgements & licenses"),
         QSize(560, 440),
@@ -445,7 +446,7 @@ def build_about(window: SwiftGuardWindow) -> None:
                 "swiftGuard", "Acknowledgements could not be loaded."
             ),
         )
-    credits.body.addWidget(window.acknowledgements_text, 1)
+    acknowledgements_box.body.addWidget(window.acknowledgements_text, 1)
     license_box = window.new_box(
         "license",
         QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard license · GNU GPLv3"),

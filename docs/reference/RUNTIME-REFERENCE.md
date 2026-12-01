@@ -133,6 +133,11 @@ event loop. Each registry change requests a fresh profiler snapshot. Events
 arriving during a scan are retained and trigger a replacement scan before the
 stale snapshot is published. Unmatched events are reported as unverified USB
 changes through the normal incident policy, including possible false alarms.
+A separate two-second reconciliation deadline starts with the first unresolved
+registry event and is not extended by later events or replacement scans. If
+changes remain unresolved, it reports an unverified USB change through the same
+incident policy while inventory reconciliation continues. Alarm device labels
+use plain text, so device-provided markup cannot alter their presentation.
 A full snapshot is also requested every 30 seconds; after detected sleep the
 native registration is rebuilt and a fresh snapshot requested. Native setup,
 iterator or callback failures restore the prior two-second polling cadence and
@@ -457,11 +462,15 @@ Cancellation, repeated failures, missing bindings, unavailable authentication
 and native errors deny the operation. Requests use fresh contexts without
 biometric reuse and are bound to one incident identity; expiry, shutdown and
 the next incident invalidate earlier callbacks. Device approvals, event actions
-and window dismissal do not defuse an active incident. Explicitly disabling
-`require_auth` permits immediate defusal. An existing opt-in cannot be unchecked
-while an incident is counting down or its expired alarm remains unacknowledged;
-pausing cannot bypass that restriction.
-Rejected edits restore the checkbox before encrypted saving.
+and window dismissal do not defuse an active incident. Disabling an existing
+authentication opt-in, or enabling Touch ID under an existing password-only
+policy, requires native authentication under the previous policy. Controls
+retain their prior values until authorization succeeds; cancellation, failure,
+a changed policy or an intervening incident rejects the edit. Such relaxations
+are blocked during an active alarm, an unacknowledged critical outcome or a
+committed response; pausing cannot bypass that restriction. Shutdown invalidates
+pending authorization. After an authorized opt-out, future defusal follows the
+new policy.
 Footer exit, window close in normal launches, and Qt/native application quit
 requests use the separate access-authentication gate, even when paused. During
 an active countdown, either the access or defusal opt-in requires authentication

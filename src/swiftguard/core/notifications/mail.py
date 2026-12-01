@@ -597,6 +597,8 @@ def deliver(
     host = fields["smtp_host"]
     port = int(fields["smtp_port"])
     local_hostname = smtp_local_hostname()
+    # Explicit plaintext mode supports local SMTP servers/relays. The UI
+    # warns that credentials and mail contents are not encrypted.
     server = (
         smtplib.SMTP_SSL(
             host,
