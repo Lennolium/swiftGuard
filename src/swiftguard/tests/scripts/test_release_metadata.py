@@ -225,3 +225,40 @@ class ReleaseMetadataTests(unittest.TestCase):
             ValueError, "Inconsistent release metadata"
         ):
             verify_metadata_headers(self.root, metadata)
+
+    def test_header_validation_precedes_all_writes(self) -> None:
+        """
+        Leave earlier headers intact when a later source cannot parse.
+
+        :return: None.
+        :rtype: None
+        """
+
+        broken = self.root / "tests/invalid.py"
+        broken.parent.mkdir()
+        broken.write_text("def incomplete(\n")
+        previous = (self.root / "release-metadata.json").read_bytes()
+        with self.assertRaises(SyntaxError):
+            prepare_metadata(self.root, None, "arm64", date(2026, 12, 1))
+        self.assertEqual(self.source.read_text(), self.header)
+        self.assertEqual(
+            (self.root / "release-metadata.json").read_bytes(), previous
+        )
+
+    def test_symlink_header_rejection_preserves_all_sources(self) -> None:
+        """
+        Reject source links before changing headers or central metadata.
+
+        :return: None.
+        :rtype: None
+        """
+
+        linked = self.root / "core/linked.py"
+        linked.symlink_to(self.source)
+        previous = (self.root / "release-metadata.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "Symlink"):
+            prepare_metadata(self.root, None, "arm64", date(2026, 12, 1))
+        self.assertEqual(self.source.read_text(), self.header)
+        self.assertEqual(
+            (self.root / "release-metadata.json").read_bytes(), previous
+        )

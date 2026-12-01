@@ -331,65 +331,7 @@ class HelperClient:
             ):
                 raise ProtocolError("Unexpected helper identity")
             if digest is not None and not self.simulation:
-                # No LOGIN bytes precede off-loop Security validation.
-                # The worker keeps its duplicate after a timeout.
-                try:
-                    async with asyncio.timeout(5):
-                        started = perf_counter()
-                        await authenticate_server(connection, digest)
-                        elapsed_ms = (perf_counter() - started) * 1000
-                        LOGGER.debug(
-                            "Helper connection timing: phase=server_identity "
-                            f"elapsed_ms={elapsed_ms:.1f}"
-                        )
-                except (IdentityError, TimeoutError) as error:
-                    raise ProtocolError(
-                        "Production helper authentication failed"
-                    ) from error
-                try:
-                    async with asyncio.timeout(10):
-                        size = struct.unpack(
-                            ">I", await reader.readexactly(4)
-                        )[0]
-                        if not 0 < size <= 512:
-                            raise ProtocolError(
-                                "Invalid helper signing challenge size"
-                            )
-                        challenge = json.loads(
-                            await reader.readexactly(size),
-                            object_pairs_hook=_object,
-                            parse_constant=_invalid_constant,
-                        )
-                        if (
-                            not isinstance(challenge, dict)
-                            or challenge.keys()
-                            != {"signing", "challenge", "sequence"}
-                            or type(challenge["signing"]) is not int
-                            or challenge["signing"] != 1
-                            or type(challenge["sequence"]) is not int
-                            or challenge["sequence"] != 0
-                            or not isinstance(challenge["challenge"], str)
-                            or re.fullmatch(
-                                r"[0-9a-f]{64}", challenge["challenge"]
-                            )
-                            is None
-                        ):
-                            raise ProtocolError(
-                                "Invalid helper signing challenge"
-                            )
-                        started = perf_counter()
-                        self._signer = await SignedSession.open(
-                            bytes.fromhex(challenge["challenge"])
-                        )
-                        elapsed_ms = (perf_counter() - started) * 1000
-                        LOGGER.debug(
-                            "Helper connection timing: phase=signing_key "
-                            f"elapsed_ms={elapsed_ms:.1f}"
-                        )
-                except (SigningError, TimeoutError) as error:
-                    raise ProtocolError(
-                        "Production helper signing setup failed"
-                    ) from error
+                await self._setup_signing(connection, digest, reader)
             if self._writer is not writer:
                 raise ProtocolError("Helper connection retired")
             self._identity_verified = True
@@ -410,6 +352,62 @@ class HelperClient:
         except BaseException:
             self.close()
             raise
+
+    async def _setup_signing(
+        self,
+        connection: socket.socket,
+        digest: str,
+        reader: asyncio.StreamReader,
+    ) -> None:
+        """
+        Authenticate the server before reading its bounded challenge.
+
+        :param connection: Borrowed connected transport socket.
+        :type connection: socket.socket
+        :param digest: Expected helper code identity.
+        :type digest: str
+        :param reader: Reader owned by the active connection.
+        :type reader: asyncio.StreamReader
+        :return: None.
+        :rtype: None
+        """
+
+        import asyncio
+
+        # No LOGIN bytes precede off-loop Security validation.
+        # The worker keeps its duplicate after a timeout.
+        try:
+            async with asyncio.timeout(5):
+                started = perf_counter()
+                await authenticate_server(connection, digest)
+                elapsed_ms = (perf_counter() - started) * 1000
+                LOGGER.debug(
+                    "Helper connection timing: phase=server_identity "
+                    f"elapsed_ms={elapsed_ms:.1f}"
+                )
+        except (IdentityError, TimeoutError) as error:
+            raise ProtocolError(
+                "Production helper authentication failed"
+            ) from error
+        try:
+            async with asyncio.timeout(10):
+                size = struct.unpack(">I", await reader.readexactly(4))[0]
+                if not 0 < size <= 512:
+                    raise ProtocolError(
+                        "Invalid helper signing challenge size"
+                    )
+                nonce = _signing_nonce(await reader.readexactly(size))
+                started = perf_counter()
+                self._signer = await SignedSession.open(nonce)
+                elapsed_ms = (perf_counter() - started) * 1000
+                LOGGER.debug(
+                    "Helper connection timing: phase=signing_key "
+                    f"elapsed_ms={elapsed_ms:.1f}"
+                )
+        except (SigningError, TimeoutError) as error:
+            raise ProtocolError(
+                "Production helper signing setup failed"
+            ) from error
 
     def close(self) -> None:
         """
@@ -457,46 +455,11 @@ class HelperClient:
 
         import asyncio
 
-        if type(force) is not bool or (force and command != "SHRED"):
-            raise ValueError("Invalid force option")
-        if type(health_only) is not bool or (
-            health_only and command != "LOGIN"
-        ):
-            raise ValueError("Invalid health-only option")
-        if command not in COMMANDS or (paths is not None) != (
-            command in {"SHRED", "PERMISSIONS"}
-        ):
-            raise ValueError("Invalid command or paths")
-        if paths is not None and (
-            not 1 <= len(paths) <= 32
-            or any(
-                not isinstance(path, str)
-                or not path.startswith("/")
-                or "\0" in path
-                or len(path.encode("utf-8")) > 4096
-                for path in paths
-            )
-        ):
-            raise ValueError("Invalid paths")
+        _validate_request(command, paths, force, health_only)
         identifier = request_id if request_id is not None else uuid.uuid4().hex
-        if len(identifier) != 32 or any(
-            character not in "0123456789abcdef" for character in identifier
-        ):
-            raise ValueError("Invalid request ID")
-        payload: dict[str, object] = {"name": command}
-        if paths is not None:
-            payload["paths"] = paths
-        if force:
-            payload["force"] = True
-        if health_only:
-            payload["health_only"] = True
-        body = json.dumps(
-            {"protocol": 2, "id": identifier, "command": payload},
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        if len(body) > MAX_FRAME or not 0 < timeout <= 3605:
-            raise ValueError("Invalid frame size or timeout")
+        body = _request_frame(
+            command, paths, identifier, timeout, force, health_only
+        )
         async with self._lock:
             reader, writer = self._reader, self._writer
             if reader is None or writer is None or not self._identity_verified:
@@ -554,6 +517,131 @@ class HelperClient:
                 if sent and command in MUTATING:
                     raise UncertainOutcome(identifier) from error
                 raise
+
+
+def _signing_nonce(raw: bytes) -> bytes:
+    """
+    Decode only the fixed version-one initial signing challenge.
+
+    :param raw: Bounded challenge frame payload.
+    :type raw: bytes
+    :return: Validated challenge nonce.
+    :rtype: bytes
+    """
+
+    challenge = json.loads(
+        raw, object_pairs_hook=_object, parse_constant=_invalid_constant
+    )
+    if (
+        not isinstance(challenge, dict)
+        or challenge.keys() != {"signing", "challenge", "sequence"}
+        or type(challenge["signing"]) is not int
+        or challenge["signing"] != 1
+        or type(challenge["sequence"]) is not int
+        or challenge["sequence"] != 0
+        or not isinstance(challenge["challenge"], str)
+        or re.fullmatch(r"[0-9a-f]{64}", challenge["challenge"]) is None
+    ):
+        raise ProtocolError("Invalid helper signing challenge")
+    return bytes.fromhex(challenge["challenge"])
+
+
+def _validate_request(
+    command: str, paths: list[str] | None, force: bool, health_only: bool
+) -> None:
+    """
+    Validate command capabilities and bounded absolute target paths.
+
+    :param command: Requested protocol command.
+    :type command: str
+    :param paths: Optional filesystem targets.
+    :type paths: list[str] or None
+    :param force: Explicit SHRED force-close consent.
+    :type force: bool
+    :param health_only: LOGIN read-only restriction.
+    :type health_only: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if type(force) is not bool or (force and command != "SHRED"):
+        raise ValueError("Invalid force option")
+    if type(health_only) is not bool or (health_only and command != "LOGIN"):
+        raise ValueError("Invalid health-only option")
+    if command not in COMMANDS or (paths is not None) != (
+        command in {"SHRED", "PERMISSIONS"}
+    ):
+        raise ValueError("Invalid command or paths")
+    if paths is not None:
+        _validate_paths(paths)
+
+
+def _validate_paths(paths: list[str]) -> None:
+    """
+    Enforce the existing count, encoding and path syntax limits.
+
+    :param paths: Explicit filesystem operation targets.
+    :type paths: list[str]
+    :return: None.
+    :rtype: None
+    """
+
+    if not 1 <= len(paths) <= 32 or any(
+        not isinstance(path, str)
+        or not path.startswith("/")
+        or "\0" in path
+        or len(path.encode("utf-8")) > 4096
+        for path in paths
+    ):
+        raise ValueError("Invalid paths")
+
+
+def _request_frame(
+    command: str,
+    paths: list[str] | None,
+    identifier: str,
+    timeout: float,
+    force: bool,
+    health_only: bool,
+) -> bytes:
+    """
+    Encode validated command fields and enforce the wire-frame limit.
+
+    :param command: Validated command name.
+    :type command: str
+    :param paths: Validated optional targets.
+    :type paths: list[str] or None
+    :param identifier: Correlation ID to validate.
+    :type identifier: str
+    :param timeout: Maximum exchange duration.
+    :type timeout: float
+    :param force: Validated force-close consent.
+    :type force: bool
+    :param health_only: Validated read-only restriction.
+    :type health_only: bool
+    :return: Bounded encoded frame body.
+    :rtype: bytes
+    """
+
+    if len(identifier) != 32 or any(
+        character not in "0123456789abcdef" for character in identifier
+    ):
+        raise ValueError("Invalid request ID")
+    payload: dict[str, object] = {"name": command}
+    if paths is not None:
+        payload["paths"] = paths
+    if force:
+        payload["force"] = True
+    if health_only:
+        payload["health_only"] = True
+    body = json.dumps(
+        {"protocol": 2, "id": identifier, "command": payload},
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    if len(body) > MAX_FRAME or not 0 < timeout <= 3605:
+        raise ValueError("Invalid frame size or timeout")
+    return body
 
 
 async def _main() -> None:

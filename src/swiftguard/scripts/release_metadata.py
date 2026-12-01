@@ -88,6 +88,41 @@ def prepare_metadata(
     """
 
     previous = read_metadata(root)
+    _validate_allocation(previous, version, architecture, build)
+    metadata = _allocate_metadata(
+        previous, version, architecture, today, build
+    )
+    _synchronize_headers(root, metadata)
+    destination = root / "release-metadata.json"
+    temporary = destination.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(asdict(metadata), indent=2) + "\n", encoding="utf-8"
+    )
+    temporary.replace(destination)
+    return metadata
+
+
+def _validate_allocation(
+    previous: ReleaseMetadata,
+    version: str | None,
+    architecture: str,
+    build: str | None,
+) -> None:
+    """
+    Reject unsupported release overrides before modifying any files.
+
+    :param previous: Saved release identity.
+    :type previous: ReleaseMetadata
+    :param version: Optional release version.
+    :type version: str or None
+    :param architecture: Requested build architecture.
+    :type architecture: str
+    :param build: Optional explicit build number.
+    :type build: str or None
+    :return: None.
+    :rtype: None
+    """
+
     if version is not None and re.fullmatch(VERSION_PATTERN, version) is None:
         raise ValueError("--version must have the form MAJOR.MINOR.PATCH")
     if architecture not in ("arm64", "x86_64"):
@@ -105,6 +140,32 @@ def prepare_metadata(
         and version != previous.version
     ):
         raise ValueError("Set a new --version on the ARM build first")
+
+
+def _allocate_metadata(
+    previous: ReleaseMetadata,
+    version: str | None,
+    architecture: str,
+    today: date,
+    build: str | None,
+) -> ReleaseMetadata:
+    """
+    Allocate a validated override or the architecture-specific identity.
+
+    :param previous: Saved release identity.
+    :type previous: ReleaseMetadata
+    :param version: Validated version override.
+    :type version: str or None
+    :param architecture: Validated build architecture.
+    :type architecture: str
+    :param today: Allocation date.
+    :type today: datetime.date
+    :param build: Validated build override.
+    :type build: str or None
+    :return: Identity to publish.
+    :rtype: ReleaseMetadata
+    """
+
     if build is not None:
         metadata = ReleaseMetadata(
             version or previous.version,
@@ -126,6 +187,21 @@ def prepare_metadata(
             f"{today.year}.{counter}",
             today.isoformat(),
         )
+    return metadata
+
+
+def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
+    """
+    Validate all first-party headers before writing their replacements.
+
+    :param root: Source tree containing first-party Python modules.
+    :type root: pathlib.Path
+    :param metadata: Allocated release identity.
+    :type metadata: ReleaseMetadata
+    :return: None.
+    :rtype: None
+    """
+
     replacements = {
         "__version__": metadata.version,
         "__build__": metadata.build,
@@ -150,31 +226,39 @@ def prepare_metadata(
         ):
             raise ValueError(f"Symlink in metadata source tree: {path}")
         original = path.read_text("utf-8")
-        lines = original.splitlines(keepends=True)
-        for node in ast.parse(original).body:
-            if (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-                and node.targets[0].id in replacements
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)
-                and node.lineno == node.end_lineno
-            ):
-                field = node.targets[0].id
-                lines[node.lineno - 1] = f'{field} = "{replacements[field]}"\n'
-        updated = "".join(lines)
+        updated = _replace_headers(original, replacements)
         if original != updated:
             updates.append((path, updated))
     for path, text in updates:
         path.write_text(text, encoding="utf-8")
-    destination = root / "release-metadata.json"
-    temporary = destination.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps(asdict(metadata), indent=2) + "\n", encoding="utf-8"
-    )
-    temporary.replace(destination)
-    return metadata
+
+
+def _replace_headers(original: str, replacements: dict[str, str]) -> str:
+    """
+    Replace only single-line literal metadata assignments.
+
+    :param original: Python source text.
+    :type original: str
+    :param replacements: First-party metadata fields and values.
+    :type replacements: dict[str, str]
+    :return: Source with eligible assignments replaced.
+    :rtype: str
+    """
+
+    lines = original.splitlines(keepends=True)
+    for node in ast.parse(original).body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in replacements
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+            and node.lineno == node.end_lineno
+        ):
+            field = node.targets[0].id
+            lines[node.lineno - 1] = f'{field} = "{replacements[field]}"\n'
+    return "".join(lines)
 
 
 def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
