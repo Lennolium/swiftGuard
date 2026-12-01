@@ -50,6 +50,19 @@ impl Quarantine {
     /// Revalidate and claim the selected entry without replacing other files.
     pub(super) fn claim(node: &mut Node, uid: u32) -> Result<Self> {
         verify(node, uid, &node.original)?;
+        let mut quarantine = Self::create(node, uid)?;
+        if let Err(error) = quarantine.move_item(node) {
+            if quarantine.recover().is_err() {
+                logging::event("quarantine_recovery_failed");
+                return Err(Error::Unknown);
+            }
+            return Err(error);
+        }
+        Ok(quarantine)
+    }
+
+    /// Create and validate the private sibling directory.
+    fn create(node: &Node, uid: u32) -> Result<Self> {
         let name = random_name()?;
         let c_name = c_name(&name)?;
         // SAFETY: The parent is open and the random name is a single component.
@@ -61,53 +74,53 @@ impl Quarantine {
         if metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
             return Err(Error::Denied);
         }
-        let mut quarantine = Self {
+        Ok(Self {
             parent: node.parent.try_clone()?,
             original_name: node.name.clone(),
             directory,
             name,
             original: node.original.clone(),
             active: true,
-        };
-        let result = (|| {
-            rename_exclusive(
-                &node.parent,
-                &node.name,
-                &quarantine.directory,
-                OsStr::new("item"),
-            )?;
-            let claimed = open_at(
-                &quarantine.directory,
-                OsStr::new("item"),
-                libc::O_RDONLY | libc::O_NONBLOCK,
-                0,
-            )?;
-            if !same(&node.original, &claimed.metadata()?) {
-                logging::event("quarantine_identity_changed_recovery_required");
-                return Err(Error::Unknown);
-            }
-            node.parent = quarantine.directory.try_clone()?;
-            node.name = OsString::from("item");
-            let current = node.file.metadata()?;
-            if current.len() != node.original.len()
-                || current.mtime() != node.original.mtime()
-                || current.mtime_nsec() != node.original.mtime_nsec()
-            {
-                return Err(Error::Unknown);
-            }
-            node.original = current;
-            node.parent.sync_all()?;
-            quarantine.parent.sync_all()?;
-            Ok(())
-        })();
-        if let Err(error) = result {
-            if quarantine.recover().is_err() {
-                logging::event("quarantine_recovery_failed");
-                return Err(Error::Unknown);
-            }
-            return Err(error);
+        })
+    }
+
+    /// Move and revalidate the selected item before updating its node.
+    fn move_item(&self, node: &mut Node) -> Result<()> {
+        rename_exclusive(
+            &node.parent,
+            &node.name,
+            &self.directory,
+            OsStr::new("item"),
+        )?;
+        let claimed = open_at(
+            &self.directory,
+            OsStr::new("item"),
+            libc::O_RDONLY | libc::O_NONBLOCK,
+            0,
+        )?;
+        if !same(&node.original, &claimed.metadata()?) {
+            logging::event("quarantine_identity_changed_recovery_required");
+            return Err(Error::Unknown);
         }
-        Ok(quarantine)
+        node.parent = self.directory.try_clone()?;
+        node.name = OsString::from("item");
+        Self::refresh_node(node)?;
+        node.parent.sync_all()?;
+        self.parent.sync_all()?;
+        Ok(())
+    }
+
+    /// Retain the post-rename metadata only if size and modification time match.
+    fn refresh_node(node: &mut Node) -> Result<()> {
+        let current = node.file.metadata()?;
+        if current.len() != node.original.len()
+            || current.mtime() != node.original.mtime()
+            || current.mtime_nsec() != node.original.mtime_nsec()
+        {
+            return Err(Error::Unknown);
+        }
+        node.original = current;
+        Ok(())
     }
 
     /// Remove the verified empty quarantine directory and sync its parent.
@@ -205,6 +218,24 @@ mod tests {
             b"original fixture data"
         );
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    /// The created quarantine is private, user-owned and holds the selected identity.
+    #[test]
+    fn claim_creates_private_directory_with_original_item() {
+        let (directory, mut node, uid) = fixture();
+        let original = node.original.clone();
+        let mut quarantine = Quarantine::claim(&mut node, uid).unwrap();
+        let metadata = quarantine.directory.metadata().unwrap();
+        assert_eq!(metadata.uid(), uid);
+        assert_eq!(metadata.mode() & 0o077, 0);
+        assert!(same(&original, &node.file.metadata().unwrap()));
+        assert!(!directory.path().join("selected").exists());
+        assert_eq!(
+            std::fs::read(directory.path().join(&quarantine.name).join("item")).unwrap(),
+            b"original fixture data"
+        );
+        quarantine.recover().unwrap();
     }
 
     /// A substituted quarantine item cannot be restored as the original file.
