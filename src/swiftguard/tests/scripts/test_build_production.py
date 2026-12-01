@@ -10,7 +10,7 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
+__build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
@@ -574,6 +574,7 @@ class ProductionBuildTests(unittest.TestCase):
                             "build",
                             "--locked",
                             "--release",
+                            "--no-default-features",
                             "--target",
                             target,
                         ],
@@ -720,6 +721,30 @@ class ProductionBuildTests(unittest.TestCase):
             tests.assert_not_called()
             metadata.assert_not_called()
 
+    def test_invalid_build_flags_stop_before_build_prerequisites(self) -> None:
+        """
+        Reject invalid numbering flags before any build side effects.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for flags in (
+            ["--build", "39"],
+            ["--build", "2026.0"],
+            ["--build", "2026.39", "--use-existing-metadata"],
+        ):
+            with (
+                self.subTest(flags=flags),
+                patch.object(sys, "argv", ["build", *flags]),
+                patch.object(build, "check_signing_prerequisites") as signing,
+                patch.object(sys, "stderr", io.StringIO()),
+                self.assertRaises(SystemExit) as result,
+            ):
+                build.main()
+            self.assertEqual(result.exception.code, 2)
+            signing.assert_not_called()
+
     def test_architecture_selection_and_shared_metadata(self) -> None:
         """
         Default to both, keep explicit builds single and increment once.
@@ -744,6 +769,9 @@ class ProductionBuildTests(unittest.TestCase):
                 ["arm64", "x86_64"],
             ),
             (["--intel", "--use-existing-metadata"], ["x86_64"]),
+            (["--build", "2026.39"], ["arm64", "x86_64"]),
+            (["--arm", "--build", "2026.39"], ["arm64"]),
+            (["--intel", "--build", "2026.39"], ["x86_64"]),
         ):
             self.expected_checks = (
                 [] if "--skip-tests" in flags else [expected[0]] * 2
@@ -780,6 +808,7 @@ class ProductionBuildTests(unittest.TestCase):
                 self.fixture_root = root
                 self.fixture_helper = helper
                 self.use_existing = "--use-existing-metadata" in flags
+                self.explicit_build = "--build" in flags
                 self.verbose = "--verbose" in flags
 
                 def execute(
@@ -877,6 +906,11 @@ class ProductionBuildTests(unittest.TestCase):
                             self.use_existing,
                         )
                         self.assertEqual("--verbose" in command, self.verbose)
+                        if self.explicit_build:
+                            self.assertEqual(
+                                command[command.index("--build") + 1],
+                                "2026.39",
+                            )
                         self.assertIn(
                             "--skip-analysis"
                             if self.skip_analysis
@@ -1079,7 +1113,9 @@ class ProductionBuildTests(unittest.TestCase):
                 year = build.datetime.now(build.UTC).year
                 self.assertEqual(
                     self.built_releases[0][1].build,
-                    "2026.1"
+                    "2026.39"
+                    if "--build" in flags
+                    else "2026.1"
                     if "--intel" in flags or "--use-existing-metadata" in flags
                     else "2026.2"
                     if year == 2026

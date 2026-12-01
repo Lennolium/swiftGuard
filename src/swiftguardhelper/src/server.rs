@@ -601,6 +601,7 @@ fn wait_for_approved_console(
 ///
 /// # Errors
 /// Returns an error when there is no eligible local console user or startup fails.
+#[cfg(feature = "development-service")]
 pub fn serve_development() -> Result<()> {
     // SAFETY: geteuid has no preconditions or side effects.
     if unsafe { libc::geteuid() } != 0 {

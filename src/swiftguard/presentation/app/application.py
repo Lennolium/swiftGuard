@@ -11,7 +11,7 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
+__build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
@@ -38,6 +38,7 @@ from core.exceptions import (
     configuration_failure_reason,
 )
 from core.logging_config import configure_logging
+from core.platform import _production_identity
 from core.platform.startup import (
     FileVaultCheck,
     SingleInstance,
@@ -100,16 +101,18 @@ def capture_cluster(controller: SwiftGuardWindow, target: Path | str) -> None:
 
 def argument_parser() -> argparse.ArgumentParser:
     """
-    Expose only developer mode and the diagnostic logging threshold.
+    Expose diagnostic logging and source-build-only developer mode.
 
     :return: Parser shared by startup and isolated CLI tests.
     :rtype: argparse.ArgumentParser
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--dev", action="store_true", help="Open separate developer tools"
-    )
+    parser.set_defaults(dev=False)
+    if not _production_identity.PRODUCTION:
+        parser.add_argument(
+            "--dev", action="store_true", help="Open separate developer tools"
+        )
     parser.add_argument(
         "--log-level",
         type=str.upper,

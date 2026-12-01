@@ -80,7 +80,7 @@ esac
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 SCRIPT="$ROOT/scripts/install_development.sh"
 cd "$ROOT"
-cargo build --locked --release
+cargo build --locked --release --no-default-features --features development-service
 SOURCE="$ROOT/target/release/swiftguardhelper"
 TEMPLATE="$ROOT/deployment/dev.lennolium.swiftguardhelper.development.plist"
 DIGEST=$(/usr/bin/shasum -a 256 "$SOURCE" | /usr/bin/awk '{print $1}')

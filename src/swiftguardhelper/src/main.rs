@@ -10,6 +10,7 @@ enum CliCommand {
     Version,
     FilesystemWorker,
     Serve,
+    #[cfg(feature = "development-service")]
     ServeDevelopment,
     VerifyProductionInstall {
         path: OsString,
@@ -31,6 +32,7 @@ fn parse_args(args: &[OsString]) -> Option<CliCommand> {
         [flag] if flag == "--version" => Some(CliCommand::Version),
         [flag] if flag == "--filesystem-worker" => Some(CliCommand::FilesystemWorker),
         [flag] if flag == "--serve" => Some(CliCommand::Serve),
+        #[cfg(feature = "development-service")]
         [flag] if flag == "--serve-development" => Some(CliCommand::ServeDevelopment),
         [flag, path, hash] if flag == "--verify-production-install" => {
             Some(CliCommand::VerifyProductionInstall {
@@ -71,6 +73,7 @@ fn run_command(command: CliCommand) -> Result<()> {
             logging::enable_system_log();
             server::serve_production()
         }
+        #[cfg(feature = "development-service")]
         CliCommand::ServeDevelopment => {
             logging::enable_system_log();
             server::serve_development()
@@ -118,8 +121,10 @@ fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let Some(command) = parse_args(&args) else {
         eprintln!(
-            "Usage: swiftguardhelper --version | --serve | --serve-development | --verify-production-install APP CDHASH | --verify-production-helper HELPER CDHASH | --test-server POLICY EXISTING_PRIVATE_DIRECTORY"
+            "Usage: swiftguardhelper --version | --serve | --verify-production-install APP CDHASH | --verify-production-helper HELPER CDHASH | --test-server POLICY EXISTING_PRIVATE_DIRECTORY"
         );
+        #[cfg(feature = "development-service")]
+        eprintln!("Development build additionally accepts --serve-development");
         return Err(Error::Invalid);
     };
     run_command(command)
@@ -158,7 +163,6 @@ mod tests {
             (vec!["--version"], "version"),
             (vec!["--filesystem-worker"], "worker"),
             (vec!["--serve"], "serve"),
-            (vec!["--serve-development"], "development"),
             (
                 vec!["--verify-production-install", "/app", "hash"],
                 "install",
@@ -176,7 +180,6 @@ mod tests {
                 ("version", CliCommand::Version)
                     | ("worker", CliCommand::FilesystemWorker)
                     | ("serve", CliCommand::Serve)
-                    | ("development", CliCommand::ServeDevelopment)
                     | ("install", CliCommand::VerifyProductionInstall { .. })
                     | ("helper", CliCommand::VerifyProductionHelper { .. })
                     | ("test", CliCommand::TestServer { .. })
@@ -190,6 +193,16 @@ mod tests {
         ] {
             assert!(parse_args(&arguments(&invalid)).is_none());
         }
+    }
+
+    /// Only explicitly enabled development builds accept the weaker service mode.
+    #[test]
+    fn development_service_requires_explicit_build_feature() {
+        let parsed = parse_args(&arguments(&["--serve-development"]));
+        #[cfg(feature = "development-service")]
+        assert!(matches!(parsed, Some(CliCommand::ServeDevelopment)));
+        #[cfg(not(feature = "development-service"))]
+        assert!(parsed.is_none());
     }
 
     /// Native paths retain non-UTF-8 bytes for later filesystem validation.
@@ -219,6 +232,7 @@ mod tests {
         assert_ne!(unsafe { libc::geteuid() }, 0, "Never run tests as root");
 
         assert!(run_command(CliCommand::Serve).is_err());
+        #[cfg(feature = "development-service")]
         assert!(run_command(CliCommand::ServeDevelopment).is_err());
         assert!(
             run_command(CliCommand::VerifyProductionInstall {

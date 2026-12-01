@@ -65,14 +65,16 @@ failure keeps the report visible with an error so it can still be copied.
 Hooks are restored on exit. Native crashes, SIGKILL, interpreter corruption and
 failures before GUI initialization cannot reliably show this window.
 
-The application accepts only `--dev` and `--log-level` (plus `--help`).
+Source builds accept only `--dev` and `--log-level` (plus `--help`).
+Production apps reject `--dev` before GUI startup and accept only
+`--log-level` and `--help`.
 Log levels are `DEBUG`, `INFO`, `WARNING`, `ERROR` and `CRITICAL`,
 case-insensitively; the default is `INFO` in both modes. Developer mode
 additionally mirrors the selected records to stderr. Appearance is selected in
 Settings; history paths are managed by the app. Screenshot capture remains an
 internal test utility, not a launch option.
 
-A packaged `.app` can receive the same arguments through its executable or
+A packaged `.app` can receive its supported arguments through its executable or
 Launch Services, for example:
 
 ```bash
