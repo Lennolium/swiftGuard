@@ -20,7 +20,7 @@ import re
 import shutil
 import stat
 import tempfile
-from importlib.metadata import distribution
+from importlib.metadata import Distribution, distribution
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -89,6 +89,157 @@ def macho_references(binary: Path) -> tuple[list[str], list[str]]:
     return dependencies, search_paths
 
 
+def _bundle_executable(bundle: Path) -> Path:
+    """
+    Locate the application executable within the resolved bundle.
+
+    :param bundle: Resolved application bundle.
+    :type bundle: pathlib.Path
+    :return: Resolved executable path.
+    :rtype: pathlib.Path
+    :raises RuntimeError: The executable escapes the bundle.
+    """
+
+    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    executable = (
+        bundle / "Contents/MacOS" / info["CFBundleExecutable"]
+    ).resolve()
+    if not executable.is_relative_to(bundle):
+        raise RuntimeError("Application executable escapes the bundle")
+    return executable
+
+
+def _external_rpaths(
+    paths: list[str], bundle: Path, binary: Path, executable: Path
+) -> list[str]:
+    """
+    Collect search paths that do not pass the local-link check.
+
+    :param paths: Search paths to check.
+    :type paths: list[str]
+    :param bundle: Resolved bundle root.
+    :type bundle: pathlib.Path
+    :param binary: Mach-O object owning the paths.
+    :type binary: pathlib.Path
+    :param executable: Main application executable.
+    :type executable: pathlib.Path
+    :return: External paths in their original order.
+    :rtype: list[str]
+    """
+
+    external: list[str] = []
+    for value in paths:
+        try:
+            _local_link(value, bundle, binary, executable)
+        except RuntimeError:
+            external.append(value)
+    return external
+
+
+def _rpath_roots(
+    paths: list[str], external: list[str], binary: Path, executable: Path
+) -> list[Path]:
+    """
+    Collect local roots for resolving runtime dependencies.
+
+    :param paths: Original runtime search paths.
+    :type paths: list[str]
+    :param external: Paths excluded from resolution.
+    :type external: list[str]
+    :param binary: Mach-O object owning the paths.
+    :type binary: pathlib.Path
+    :param executable: Main application executable.
+    :type executable: pathlib.Path
+    :return: Candidate dependency roots.
+    :rtype: list[pathlib.Path]
+    """
+
+    roots = [binary.parent]
+    for value in paths:
+        if value in external:
+            continue
+        for prefix, base in (
+            ("@loader_path", binary.parent),
+            ("@executable_path", executable.parent),
+        ):
+            if value == prefix or value.startswith(prefix + "/"):
+                roots.append(base / value.removeprefix(prefix).lstrip("/"))
+    return roots
+
+
+def _check_rpath_dependencies(
+    dependencies: list[str],
+    roots: list[Path],
+    bundle: Path,
+    binary: Path,
+    executable: Path,
+) -> None:
+    """
+    Verify dependencies before removing external search paths.
+
+    :param dependencies: Mach-O dependencies.
+    :type dependencies: list[str]
+    :param roots: Local runtime search roots.
+    :type roots: list[pathlib.Path]
+    :param bundle: Resolved bundle root.
+    :type bundle: pathlib.Path
+    :param binary: Mach-O object owning the dependencies.
+    :type binary: pathlib.Path
+    :param executable: Main application executable.
+    :type executable: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: A dependency is external or unresolved.
+    """
+
+    for dependency in dependencies:
+        _local_link(dependency, bundle, binary, executable)
+        if dependency.startswith("@rpath/") and not any(
+            (root / dependency.removeprefix("@rpath/")).is_file()
+            and (root / dependency.removeprefix("@rpath/"))
+            .resolve()
+            .is_relative_to(bundle)
+            for root in roots
+        ):
+            raise RuntimeError(f"Unresolved bundle dependency: {dependency}")
+
+
+def _normalize_binary_rpaths(
+    binary: Path, bundle: Path, executable: Path
+) -> int:
+    """
+    Remove external search paths from one Mach-O object.
+
+    :param binary: Mach-O object to modify.
+    :type binary: pathlib.Path
+    :param bundle: Resolved bundle root.
+    :type bundle: pathlib.Path
+    :param executable: Main application executable.
+    :type executable: pathlib.Path
+    :return: Number of external paths found.
+    :rtype: int
+    """
+
+    dependencies, paths = macho_references(binary)
+    external = _external_rpaths(paths, bundle, binary, executable)
+    if not external:
+        return 0
+    roots = _rpath_roots(paths, external, binary, executable)
+    _check_rpath_dependencies(dependencies, roots, bundle, binary, executable)
+    command = ["/usr/bin/install_name_tool"]
+    for value in dict.fromkeys(external):
+        command.extend(["-delete_rpath", value])
+    if "@loader_path" not in paths:
+        command.extend(["-add_rpath", "@loader_path"])
+    run(
+        [*command, str(binary)],
+        bundle.parent,
+        quiet=True,
+        capture_stderr=True,
+    )
+    return len(external)
+
+
 def normalize_bundle_rpaths(bundle: Path) -> None:
     """
     Replace external build-time search paths before code signing.
@@ -104,12 +255,7 @@ def normalize_bundle_rpaths(bundle: Path) -> None:
     """
 
     bundle = bundle.resolve(strict=True)
-    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-    executable = (
-        bundle / "Contents/MacOS" / info["CFBundleExecutable"]
-    ).resolve()
-    if not executable.is_relative_to(bundle):
-        raise RuntimeError("Application executable escapes the bundle")
+    executable = _bundle_executable(bundle)
     removed = 0
     for binary in sorted(bundle.rglob("*")):
         if binary.is_symlink() or not binary.is_file():
@@ -117,81 +263,26 @@ def normalize_bundle_rpaths(bundle: Path) -> None:
         with binary.open("rb") as source:
             if source.read(4) not in MACHO_MAGICS:
                 continue
-        dependencies, paths = macho_references(binary)
-        external: list[str] = []
-        for value in paths:
-            try:
-                _local_link(value, bundle, binary, executable)
-            except RuntimeError:
-                external.append(value)
-        if not external:
-            continue
-        roots = [binary.parent]
-        for value in paths:
-            if value in external:
-                continue
-            for prefix, base in (
-                ("@loader_path", binary.parent),
-                ("@executable_path", executable.parent),
-            ):
-                if value == prefix or value.startswith(prefix + "/"):
-                    roots.append(base / value.removeprefix(prefix).lstrip("/"))
-        for dependency in dependencies:
-            _local_link(dependency, bundle, binary, executable)
-            if dependency.startswith("@rpath/") and not any(
-                (root / dependency.removeprefix("@rpath/")).is_file()
-                and (root / dependency.removeprefix("@rpath/"))
-                .resolve()
-                .is_relative_to(bundle)
-                for root in roots
-            ):
-                raise RuntimeError(
-                    f"Unresolved bundle dependency: {dependency}"
-                )
-        command = ["/usr/bin/install_name_tool"]
-        for value in dict.fromkeys(external):
-            command.extend(["-delete_rpath", value])
-        if "@loader_path" not in paths:
-            command.extend(["-add_rpath", "@loader_path"])
-        run(
-            [*command, str(binary)],
-            bundle.parent,
-            quiet=True,
-            capture_stderr=True,
-        )
-        removed += len(external)
+        removed += _normalize_binary_rpaths(binary, bundle, executable)
     print(
         f"Normalized {removed} external Mach-O runtime search paths",
         flush=True,
     )
 
 
-def inspect_release(
-    bundle: Path, helper: Path, machine: str, report: Path
-) -> None:
+def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
     """
-    Inspect signed objects without starting or installing the app.
+    Verify signatures, entitlements and hardened runtime flags.
 
-    :param bundle: Finished signed application bundle.
+    :param bundle: Resolved signed application bundle.
     :type bundle: pathlib.Path
     :param helper: Separately signed privileged helper.
     :type helper: pathlib.Path
-    :param machine: Required release architecture.
-    :type machine: str
-    :param report: Destination for verified inspection evidence.
-    :type report: pathlib.Path
-    :return: None.
-    :rtype: None
-    :raises RuntimeError: A signature, architecture or boundary fails.
+    :return: Verified application entitlements.
+    :rtype: dict[str, bool]
+    :raises RuntimeError: The entitlements or signature flags fail.
     """
 
-    bundle = bundle.resolve(strict=True)
-    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-    executable = (
-        bundle / "Contents/MacOS" / info["CFBundleExecutable"]
-    ).resolve()
-    if not executable.is_relative_to(bundle):
-        raise RuntimeError("Application executable escapes the bundle")
     run(
         ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
         bundle.parent,
@@ -237,8 +328,22 @@ def inspect_release(
             )
         if "Signature=adhoc" in signature:
             raise RuntimeError(f"Ad-hoc release signature: {target.name}")
-    objects: list[dict[str, object]] = []
-    findings: list[str] = []
+    return expected
+
+
+def _release_binaries(bundle: Path, helper: Path) -> list[Path]:
+    """
+    Collect Mach-O objects while checking bundle filesystem boundaries.
+
+    :param bundle: Resolved application bundle.
+    :type bundle: pathlib.Path
+    :param helper: Separately signed privileged helper.
+    :type helper: pathlib.Path
+    :return: Helper followed by bundle Mach-O objects.
+    :rtype: list[pathlib.Path]
+    :raises RuntimeError: A symlink or permission boundary fails.
+    """
+
     binaries = [helper]
     for path in sorted(bundle.rglob("*")):
         if path.is_symlink():
@@ -252,39 +357,98 @@ def inspect_release(
             with path.open("rb") as source:
                 if source.read(4) in MACHO_MAGICS:
                     binaries.append(path)
-    for binary in binaries:
-        architectures = run(
-            ["/usr/bin/lipo", "-archs", str(binary)],
-            binary.parent,
-            quiet=True,
-        ).split()
-        if machine not in architectures or (
-            binary in (helper, executable) and architectures != [machine]
-        ):
-            raise RuntimeError(
-                f"Unexpected Mach-O architecture: {binary.name}"
-            )
-        dependencies, search_paths = macho_references(binary)
-        for value in dependencies:
+    return binaries
+
+
+def _inspect_binary(
+    binary: Path,
+    bundle: Path,
+    helper: Path,
+    executable: Path,
+    machine: str,
+    findings: list[str],
+) -> dict[str, object]:
+    """
+    Inspect one Mach-O object and record advisory search-path findings.
+
+    :param binary: Object to inspect.
+    :type binary: pathlib.Path
+    :param bundle: Resolved application bundle.
+    :type bundle: pathlib.Path
+    :param helper: Separately signed privileged helper.
+    :type helper: pathlib.Path
+    :param executable: Main application executable.
+    :type executable: pathlib.Path
+    :param machine: Required release architecture.
+    :type machine: str
+    :param findings: Accumulated advisory findings.
+    :type findings: list[str]
+    :return: Inspection evidence for the object.
+    :rtype: dict[str, object]
+    :raises RuntimeError: Architecture or dependency checks fail.
+    """
+
+    architectures = run(
+        ["/usr/bin/lipo", "-archs", str(binary)],
+        binary.parent,
+        quiet=True,
+    ).split()
+    if machine not in architectures or (
+        binary in (helper, executable) and architectures != [machine]
+    ):
+        raise RuntimeError(f"Unexpected Mach-O architecture: {binary.name}")
+    dependencies, search_paths = macho_references(binary)
+    for value in dependencies:
+        _local_link(value, bundle, binary, executable)
+    for value in search_paths:
+        try:
             _local_link(value, bundle, binary, executable)
-        for value in search_paths:
-            try:
-                _local_link(value, bundle, binary, executable)
-            except RuntimeError as error:
-                finding = str(error)
-                findings.append(finding)
-                print(f"WARNING: external runtime search path: {finding}")
+        except RuntimeError as error:
+            finding = str(error)
+            findings.append(finding)
+            print(f"WARNING: external runtime search path: {finding}")
+    return {
+        "path": (
+            binary.relative_to(bundle).as_posix()
+            if binary.is_relative_to(bundle)
+            else helper.name
+        ),
+        "architectures": architectures,
+        "dependencies": dependencies,
+        "rpaths": search_paths,
+    }
+
+
+def inspect_release(
+    bundle: Path, helper: Path, machine: str, report: Path
+) -> None:
+    """
+    Inspect signed objects without starting or installing the app.
+
+    :param bundle: Finished signed application bundle.
+    :type bundle: pathlib.Path
+    :param helper: Separately signed privileged helper.
+    :type helper: pathlib.Path
+    :param machine: Required release architecture.
+    :type machine: str
+    :param report: Destination for verified inspection evidence.
+    :type report: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: A signature, architecture or boundary fails.
+    """
+
+    bundle = bundle.resolve(strict=True)
+    executable = _bundle_executable(bundle)
+    expected = _verify_release_signatures(bundle, helper)
+    objects: list[dict[str, object]] = []
+    findings: list[str] = []
+    binaries = _release_binaries(bundle, helper)
+    for binary in binaries:
         objects.append(
-            {
-                "path": (
-                    binary.relative_to(bundle).as_posix()
-                    if binary.is_relative_to(bundle)
-                    else helper.name
-                ),
-                "architectures": architectures,
-                "dependencies": dependencies,
-                "rpaths": search_paths,
-            }
+            _inspect_binary(
+                binary, bundle, helper, executable, machine, findings
+            )
         )
     report.write_text(
         json.dumps(
@@ -307,6 +471,77 @@ def inspect_release(
     )
 
 
+def _copy_runtime_metadata(
+    package: Distribution, name: str, snapshot: Path
+) -> None:
+    """
+    Copy one installed distribution's metadata into the inventory.
+
+    :param package: Installed distribution to copy.
+    :type package: importlib.metadata.Distribution
+    :param name: Canonical package name.
+    :type name: str
+    :param snapshot: Inventory directory.
+    :type snapshot: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: Package metadata is unavailable.
+    """
+
+    metadata = next(
+        (
+            file
+            for file in package.files or ()
+            if file.name == "METADATA"
+            and file.parent.name.endswith(".dist-info")
+        ),
+        None,
+    )
+    if metadata is None:
+        raise RuntimeError(f"Missing SBOM package metadata: {name}")
+    source = Path(str(package.locate_file(metadata))).parent
+    shutil.copytree(source, snapshot / source.name)
+
+
+def _marker_applies(
+    requirement: Requirement, parent_extras: frozenset[str]
+) -> bool:
+    """
+    Evaluate a requirement marker for each active parent extra.
+
+    :param requirement: Dependency requirement to evaluate.
+    :type requirement: packaging.requirements.Requirement
+    :param parent_extras: Extras requested on the parent package.
+    :type parent_extras: frozenset[str]
+    :return: Whether the dependency applies.
+    :rtype: bool
+    """
+
+    return requirement.marker is None or any(
+        requirement.marker.evaluate({"extra": extra})
+        for extra in parent_extras | {""}
+    )
+
+
+def _runtime_requirements(
+    root: Path,
+) -> list[tuple[Requirement, frozenset[str]]]:
+    """
+    Read initial runtime requirements without comments or blank lines.
+
+    :param root: Application source root.
+    :type root: pathlib.Path
+    :return: Requirements paired with empty parent extras.
+    :rtype: list[tuple[Requirement, frozenset[str]]]
+    """
+
+    return [
+        (Requirement(line), frozenset())
+        for line in (root / "requirements.txt").read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
 def _runtime_metadata(root: Path, snapshot: Path) -> None:
     """
     Copy runtime dependency metadata, excluding build-only tools.
@@ -320,19 +555,12 @@ def _runtime_metadata(root: Path, snapshot: Path) -> None:
     :raises RuntimeError: Installed package metadata is unavailable.
     """
 
-    pending: list[tuple[Requirement, frozenset[str]]] = [
-        (Requirement(line), frozenset())
-        for line in (root / "requirements.txt").read_text().splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
+    pending = _runtime_requirements(root)
     visited: set[tuple[str, frozenset[str]]] = set()
     copied: set[str] = set()
     while pending:
         requirement, parent_extras = pending.pop()
-        if requirement.marker is not None and not any(
-            requirement.marker.evaluate({"extra": extra})
-            for extra in parent_extras | {""}
-        ):
+        if not _marker_applies(requirement, parent_extras):
             continue
         name = canonicalize_name(requirement.name)
         extras = frozenset(requirement.extras)
@@ -343,19 +571,7 @@ def _runtime_metadata(root: Path, snapshot: Path) -> None:
         if package.version not in requirement.specifier:
             raise RuntimeError(f"Incompatible SBOM runtime dependency: {name}")
         if name not in copied:
-            metadata = next(
-                (
-                    file
-                    for file in package.files or ()
-                    if file.name == "METADATA"
-                    and file.parent.name.endswith(".dist-info")
-                ),
-                None,
-            )
-            if metadata is None:
-                raise RuntimeError(f"Missing SBOM package metadata: {name}")
-            source = Path(str(package.locate_file(metadata))).parent
-            shutil.copytree(source, snapshot / source.name)
+            _copy_runtime_metadata(package, name, snapshot)
             copied.add(name)
         pending.extend(
             (Requirement(dependency), extras)

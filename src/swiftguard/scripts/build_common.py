@@ -113,15 +113,48 @@ def run(
     :rtype: str
     """
 
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("PYTHON", "DYLD_"))
-    }
-    if overrides:
-        environment.update(overrides)
-    if command[0] in ("gpg", "gpg-connect-agent") and sys.stdin.isatty():
-        environment["GPG_TTY"] = os.ttyname(sys.stdin.fileno())
+    command, environment = _prepare_command(command, overrides, root)
+    if VERBOSE and not quiet:
+        print(f"+ {shlex.join(command)}", flush=True)
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as diagnostics:
+        stdout, stderr = _command_streams(
+            diagnostics, stream, capture_stderr, passthrough
+        )
+        try:
+            result = subprocess.run(  # noqa: S603 -- Build-owned argv; no shell.
+                command,
+                cwd=cwd,
+                env=environment,
+                check=True,
+                text=True,
+                stdout=stdout,
+                stderr=stderr,
+            )
+        except subprocess.CalledProcessError as error:
+            _report_failure(error, diagnostics, command)
+            raise
+        if VERBOSE and result.stdout and not quiet:
+            print(result.stdout, end="", flush=True)
+    return result.stdout or ""
+
+
+def _prepare_command(
+    command: list[str], overrides: dict[str, str] | None, root: Path
+) -> tuple[list[str], dict[str, str]]:
+    """
+    Resolve Intel tool wrappers and a child-only sanitized environment.
+
+    :param command: Original build argument vector.
+    :type command: list[str]
+    :param overrides: Explicit child environment values.
+    :type overrides: dict[str, str] or None
+    :param root: Source root for local Intel tools.
+    :type root: pathlib.Path
+    :return: Wrapped command and its environment.
+    :rtype: tuple[list[str], dict[str, str]]
+    """
+
+    environment = _command_environment(command, overrides)
     local_rust = root.parent.parent / "build/intel-rust/cargo/bin/rustup"
     if (
         platform.machine() == "x86_64"
@@ -135,46 +168,92 @@ def run(
         or Path(command[0]).name == "pyside6-deploy"
     ):
         command = ["/usr/bin/arch", "-x86_64", *command]
-    if VERBOSE and not quiet:
-        print(f"+ {shlex.join(command)}", flush=True)
+    return command, environment
+
+
+def _command_environment(
+    command: list[str], overrides: dict[str, str] | None
+) -> dict[str, str]:
+    """
+    Remove inherited loader settings and retain explicit overrides.
+
+    :param command: Command before architecture wrapping.
+    :type command: list[str]
+    :param overrides: Explicit child-only values.
+    :type overrides: dict[str, str] or None
+    :return: Sanitized environment with GPG terminal selection.
+    :rtype: dict[str, str]
+    """
+
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PYTHON", "DYLD_"))
+    }
+    if overrides:
+        environment.update(overrides)
+    if command[0] in ("gpg", "gpg-connect-agent") and sys.stdin.isatty():
+        environment["GPG_TTY"] = os.ttyname(sys.stdin.fileno())
+    return environment
+
+
+def _command_streams(
+    diagnostics: TextIO, stream: bool, capture_stderr: bool, passthrough: bool
+) -> tuple[TextIO | int | None, TextIO | int | None]:
+    """
+    Select subprocess output routing without losing failure diagnostics.
+
+    :param diagnostics: Temporary file retaining hidden tool output.
+    :type diagnostics: typing.TextIO
+    :param stream: Whether stdout should stream.
+    :type stream: bool
+    :param capture_stderr: Whether stderr joins stdout.
+    :type capture_stderr: bool
+    :param passthrough: Whether nested output is displayed directly.
+    :type passthrough: bool
+    :return: Subprocess stdout and stderr destinations.
+    :rtype: tuple[TextIO or int or None, TextIO or int or None]
+    """
+
     show_stream = stream and (VERBOSE or passthrough)
-    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as diagnostics:
-        try:
-            result = subprocess.run(  # noqa: S603 -- Build-owned argv; no shell.
-                command,
-                cwd=cwd,
-                env=environment,
-                check=True,
-                text=True,
-                stdout=(
-                    None
-                    if show_stream
-                    else diagnostics
-                    if stream
-                    else subprocess.PIPE
-                ),
-                stderr=(
-                    subprocess.STDOUT
-                    if capture_stderr or (stream and not show_stream)
-                    else None
-                    if VERBOSE or passthrough
-                    else diagnostics
-                ),
-            )
-        except subprocess.CalledProcessError as error:
-            if error.stdout:
-                print(error.stdout, end="", file=sys.stderr, flush=True)
-            diagnostics.seek(0)
-            output = diagnostics.read()
-            if output:
-                print(output, end="", file=sys.stderr, flush=True)
-            label = highlight(
-                f"Command failed (exit {error.returncode})", 31, sys.stderr
-            )
-            print(
-                f"{label}: {shlex.join(command)}", file=sys.stderr, flush=True
-            )
-            raise
-        if VERBOSE and result.stdout and not quiet:
-            print(result.stdout, end="", flush=True)
-    return result.stdout or ""
+    stdout = (
+        None if show_stream else diagnostics if stream else subprocess.PIPE
+    )
+    stderr = (
+        subprocess.STDOUT
+        if capture_stderr or (stream and not show_stream)
+        else None
+        if VERBOSE or passthrough
+        else diagnostics
+    )
+    return stdout, stderr
+
+
+def _report_failure(
+    error: subprocess.CalledProcessError,
+    diagnostics: TextIO,
+    command: list[str],
+) -> None:
+    """
+    Print retained failure output and the exact failed command.
+
+    :param error: Checked subprocess failure.
+    :type error: subprocess.CalledProcessError
+    :param diagnostics: Retained hidden diagnostics.
+    :type diagnostics: typing.TextIO
+    :param command: Actual wrapped argument vector.
+    :type command: list[str]
+    :return: None.
+    :rtype: None
+    """
+
+    if error.stdout:
+        print(error.stdout, end="", file=sys.stderr, flush=True)
+    diagnostics.seek(0)
+    output = diagnostics.read()
+    if output:
+        print(output, end="", file=sys.stderr, flush=True)
+    label = highlight(
+        f"Command failed (exit {error.returncode})", 31, sys.stderr
+    )
+    print(f"{label}: {shlex.join(command)}", file=sys.stderr, flush=True)

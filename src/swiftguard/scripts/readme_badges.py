@@ -48,18 +48,6 @@ def update_readme(
     if architecture not in ("arm64", "x86_64") or not bundle.is_dir():
         raise ValueError("Invalid application bundle or architecture")
 
-    def fail_walk(error: OSError) -> None:
-        """
-        Propagate errors instead of reporting an incomplete size.
-
-        :param error: Failed bundle traversal.
-        :type error: OSError
-        :return: None.
-        :rtype: None
-        """
-
-        raise error
-
     version = quote(metadata.version, safe=".")
     original = readme.read_text(encoding="utf-8")
     replacements = {
@@ -70,13 +58,7 @@ def update_readme(
         ),
     }
     if architecture == "arm64":
-        size = sum(
-            (Path(directory) / name).lstat().st_size
-            for directory, _, files in os.walk(
-                bundle, followlinks=False, onerror=fail_walk
-            )
-            for name in files
-        )
+        size = _bundle_size(bundle)
         if size <= 0:
             raise ValueError("Application bundle is empty")
         size_mib = round(size / (1024 * 1024), 1)
@@ -95,15 +77,61 @@ def update_readme(
         match = matches[0]
         updated = updated[: match.end(1)] + value + updated[match.start(2) :]
     if updated != original:
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=readme.parent, delete=False
-            ) as output:
-                temporary = Path(output.name)
-                output.write(updated)
-            temporary.chmod(readme.stat().st_mode & 0o777)
-            temporary.replace(readme)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        _replace_readme(readme, updated)
+
+
+def _bundle_size(bundle: Path) -> int:
+    """
+    Sum bundle entry sizes without following directory links.
+
+    :param bundle: Validated application bundle.
+    :type bundle: pathlib.Path
+    :return: Total file-entry bytes.
+    :rtype: int
+    """
+
+    def fail_walk(error: OSError) -> None:
+        """
+        Propagate traversal failures rather than report a partial size.
+
+        :param error: Failed bundle traversal.
+        :type error: OSError
+        :return: None.
+        :rtype: None
+        """
+
+        raise error
+
+    return sum(
+        (Path(directory) / name).lstat().st_size
+        for directory, _, files in os.walk(
+            bundle, followlinks=False, onerror=fail_walk
+        )
+        for name in files
+    )
+
+
+def _replace_readme(readme: Path, updated: str) -> None:
+    """
+    Atomically publish updated badges while preserving README modes.
+
+    :param readme: Existing non-symlink README.
+    :type readme: pathlib.Path
+    :param updated: Fully validated replacement text.
+    :type updated: str
+    :return: None.
+    :rtype: None
+    """
+
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=readme.parent, delete=False
+        ) as output:
+            temporary = Path(output.name)
+            output.write(updated)
+        temporary.chmod(readme.stat().st_mode & 0o777)
+        temporary.replace(readme)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)

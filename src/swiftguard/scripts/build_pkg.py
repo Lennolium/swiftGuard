@@ -76,6 +76,52 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _validate_manifest_digests(manifest: dict[str, object]) -> None:
+    """
+    Validate lowercase hexadecimal production identity digests.
+
+    :param manifest: Manifest with the expected fields.
+    :type manifest: dict[str, object]
+    :return: None.
+    :rtype: None
+    """
+
+    for field, length in (
+        ("app_cdhash", 40),
+        ("helper_cdhash", 40),
+        ("helper_sha256", 64),
+    ):
+        value = manifest[field]
+        if not isinstance(value, str) or not re.fullmatch(
+            "[0-9a-f]{" + str(length) + "}", value
+        ):
+            raise ValueError("Invalid production identity digest")
+
+
+def _validate_manifest(manifest: object) -> dict[str, object]:
+    """
+    Validate the exact production manifest schema and identity.
+
+    :param manifest: Decoded JSON value.
+    :type manifest: object
+    :return: Validated manifest fields.
+    :rtype: dict[str, object]
+    """
+
+    if not isinstance(manifest, dict) or set(manifest) != FIELDS:
+        raise ValueError("Unexpected manifest fields")
+    if (
+        type(manifest["version"]) is not int
+        or manifest["version"] != 1
+        or manifest["app_profile"] != APP_PROFILE
+        or manifest["app_bundle"] != "swiftGuard.app"
+        or manifest["helper_binary"] != "swiftguardhelper"
+    ):
+        raise ValueError("Unsupported production manifest")
+    _validate_manifest_digests(manifest)
+    return manifest
+
+
 def read_manifest(release: Path) -> tuple[bytes, dict[str, object]]:
     """
     Validate exact artifact names and bounded manifest identity fields.
@@ -92,28 +138,9 @@ def read_manifest(release: Path) -> tuple[bytes, dict[str, object]]:
     data = path.read_bytes()
     if len(data) > 4096:
         raise ValueError("Manifest exceeds limit")
-    manifest = json.loads(data, object_pairs_hook=_unique_object)
-    if not isinstance(manifest, dict) or set(manifest) != FIELDS:
-        raise ValueError("Unexpected manifest fields")
-    if (
-        type(manifest["version"]) is not int
-        or manifest["version"] != 1
-        or manifest["app_profile"] != APP_PROFILE
-        or manifest["app_bundle"] != "swiftGuard.app"
-        or manifest["helper_binary"] != "swiftguardhelper"
-    ):
-        raise ValueError("Unsupported production manifest")
-    for field, length in (
-        ("app_cdhash", 40),
-        ("helper_cdhash", 40),
-        ("helper_sha256", 64),
-    ):
-        value = manifest[field]
-        if not isinstance(value, str) or not re.fullmatch(
-            "[0-9a-f]{" + str(length) + "}", value
-        ):
-            raise ValueError("Invalid production identity digest")
-    return data, manifest
+    return data, _validate_manifest(
+        json.loads(data, object_pairs_hook=_unique_object)
+    )
 
 
 def _run(arguments: list[str], cwd: Path) -> str:
@@ -155,6 +182,49 @@ def _run(arguments: list[str], cwd: Path) -> str:
         raise
 
 
+def _validate_artifact_entries(entries: list[Path]) -> None:
+    """
+    Enforce regular-file, link and size limits on artifact entries.
+
+    :param entries: Source root and its discovered descendants.
+    :type entries: list[pathlib.Path]
+    :return: None.
+    :rtype: None
+    """
+
+    if len(entries) > 100_000:
+        raise ValueError("Artifact exceeds entry limit")
+    total = 0
+    for entry in entries:
+        metadata = entry.lstat()
+        if stat.S_ISDIR(metadata.st_mode):
+            continue
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            raise ValueError("Artifact links and special files are prohibited")
+        total += metadata.st_size
+        if total > 8 << 30:
+            raise ValueError("Artifact exceeds byte limit")
+
+
+def _artifact_mode(metadata: os.stat_result) -> int:
+    """
+    Select the immutable payload mode for a source entry.
+
+    :param metadata: Source entry metadata.
+    :type metadata: os.stat_result
+    :return: Normalized directory or file mode.
+    :rtype: int
+    """
+
+    return (
+        0o755
+        if stat.S_ISDIR(metadata.st_mode)
+        else 0o555
+        if metadata.st_mode & 0o111
+        else 0o444
+    )
+
+
 def _copy_artifact(source: Path, destination: Path) -> None:
     """
     Copy a bounded regular tree without links or writable payload modes.
@@ -170,18 +240,7 @@ def _copy_artifact(source: Path, destination: Path) -> None:
     entries = [source]
     if source.is_dir() and not source.is_symlink():
         entries.extend(source.rglob("*"))
-    if len(entries) > 100_000:
-        raise ValueError("Artifact exceeds entry limit")
-    total = 0
-    for entry in entries:
-        metadata = entry.lstat()
-        if stat.S_ISDIR(metadata.st_mode):
-            continue
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-            raise ValueError("Artifact links and special files are prohibited")
-        total += metadata.st_size
-        if total > 8 << 30:
-            raise ValueError("Artifact exceeds byte limit")
+    _validate_artifact_entries(entries)
     if source.is_dir():
         shutil.copytree(source, destination, copy_function=shutil.copyfile)
     else:
@@ -189,13 +248,42 @@ def _copy_artifact(source: Path, destination: Path) -> None:
     for entry in entries:
         target = destination / entry.relative_to(source)
         metadata = entry.lstat()
-        target.chmod(
-            0o755
-            if stat.S_ISDIR(metadata.st_mode)
-            else 0o555
-            if metadata.st_mode & 0o111
-            else 0o444
-        )
+        target.chmod(_artifact_mode(metadata))
+
+
+def _macho_block_minimum(block: str) -> tuple[int, int, int]:
+    """
+    Parse and validate one deployment load command.
+
+    :param block: One vtool load-command block.
+    :type block: str
+    :return: Declared minimum macOS version.
+    :rtype: tuple[int, int, int]
+    """
+
+    commands = re.findall(r"^\s*cmd (\S+)\s*$", block, re.MULTILINE)
+    if commands == ["LC_BUILD_VERSION"]:
+        platforms = re.findall(r"^\s*platform (\S+)\s*$", block, re.MULTILINE)
+        if platforms != ["MACOS"]:
+            raise ValueError("Unsupported Mach-O deployment platform")
+        field = "minos"
+    elif commands == ["LC_VERSION_MIN_MACOSX"]:
+        field = "version"
+    else:
+        raise ValueError("Unsupported Mach-O deployment load command")
+    values = re.findall(rf"^\s*{field} (\S+)\s*$", block, re.MULTILINE)
+    if len(values) != 1 or not re.fullmatch(
+        r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", values[0]
+    ):
+        raise ValueError("Invalid Mach-O minimum macOS version")
+    components = [int(value) for value in values[0].split(".")]
+    if components[0] < 10:
+        raise ValueError("Unsupported Mach-O minimum macOS version")
+    return (
+        components[0],
+        components[1],
+        components[2] if len(components) == 3 else 0,
+    )
 
 
 def _macho_minimum(output: str) -> tuple[int, int, int]:
@@ -212,36 +300,27 @@ def _macho_minimum(output: str) -> tuple[int, int, int]:
     blocks = re.split(r"^Load command \d+\s*$", output, flags=re.MULTILINE)[1:]
     if not slices or len(slices) != len(blocks):
         raise ValueError("Missing or ambiguous Mach-O deployment load command")
-    versions: list[tuple[int, int, int]] = []
-    for block in blocks:
-        commands = re.findall(r"^\s*cmd (\S+)\s*$", block, re.MULTILINE)
-        if commands == ["LC_BUILD_VERSION"]:
-            platforms = re.findall(
-                r"^\s*platform (\S+)\s*$", block, re.MULTILINE
-            )
-            if platforms != ["MACOS"]:
-                raise ValueError("Unsupported Mach-O deployment platform")
-            field = "minos"
-        elif commands == ["LC_VERSION_MIN_MACOSX"]:
-            field = "version"
-        else:
-            raise ValueError("Unsupported Mach-O deployment load command")
-        values = re.findall(rf"^\s*{field} (\S+)\s*$", block, re.MULTILINE)
-        if len(values) != 1 or not re.fullmatch(
-            r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", values[0]
-        ):
-            raise ValueError("Invalid Mach-O minimum macOS version")
-        components = [int(value) for value in values[0].split(".")]
-        if components[0] < 10:
-            raise ValueError("Unsupported Mach-O minimum macOS version")
-        versions.append(
-            (
-                components[0],
-                components[1],
-                components[2] if len(components) == 3 else 0,
-            )
-        )
-    return max(versions)
+    return max(_macho_block_minimum(block) for block in blocks)
+
+
+def _is_macho(path: Path) -> bool:
+    """
+    Validate an artifact entry and inspect its Mach-O magic.
+
+    :param path: Artifact entry to inspect.
+    :type path: pathlib.Path
+    :return: Whether the entry is a Mach-O file.
+    :rtype: bool
+    """
+
+    metadata = path.lstat()
+    if stat.S_ISDIR(metadata.st_mode):
+        return False
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise ValueError("Mach-O inspection refuses linked artifacts")
+    with path.open("rb") as stream:
+        magic = stream.read(4)
+    return magic in MACHO_MAGICS
 
 
 def minimum_system_version(release: Path) -> str:
@@ -265,14 +344,7 @@ def minimum_system_version(release: Path) -> str:
     count = 0
     helper_seen = False
     for path in [helper, *app.rglob("*")]:
-        metadata = path.lstat()
-        if stat.S_ISDIR(metadata.st_mode):
-            continue
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-            raise ValueError("Mach-O inspection refuses linked artifacts")
-        with path.open("rb") as stream:
-            magic = stream.read(4)
-        if magic not in MACHO_MAGICS:
+        if not _is_macho(path):
             continue
         count += 1
         helper_seen |= path == helper
@@ -358,29 +430,16 @@ def prepare_resources(release: Path, resources: Path) -> None:
         )
 
 
-def build_package(release: Path, work: Path) -> Path:
+def _release_version(release: Path) -> str:
     """
-    Package an approved release without installing or starting it.
+    Read the validated release version from bundle metadata.
 
-    Requires developer-side Swift tools, pkgbuild and productbuild only.
-    The resulting end-user installer never calls Python, Swift or Xcode.
-
-    :param release: Absolute release directory with approved artifacts.
+    :param release: Production release containing the signed bundle.
     :type release: pathlib.Path
-    :param work: Developer build directory; a fresh child is used.
-    :type work: pathlib.Path
-    :return: Fresh unsigned distribution PKG in the release directory.
-    :rtype: pathlib.Path
+    :return: Dotted numeric release version.
+    :rtype: str
     """
 
-    if sys.platform != "darwin" or os.geteuid() == 0:
-        raise RuntimeError("Package on macOS as a regular user, never root")
-    if not release.is_absolute() or not work.is_absolute():
-        raise ValueError("Absolute release and work paths are required")
-    release = release.resolve(strict=True)
-    work.mkdir(parents=True, exist_ok=True)
-    work = work.resolve(strict=True)
-    manifest_bytes, manifest = read_manifest(release)
     info = plistlib.loads(
         (release / "swiftGuard.app/Contents/Info.plist").read_bytes()
     )
@@ -390,25 +449,27 @@ def build_package(release: Path, work: Path) -> Path:
         or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None
     ):
         raise ValueError("Bundle has no valid release version")
-    declared_minimum_os = minimum_system_version(release)
-    print(
-        f"Package minimum macOS: {PACKAGE_MINIMUM_OS}; "
-        f"highest bundled declaration: {declared_minimum_os}. "
-        "Package policy does not guarantee dependency compatibility.",
-        flush=True,
-    )
-    token = uuid.uuid4().hex
-    directory = work / ("pkg-" + token)
-    directory.mkdir(mode=0o700)
-    payload_path = BASE + "/package-staging/" + token
-    payload_root = directory / "root"
-    payload = payload_root / payload_path.removeprefix("/")
-    payload.mkdir(parents=True, mode=0o700)
-    payload.parent.chmod(0o700)
-    scripts = directory / "scripts"
-    scripts.mkdir(mode=0o700)
-    resources = directory / "resources"
-    prepare_resources(release, resources)
+    return version
+
+
+def _stage_approved_artifacts(
+    release: Path, payload: Path, directory: Path, manifest: dict[str, object]
+) -> None:
+    """
+    Copy and verify artifacts against the approved manifest.
+
+    :param release: Production release containing approved artifacts.
+    :type release: pathlib.Path
+    :param payload: New package payload directory.
+    :type payload: pathlib.Path
+    :param directory: Developer work directory for signature checks.
+    :type directory: pathlib.Path
+    :param manifest: Validated production identity fields.
+    :type manifest: dict[str, object]
+    :return: None.
+    :rtype: None
+    """
+
     for name in ("swiftGuard.app", "swiftguardhelper"):
         _copy_artifact(release / name, payload / name)
     helper_digest = hashlib.sha256(
@@ -432,6 +493,52 @@ def build_package(release: Path, work: Path) -> Path:
             ],
             directory,
         )
+
+
+def build_package(release: Path, work: Path) -> Path:
+    """
+    Package an approved release without installing or starting it.
+
+    Requires developer-side Swift tools, pkgbuild and productbuild only.
+    The resulting end-user installer never calls Python, Swift or Xcode.
+
+    :param release: Absolute release directory with approved artifacts.
+    :type release: pathlib.Path
+    :param work: Developer build directory; a fresh child is used.
+    :type work: pathlib.Path
+    :return: Fresh unsigned distribution PKG in the release directory.
+    :rtype: pathlib.Path
+    """
+
+    if sys.platform != "darwin" or os.geteuid() == 0:
+        raise RuntimeError("Package on macOS as a regular user, never root")
+    if not release.is_absolute() or not work.is_absolute():
+        raise ValueError("Absolute release and work paths are required")
+    release = release.resolve(strict=True)
+    work.mkdir(parents=True, exist_ok=True)
+    work = work.resolve(strict=True)
+    manifest_bytes, manifest = read_manifest(release)
+    version = _release_version(release)
+    declared_minimum_os = minimum_system_version(release)
+    print(
+        f"Package minimum macOS: {PACKAGE_MINIMUM_OS}; "
+        f"highest bundled declaration: {declared_minimum_os}. "
+        "Package policy does not guarantee dependency compatibility.",
+        flush=True,
+    )
+    token = uuid.uuid4().hex
+    directory = work / ("pkg-" + token)
+    directory.mkdir(mode=0o700)
+    payload_path = BASE + "/package-staging/" + token
+    payload_root = directory / "root"
+    payload = payload_root / payload_path.removeprefix("/")
+    payload.mkdir(parents=True, mode=0o700)
+    payload.parent.chmod(0o700)
+    scripts = directory / "scripts"
+    scripts.mkdir(mode=0o700)
+    resources = directory / "resources"
+    prepare_resources(release, resources)
+    _stage_approved_artifacts(release, payload, directory, manifest)
     (payload / "production-manifest.json").write_bytes(manifest_bytes)
     (payload / "production-manifest.json").chmod(0o444)
     approved = hashlib.sha256(manifest_bytes).hexdigest()
