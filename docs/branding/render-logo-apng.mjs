@@ -26,6 +26,8 @@ try {
       frameCount: recipe.frameCount,
     });
     const frame = join(temporaryDirectory, String(frameIndex).padStart(3, "0"));
+    // The frame name is generated within the private mkdtemp directory.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     writeFileSync(`${frame}.svg`, svg);
     execFileSync("rsvg-convert", ["-o", `${frame}.png`, `${frame}.svg`]);
   }
@@ -34,6 +36,8 @@ try {
     "-i", join(temporaryDirectory, "%03d.png"),
     "-plays", "0", "-map_metadata", "-1", "-f", "apng", stagedOutput,
   ]);
+  // The staged path is fixed within the private mkdtemp directory.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const png = readFileSync(stagedOutput);
   const chunks = [png.subarray(0, 8)];
   for (let offset = 8; offset < png.length;) {
@@ -44,6 +48,8 @@ try {
     }
     offset = end;
   }
+  // The staged path is fixed within the private mkdtemp directory.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   writeFileSync(stagedOutput, Buffer.concat(chunks));
   copyFileSync(
     stagedOutput,
@@ -54,9 +60,14 @@ try {
   for (let frameIndex = 0; frameIndex < recipe.frameCount; frameIndex++) {
     const frame = join(temporaryDirectory, String(frameIndex).padStart(3, "0"));
     for (const suffix of [".svg", ".png"]) {
+      // Frame names are generated internally within the private directory.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       if (existsSync(frame + suffix)) unlinkSync(frame + suffix);
     }
   }
+  // Only the known staged output and private directory are removed.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (existsSync(stagedOutput)) unlinkSync(stagedOutput);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   rmdirSync(temporaryDirectory);
 }

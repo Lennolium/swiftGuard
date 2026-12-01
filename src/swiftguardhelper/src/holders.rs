@@ -1,3 +1,5 @@
+//! Identify processes holding selected files and protect excluded processes.
+
 use crate::{Error, Result, logging};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -14,6 +16,7 @@ const SZOMB: u32 = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+/// macOS `proc_bsdinfo` layout, including the process birth timestamp.
 struct ProcessInfo {
     flags: u32,
     status: u32,
@@ -41,6 +44,7 @@ struct ProcessInfo {
 
 #[repr(C)]
 #[derive(Default)]
+/// macOS short process record used to traverse the protected ancestry.
 struct ShortProcessInfo {
     pid: u32,
     parent: u32,
@@ -59,6 +63,7 @@ struct ShortProcessInfo {
 
 #[link(name = "proc")]
 unsafe extern "C" {
+    /// Enumerate process IDs with references to a path using libproc.
     fn proc_listpidspath(
         kind: u32,
         uid: u32,
@@ -67,10 +72,13 @@ unsafe extern "C" {
         buffer: *mut i32,
         size: i32,
     ) -> i32;
+    /// Query a kernel process record into a caller-provided buffer.
     fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut libc::c_void, size: i32) -> i32;
+    /// Resolve a process executable path into a caller-provided buffer.
     fn proc_pidpath(pid: i32, buffer: *mut u8, size: u32) -> i32;
 }
 
+/// Read the full kernel process record or fail if the result is incomplete.
 fn info(pid: i32) -> Result<ProcessInfo> {
     let mut result = ProcessInfo::default();
     let size = std::mem::size_of::<ProcessInfo>() as i32;
@@ -96,6 +104,7 @@ fn info(pid: i32) -> Result<ProcessInfo> {
     Ok(result)
 }
 
+/// Resolve one verified parent PID, rejecting malformed or cyclic records.
 fn parent(pid: i32) -> Result<i32> {
     if pid <= 1 {
         return Err(Error::Denied);
@@ -127,6 +136,7 @@ fn parent(pid: i32) -> Result<i32> {
     Ok(result.parent as i32)
 }
 
+/// Protect the client, helper and their ancestors from forced termination.
 pub fn protected(client_pid: u32) -> Result<HashSet<i32>> {
     let mut result = HashSet::from([0, 1, std::process::id() as i32, client_pid as i32]);
     // Protect both the worker/helper ancestry and the requesting GUI's ancestry.
@@ -142,6 +152,7 @@ pub fn protected(client_pid: u32) -> Result<HashSet<i32>> {
     Ok(result)
 }
 
+/// Enumerate a bounded set of same-user processes holding the path.
 fn holders(path: &Path, uid: u32) -> Result<Vec<i32>> {
     let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| Error::Invalid)?;
     let mut pids = vec![0i32; 4096];
@@ -167,6 +178,7 @@ fn holders(path: &Path, uid: u32) -> Result<Vec<i32>> {
     Ok(pids)
 }
 
+/// Validate process credentials and reject protected or system applications.
 fn user_app(pid: i32, uid: u32, excluded: &HashSet<i32>) -> Result<ProcessInfo> {
     if pid <= 1 || excluded.contains(&pid) {
         return Err(Error::Denied);
@@ -206,6 +218,15 @@ fn user_app(pid: i32, uid: u32, excluded: &HashSet<i32>) -> Result<ProcessInfo> 
     Ok(process)
 }
 
+/// Match kernel birth timestamps so a recycled PID is not treated as the same process.
+fn same_process_birth(first: &ProcessInfo, second: &ProcessInfo) -> bool {
+    first.start_seconds == second.start_seconds && first.start_micros == second.start_micros
+}
+
+/// Terminate verified same-user app holders while the target identity is unchanged.
+///
+/// The caller must drop root privileges first. Birth-time revalidation reduces
+/// PID reuse risk but does not make the subsequent signal atomic with the check.
 pub fn terminate(
     path: &Path,
     uid: u32,
@@ -245,9 +266,7 @@ pub fn terminate(
         }
         let current = user_app(pid, uid, excluded)?;
         unchanged()?;
-        if process.start_seconds != current.start_seconds
-            || process.start_micros != current.start_micros
-        {
+        if !same_process_birth(&process, &current) {
             logging::event("force_shred_holder_identity_changed");
             continue;
         }
@@ -264,9 +283,7 @@ pub fn terminate(
             while Instant::now() < wait_until {
                 match info(pid) {
                     Ok(current)
-                        if current.start_seconds == process.start_seconds
-                            && current.start_micros == process.start_micros
-                            && current.status != SZOMB =>
+                        if same_process_birth(&process, &current) && current.status != SZOMB =>
                     {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                     }
@@ -284,6 +301,25 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
 
+    /// A reused PID with a different birth time must not match the original.
+    #[test]
+    fn process_birth_check_rejects_recycled_pid() {
+        let original = ProcessInfo {
+            pid: 123,
+            start_seconds: 10,
+            start_micros: 20,
+            ..Default::default()
+        };
+        assert!(same_process_birth(&original, &original));
+        let mut recycled = original;
+        recycled.start_seconds += 1;
+        assert!(!same_process_birth(&original, &recycled));
+        recycled = original;
+        recycled.start_micros += 1;
+        assert!(!same_process_birth(&original, &recycled));
+    }
+
+    /// The process-info representation matches the platform SDK layout.
     #[test]
     fn process_info_layout_matches_macos_sdk() {
         let directory =
@@ -358,6 +394,7 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
+    /// The reduced ancestry query retains the identity checks of the full query.
     #[test]
     fn minimal_ancestry_query_matches_full_info_without_weakening_target_checks() {
         let pid = std::process::id() as i32;
@@ -372,6 +409,7 @@ mod tests {
         assert!(fixture.child.try_wait().unwrap().is_none());
     }
 
+    /// Own an inert synthetic app that holds one private fixture file.
     struct Fixture {
         directory: tempfile::TempDir,
         child: Child,
@@ -380,6 +418,7 @@ mod tests {
     }
 
     impl Fixture {
+        /// Build and start the holder, waiting until it has opened the file.
         fn new() -> Self {
             // SAFETY: geteuid has no preconditions or side effects.
             let uid = unsafe { libc::geteuid() };
@@ -431,6 +470,7 @@ mod tests {
             fixture
         }
 
+        /// Snapshot the fixture file's device and inode.
         fn identity(&self) -> (u64, u64) {
             let metadata = std::fs::metadata(&self.path).unwrap();
             (metadata.dev(), metadata.ino())
@@ -438,6 +478,7 @@ mod tests {
     }
 
     impl Drop for Fixture {
+        /// Reap the synthetic fixture process if it is still running.
         fn drop(&mut self) {
             if self.child.try_wait().unwrap().is_none() {
                 self.child.kill().unwrap();
@@ -446,6 +487,7 @@ mod tests {
         }
     }
 
+    /// Termination targets only a verified fixture process holding the fixture file.
     #[test]
     fn kills_only_a_verified_synthetic_user_app_holding_the_file() {
         let mut fixture = Fixture::new();
@@ -467,6 +509,7 @@ mod tests {
         assert!(fixture.directory.path().exists());
     }
 
+    /// Exclusions, expired deadlines and changed target identities prevent signals.
     #[test]
     fn protected_apps_expired_budget_and_changed_files_are_not_killed() {
         let mut fixture = Fixture::new();
@@ -507,6 +550,7 @@ mod tests {
         assert!(user_app(fixture.child.id() as i32, fixture.uid + 1, &HashSet::new()).is_err());
     }
 
+    /// Force is opt-in and a locked file does not prevent processing another target.
     #[test]
     fn force_is_opt_in_and_locked_targets_do_not_block_other_files() {
         let mut fixture = Fixture::new();

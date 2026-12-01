@@ -1,6 +1,9 @@
+//! Supply isolated policy and temporary-directory fixtures to helper tests.
+
 use std::path::Path;
 use swiftguardhelper::policy::{Identity, Policy};
 
+/// Construct a bounded same-user simulation policy for a private fixture root.
 pub fn policy(root: &Path) -> Policy {
     // SAFETY: Identity queries have no preconditions or side effects.
     let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
@@ -22,6 +25,7 @@ pub fn policy(root: &Path) -> Policy {
     }
 }
 
+/// Create a temporary directory within the helper's test workspace.
 pub fn temporary() -> tempfile::TempDir {
     tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target"))
         .expect("private workspace temporary directory")

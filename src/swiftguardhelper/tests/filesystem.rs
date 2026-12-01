@@ -1,9 +1,12 @@
+//! Exercise filesystem policy and destructive operations in isolated fixtures.
+
 mod support;
 
 use std::fs;
 use std::os::unix::fs::symlink;
 use swiftguardhelper::filesystem::{permissions, shred};
 
+/// Invalid resource limits block both probes and shredding without modifying data.
 #[test]
 fn invalid_policy_cannot_be_validated_or_execute_filesystem_operations() {
     let directory = support::temporary();
@@ -19,6 +22,7 @@ fn invalid_policy_cannot_be_validated_or_execute_filesystem_operations() {
 }
 use swiftguardhelper::policy::Identity;
 
+/// Byte, entry and depth thresholds report distinct failures without mutation.
 #[test]
 fn permission_limits_report_exact_causes_without_mutation() {
     use swiftguardhelper::Error;
@@ -69,6 +73,7 @@ fn permission_limits_report_exact_causes_without_mutation() {
     assert!(child.join("d").is_dir());
 }
 
+/// Same-user trust requires consent, and unsafe or ambiguous roots are rejected.
 #[test]
 fn policy_requires_explicit_development_consent_and_bounded_scopes() {
     let temporary = support::temporary();
@@ -96,6 +101,7 @@ fn policy_requires_explicit_development_consent_and_bounded_scopes() {
     }
 }
 
+/// Permission probes neither truncate existing names nor leave test files behind.
 #[test]
 fn permission_probe_preserves_existing_files_and_cleans_up() {
     let temporary = support::temporary();
@@ -110,6 +116,7 @@ fn permission_probe_preserves_existing_files_and_cleans_up() {
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
 }
 
+/// A selected fixture tree is removed while its unselected sibling survives.
 #[test]
 fn shreds_only_the_selected_temporary_tree() {
     let temporary = support::temporary();
@@ -125,6 +132,7 @@ fn shreds_only_the_selected_temporary_tree() {
     assert_eq!(fs::read(&sentinel).unwrap(), b"outside selection");
 }
 
+/// Protected descendants prevent mutation of the entire selected tree.
 #[test]
 fn protected_descendants_fail_preflight_without_touching_selected_tree() {
     let temporary = support::temporary();
@@ -156,6 +164,7 @@ fn protected_descendants_fail_preflight_without_touching_selected_tree() {
     );
 }
 
+/// Symlinks prevent preflight and cannot redirect a shred outside its scope.
 #[test]
 fn symlinks_are_rejected_before_any_file_is_overwritten() {
     let temporary = support::temporary();
@@ -186,6 +195,7 @@ fn symlinks_are_rejected_before_any_file_is_overwritten() {
     );
 }
 
+/// Hard links, scope roots and traversal paths cannot reach unrelated data.
 #[test]
 fn hard_links_and_scope_escapes_are_rejected() {
     let temporary = support::temporary();
@@ -208,6 +218,7 @@ fn hard_links_and_scope_escapes_are_rejected() {
     assert_eq!(fs::read(&sentinel).unwrap(), b"must survive");
 }
 
+/// Oversized or repeated targets leave the selected data intact.
 #[test]
 fn resource_limits_and_duplicate_targets_fail_before_mutation() {
     let temporary = support::temporary();
@@ -222,6 +233,7 @@ fn resource_limits_and_duplicate_targets_fail_before_mutation() {
     assert_eq!(fs::read(&file).unwrap(), b"synthetic");
 }
 
+/// A FIFO is rejected without opening it as an ordinary file.
 #[test]
 fn special_files_are_not_opened_as_data() {
     let temporary = support::temporary();
@@ -233,6 +245,7 @@ fn special_files_are_not_opened_as_data() {
     assert!(shred(&policy, &[fifo.to_str().unwrap().into()]).is_err());
 }
 
+/// An open descriptor observes changed content at the original length after unlink.
 #[test]
 fn overwrite_preserves_length_before_unlink_instead_of_truncating() {
     use std::io::Read;
@@ -250,6 +263,7 @@ fn overwrite_preserves_length_before_unlink_instead_of_truncating() {
     assert_ne!(overwritten, original);
 }
 
+/// A nonexistent selection cannot be reported as a successful operation.
 #[test]
 fn missing_targets_are_errors_not_success_shaped_results() {
     let temporary = support::temporary();
@@ -261,6 +275,7 @@ fn missing_targets_are_errors_not_success_shaped_results() {
     assert!(!missing.exists());
 }
 
+/// A user-writable executable cannot satisfy installation immutability checks.
 #[test]
 fn user_writable_installations_are_not_accepted_as_pinned_release_code() {
     let temporary = support::temporary();
@@ -269,6 +284,7 @@ fn user_writable_installations_are_not_accepted_as_pinned_release_code() {
     assert!(swiftguardhelper::filesystem::immutable_installation(&path).is_err());
 }
 
+/// Production policy requires a valid pinned bundle and prohibits client exit.
 #[test]
 fn production_requires_pinned_bundle_and_disallows_client_service_exit() {
     let temporary = support::temporary();
@@ -294,6 +310,7 @@ fn production_requires_pinned_bundle_and_disallows_client_service_exit() {
     }
 }
 
+/// The maximum filesystem action budget is 120 seconds, not 121.
 #[test]
 fn filesystem_deadline_cannot_exceed_the_client_response_budget() {
     let temporary = support::temporary();
@@ -304,6 +321,7 @@ fn filesystem_deadline_cannot_exceed_the_client_response_budget() {
     assert!(policy.validate().is_err());
 }
 
+/// File and parent permission failures block both checks and shredding.
 #[test]
 fn readonly_files_and_unwritable_parents_fail_shared_preflight_without_changes() {
     use std::os::unix::fs::PermissionsExt;
@@ -324,6 +342,7 @@ fn readonly_files_and_unwritable_parents_fail_shared_preflight_without_changes()
     assert_eq!(fs::read(file).unwrap(), b"preserve");
 }
 
+/// Recursive permission checks reject a symlink without modifying its sibling.
 #[test]
 fn permissions_recursively_rejects_bad_children_before_shredding() {
     let temporary = support::temporary();
@@ -341,6 +360,7 @@ fn permissions_recursively_rejects_bad_children_before_shredding() {
     assert_eq!(fs::read(folder.join("data")).unwrap(), b"preserve");
 }
 
+/// Batch results preserve incomplete folders while continuing with later targets.
 #[test]
 fn batch_continues_after_missing_files_and_restores_incomplete_folders() {
     let temporary = support::temporary();
@@ -383,6 +403,7 @@ fn batch_continues_after_missing_files_and_restores_incomplete_folders() {
     assert_eq!(fs::read_dir(temporary.path()).unwrap().count(), 1);
 }
 
+/// A rejected oversized child cannot exhaust the budget for other selected files.
 #[test]
 fn rejected_oversized_child_does_not_consume_other_targets_byte_budget() {
     let temporary = support::temporary();

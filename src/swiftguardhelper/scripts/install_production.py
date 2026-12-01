@@ -1,13 +1,27 @@
 #!/usr/bin/python3
-"""Explicit, fail-closed deployment of one administrator-approved local build."""
 
+"""
+scripts/install_production.py: Deploy an approved local build.
+
+Validate the protected installation and preserve existing service state.
+"""
+
+# Header.
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
+__status__ = "Development"
+
+# Imports.
 import ctypes
 import errno
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import plistlib
 import pwd
 import re
@@ -17,6 +31,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 LABEL = "dev.lennolium.swiftguardhelper"
 BASE = Path("/Library/Application Support/dev.lennolium.swiftguard")
@@ -33,10 +48,29 @@ MAX_BYTES = 8 << 30
 
 
 def fail(message):
+    """
+    Reject deployment with a diagnostic suitable for the installer.
+
+    :param message: Fixed failure description.
+    :type message: str
+    :return: Never; always raises ValueError.
+    :rtype: None
+    :raises ValueError: For the rejected deployment.
+    """
+
     raise ValueError(message)
 
 
 def strict_object(pairs):
+    """
+    Reject duplicate keys while decoding security-sensitive JSON.
+
+    :param pairs: JSON object entries in their original order.
+    :type pairs: list[tuple[str, object]]
+    :return: Decoded object with unique keys.
+    :rtype: dict[str, object]
+    """
+
     result = {}
     for key, value in pairs:
         if key in result:
@@ -46,21 +80,42 @@ def strict_object(pairs):
 
 
 def decode_manifest(data):
+    """
+    Validate the bounded manifest and its fixed artifact identities.
+
+    :param data: JSON manifest bytes.
+    :type data: bytes
+    :return: Validated manifest.
+    :rtype: dict[str, object]
+    """
+
     if len(data) > 4096:
         fail("Manifest too large")
     manifest = json.loads(data, object_pairs_hook=strict_object)
     if not isinstance(manifest, dict) or set(manifest) != {
-        "version", "app_profile", "app_bundle", "app_cdhash",
-        "helper_binary", "helper_cdhash", "helper_sha256",
+        "version",
+        "app_profile",
+        "app_bundle",
+        "app_cdhash",
+        "helper_binary",
+        "helper_cdhash",
+        "helper_sha256",
     }:
         fail("Unexpected manifest fields")
     if type(manifest["version"]) is not int or manifest["version"] != 1:
         fail("Unsupported manifest version")
     if manifest["app_profile"] != "certificate_pinned_v1":
         fail("Unsupported app identity profile")
-    if manifest["app_bundle"] != "swiftGuard.app" or manifest["helper_binary"] != "swiftguardhelper":
+    if (
+        manifest["app_bundle"] != "swiftGuard.app"
+        or manifest["helper_binary"] != "swiftguardhelper"
+    ):
         fail("Unexpected artifact names")
-    for field, length in (("app_cdhash", 40), ("helper_cdhash", 40), ("helper_sha256", 64)):
+    for field, length in (
+        ("app_cdhash", 40),
+        ("helper_cdhash", 40),
+        ("helper_sha256", 64),
+    ):
         if not isinstance(manifest[field], str) or not re.fullmatch(
             "[0-9a-f]{" + str(length) + "}", manifest[field]
         ):
@@ -69,12 +124,24 @@ def decode_manifest(data):
 
 
 def no_write_acl(fd):
-    """Match the helper's fail-closed macOS extended write-ACL policy."""
+    """
+    Match the helper's fail-closed macOS extended write-ACL policy.
+
+    :param fd: Open descriptor for the protected entry.
+    :type fd: int
+    :return: None.
+    :rtype: None
+    """
+
     lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
     pointer = ctypes.c_void_p
     lib.acl_get_fd_np.argtypes = [ctypes.c_int, ctypes.c_uint]
     lib.acl_get_fd_np.restype = pointer
-    lib.acl_get_entry.argtypes = [pointer, ctypes.c_int, ctypes.POINTER(pointer)]
+    lib.acl_get_entry.argtypes = [
+        pointer,
+        ctypes.c_int,
+        ctypes.POINTER(pointer),
+    ]
     lib.acl_get_tag_type.argtypes = [pointer, ctypes.POINTER(ctypes.c_uint)]
     lib.acl_get_permset.argtypes = [pointer, ctypes.POINTER(pointer)]
     lib.acl_get_perm_np.argtypes = [pointer, ctypes.c_uint]
@@ -95,9 +162,10 @@ def no_write_acl(fd):
             index = -1
             tag = ctypes.c_uint()
             permissions = pointer()
-            if lib.acl_get_tag_type(entry, ctypes.byref(tag)) != 0 or lib.acl_get_permset(
-                entry, ctypes.byref(permissions)
-            ) != 0:
+            if (
+                lib.acl_get_tag_type(entry, ctypes.byref(tag)) != 0
+                or lib.acl_get_permset(entry, ctypes.byref(permissions)) != 0
+            ):
                 fail("Cannot read ACL permissions")
             if tag.value == 1:
                 for bit in (2, 4, 5, 6, 8, 10, 12, 13):
@@ -108,6 +176,15 @@ def no_write_acl(fd):
 
 
 def trusted_fd(fd):
+    """
+    Require a root-owned, non-writable regular file or directory.
+
+    :param fd: Open descriptor to validate.
+    :type fd: int
+    :return: Verified file metadata.
+    :rtype: os.stat_result
+    """
+
     metadata = os.fstat(fd)
     if metadata.st_uid != 0 or metadata.st_mode & 0o022:
         fail("Non-root-owned or writable deployment path")
@@ -120,9 +197,23 @@ def trusted_fd(fd):
 
 
 def open_path(path, protected=False, directory=False):
-    """No-follow every component, including artifact-source ancestors."""
+    """
+    Open every path component without following symbolic links.
+
+    :param path: Canonical absolute path.
+    :type path: str or pathlib.Path
+    :param protected: Require root-protected path components.
+    :type protected: bool
+    :param directory: Require the final component to be a directory.
+    :type directory: bool
+    :return: Open descriptor; the caller must close it.
+    :rtype: int
+    """
+
     path = os.fspath(path)
-    if not path.startswith("/") or any(part in ("", ".", "..") for part in path.split("/")[1:]):
+    if not path.startswith("/") or any(
+        part in ("", ".", "..") for part in path.split("/")[1:]
+    ):
         fail("Noncanonical absolute path")
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -145,11 +236,33 @@ def open_path(path, protected=False, directory=False):
 
 
 def check_path(path, directory=False):
+    """
+    Validate a protected path and close its verified descriptor.
+
+    :param path: Canonical absolute path.
+    :type path: str or pathlib.Path
+    :param directory: Require a directory.
+    :type directory: bool
+    :return: None.
+    :rtype: None
+    """
+
     fd = open_path(path, protected=True, directory=directory)
     os.close(fd)
 
 
 def read_bounded(fd, limit):
+    """
+    Read an open file, rejecting content beyond the given limit.
+
+    :param fd: Open source descriptor.
+    :type fd: int
+    :param limit: Maximum number of bytes.
+    :type limit: int
+    :return: File contents.
+    :rtype: bytes
+    """
+
     with os.fdopen(os.dup(fd), "rb") as source:
         data = source.read(limit + 1)
     if len(data) > limit:
@@ -158,10 +271,29 @@ def read_bounded(fd, limit):
 
 
 def copy_entry(source_parent, name, destination, budget, depth=0):
+    """
+    Copy a bounded artifact tree without following or accepting links.
+
+    :param source_parent: Open source directory descriptor.
+    :type source_parent: int
+    :param name: Source entry name.
+    :type name: str
+    :param destination: Destination path.
+    :type destination: pathlib.Path
+    :param budget: Remaining entry and byte limits.
+    :type budget: list[int]
+    :param depth: Current tree depth.
+    :type depth: int
+    :return: None.
+    :rtype: None
+    """
+
     if depth > 64 or budget[0] <= 0:
         fail("Bundle entry/depth limit exceeded")
     budget[0] -= 1
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source_parent)
+    fd = os.open(
+        name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source_parent
+    )
     try:
         metadata = os.fstat(fd)
         if stat.S_ISDIR(metadata.st_mode):
@@ -174,9 +306,16 @@ def copy_entry(source_parent, name, destination, budget, depth=0):
             if budget[1] < 0:
                 fail("Bundle byte limit exceeded")
             mode = 0o555 if metadata.st_mode & 0o111 else 0o444
-            target = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            target = os.open(
+                destination,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                mode,
+            )
             try:
-                with os.fdopen(os.dup(fd), "rb") as source, os.fdopen(os.dup(target), "wb") as output:
+                with (
+                    os.fdopen(os.dup(fd), "rb") as source,
+                    os.fdopen(os.dup(target), "wb") as output,
+                ):
                     remaining = metadata.st_size
                     while remaining:
                         chunk = source.read(min(1 << 20, remaining))
@@ -191,16 +330,38 @@ def copy_entry(source_parent, name, destination, budget, depth=0):
             finally:
                 os.close(target)
         else:
-            fail("Bundle symlinks, hardlinks and special entries are prohibited")
+            fail(
+                "Bundle symlinks, hardlinks and special entries are prohibited"
+            )
     finally:
         os.close(fd)
 
 
 def run(*arguments):
-    subprocess.run(arguments, check=True, env=ENV, stdin=subprocess.DEVNULL, timeout=180)
+    """
+    Run a bounded deployment command with a sanitized environment.
+
+    :param arguments: Executable and its arguments.
+    :type arguments: tuple[str, ...]
+    :return: None.
+    :rtype: None
+    """
+
+    subprocess.run(
+        arguments, check=True, env=ENV, stdin=subprocess.DEVNULL, timeout=180
+    )
 
 
 def sha256(path):
+    """
+    Hash a verified protected file through its open descriptor.
+
+    :param path: Canonical protected file path.
+    :type path: str or pathlib.Path
+    :return: Lowercase SHA-256 digest.
+    :rtype: str
+    """
+
     fd = open_path(path, protected=True)
     try:
         digest = hashlib.sha256()
@@ -213,7 +374,22 @@ def sha256(path):
 
 
 def write_new(path, data, mode):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    """
+    Create, sync and verify a protected file without following links.
+
+    :param path: Destination path.
+    :type path: str or pathlib.Path
+    :param data: Bytes to write.
+    :type data: bytes
+    :param mode: File creation permissions.
+    :type mode: int
+    :return: None.
+    :rtype: None
+    """
+
+    fd = os.open(
+        path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode
+    )
     try:
         with os.fdopen(os.dup(fd), "wb") as output:
             output.write(data)
@@ -225,17 +401,31 @@ def write_new(path, data, mode):
 
 
 def console_uid():
-    """Resolve the actual active console account; never trust installer environment."""
-    system = ctypes.CDLL("/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration")
-    core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    """
+    Resolve the active console account without trusting the environment.
+
+    :return: Eligible console account UID.
+    :rtype: int
+    """
+
+    system = ctypes.CDLL(
+        "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration"
+    )
+    core = ctypes.CDLL(
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+    )
     pointer = ctypes.c_void_p
     system.SCDynamicStoreCopyConsoleUser.argtypes = [
-        pointer, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+        pointer,
+        ctypes.POINTER(ctypes.c_uint),
+        ctypes.POINTER(ctypes.c_uint),
     ]
     system.SCDynamicStoreCopyConsoleUser.restype = pointer
     core.CFRelease.argtypes = [pointer]
     uid, gid = ctypes.c_uint(), ctypes.c_uint()
-    name = system.SCDynamicStoreCopyConsoleUser(None, ctypes.byref(uid), ctypes.byref(gid))
+    name = system.SCDynamicStoreCopyConsoleUser(
+        None, ctypes.byref(uid), ctypes.byref(gid)
+    )
     if not name:
         fail("No active console account")
     core.CFRelease(name)
@@ -243,24 +433,43 @@ def console_uid():
         account = pwd.getpwuid(uid.value)
     except KeyError:
         fail("Console account does not exist")
-    if uid.value < 501 or account.pw_uid != uid.value or account.pw_gid != gid.value or (
-        account.pw_name in ("root", "loginwindow", "_mbsetupuser")
-        or account.pw_name.startswith("_")
+    if (
+        uid.value < 501
+        or account.pw_uid != uid.value
+        or account.pw_gid != gid.value
+        or (
+            account.pw_name in ("root", "loginwindow", "_mbsetupuser")
+            or account.pw_name.startswith("_")
+        )
     ):
         fail("Console account is not eligible")
     return uid.value
 
 
 def enrollment_snapshot(uid):
-    """Check all records for this UID without repairing interrupted/malformed state."""
+    """
+    Check enrollment records without repairing interrupted state.
+
+    :param uid: Authorized console UID.
+    :type uid: int
+    :return: Validated record snapshots, or None if absent.
+    :rtype: tuple or None
+    """
+
     if not os.path.lexists(STATE):
         return None
     check_path(STATE, directory=True)
     if STATE.stat().st_mode & 0o077:
         fail("Unsafe enrollment directory permissions")
-    for name in (f"enrollment-pending-{uid}.json", f"request-key-pending-{uid}.json"):
+    for name in (
+        f"enrollment-pending-{uid}.json",
+        f"request-key-pending-{uid}.json",
+    ):
         if os.path.lexists(STATE / name):
-            fail("Interrupted enrollment requires explicit administrator recovery")
+            fail(
+                "Interrupted enrollment requires explicit "
+                "administrator recovery"
+            )
     result = []
     for kind in ("request-key", "enrollment-permit"):
         path = STATE / f"{kind}-{uid}.json"
@@ -273,10 +482,20 @@ def enrollment_snapshot(uid):
                 fail("Unsafe enrollment record permissions")
             data = read_bounded(fd, 512)
             record = json.loads(data, object_pairs_hook=strict_object)
-            fields = {"version", "uid", "public_key"} if kind == "request-key" else {"version", "uid"}
-            if not isinstance(record, dict) or set(record) != fields or (
-                type(record["version"]) is not int or record["version"] != 1
-                or type(record["uid"]) is not int or record["uid"] != uid
+            fields = (
+                {"version", "uid", "public_key"}
+                if kind == "request-key"
+                else {"version", "uid"}
+            )
+            if (
+                not isinstance(record, dict)
+                or set(record) != fields
+                or (
+                    type(record["version"]) is not int
+                    or record["version"] != 1
+                    or type(record["uid"]) is not int
+                    or record["uid"] != uid
+                )
             ):
                 fail("Malformed enrollment record")
             if kind == "request-key" and (
@@ -293,7 +512,15 @@ def enrollment_snapshot(uid):
 
 
 def authorize_enrollment(uid):
-    """Administrator installation authorizes exactly the current console UID."""
+    """
+    Authorize the console UID without replacing existing enrollment.
+
+    :param uid: Authorized console UID.
+    :type uid: int
+    :return: None.
+    :rtype: None
+    """
+
     existing = enrollment_snapshot(uid)
     if existing:
         return
@@ -308,8 +535,13 @@ def authorize_enrollment(uid):
             os.close(parent)
     pending = STATE / f"enrollment-pending-{uid}.json"
     permit = STATE / f"enrollment-permit-{uid}.json"
-    # A crash while staging leaves a marker that neither installer nor helper clears.
-    write_new(pending, json.dumps({"version": 1, "uid": uid}, sort_keys=True).encode() + b"\n", 0o600)
+    # A staging crash leaves a marker neither component clears.
+    write_new(
+        pending,
+        json.dumps({"version": 1, "uid": uid}, sort_keys=True).encode()
+        + b"\n",
+        0o600,
+    )
     fd = open_path(STATE, protected=True, directory=True)
     try:
         os.fsync(fd)
@@ -322,6 +554,13 @@ def authorize_enrollment(uid):
 
 
 def all_enrollment_snapshot():
+    """
+    Validate and snapshot all enrollment records before replacement.
+
+    :return: Per-user snapshots, or None if the directory is absent.
+    :rtype: tuple or None
+    """
+
     if not os.path.lexists(STATE):
         return None
     check_path(STATE, directory=True)
@@ -334,9 +573,14 @@ def all_enrollment_snapshot():
     for name in entries:
         if not name.startswith(("enrollment-", "request-key-")):
             continue
-        match = re.fullmatch("(request-key|enrollment-permit)-([1-9][0-9]*)\\.json", name)
+        match = re.fullmatch(
+            "(request-key|enrollment-permit)-([1-9][0-9]*)\\.json", name
+        )
         if match is None:
-            fail("Interrupted or unexpected enrollment entry requires administrator recovery")
+            fail(
+                "Interrupted or unexpected enrollment entry requires "
+                "administrator recovery"
+            )
         uid = int(match[2])
         if uid < 501 or uid > 0xFFFFFFFF:
             fail("Invalid enrollment account")
@@ -345,6 +589,13 @@ def all_enrollment_snapshot():
 
 
 def journal_snapshot():
+    """
+    Capture the protected replay journal's identity, length and digest.
+
+    :return: Journal metadata and digest, or None if absent.
+    :rtype: tuple[int, int, int, str] or None
+    """
+
     if not os.path.lexists(STATE):
         return None
     check_path(STATE, directory=True)
@@ -358,21 +609,51 @@ def journal_snapshot():
         metadata = os.fstat(fd)
         if metadata.st_mode & 0o077:
             fail("Unsafe journal permissions")
-        return metadata.st_dev, metadata.st_ino, metadata.st_size, sha256(journal)
+        return (
+            metadata.st_dev,
+            metadata.st_ino,
+            metadata.st_size,
+            sha256(journal),
+        )
     finally:
         os.close(fd)
 
 
 def daemon_plist():
-    return plistlib.dumps({
-        "Label": LABEL, "ProgramArguments": [str(HELPER), "--serve"],
-        "RunAtLoad": True, "KeepAlive": False, "ThrottleInterval": 10,
-        "AssociatedBundleIdentifiers": ["dev.lennolium.swiftguard"],
-        "ExitTimeOut": 40, "Umask": 63, "ProcessType": "Background",
-    })
+    """
+    Serialize the fixed production launchd service configuration.
+
+    :return: XML property-list bytes.
+    :rtype: bytes
+    """
+
+    return plistlib.dumps(
+        {
+            "Label": LABEL,
+            "ProgramArguments": [str(HELPER), "--serve"],
+            "RunAtLoad": True,
+            "KeepAlive": False,
+            "ThrottleInterval": 10,
+            "AssociatedBundleIdentifiers": ["dev.lennolium.swiftguard"],
+            "ExitTimeOut": 40,
+            "Umask": 63,
+            "ProcessType": "Background",
+        }
+    )
 
 
 def install(release, approved_manifest_sha256):
+    """
+    Install approved artifacts while preserving service state.
+
+    :param release: Canonical release artifact directory.
+    :type release: str or pathlib.Path
+    :param approved_manifest_sha256: Approved manifest digest.
+    :type approved_manifest_sha256: str
+    :return: None.
+    :rtype: None
+    """
+
     if sys.platform != "darwin" or os.geteuid() != 0:
         fail("macOS and explicit administrator approval are required")
     if not re.fullmatch("[0-9a-f]{64}", approved_manifest_sha256):
@@ -383,12 +664,19 @@ def install(release, approved_manifest_sha256):
     lock = None
     service_lock = None
     try:
-        manifest_fd = os.open("production-manifest.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source)
+        manifest_fd = os.open(
+            "production-manifest.json",
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=source,
+        )
         try:
             if not stat.S_ISREG(os.fstat(manifest_fd).st_mode):
                 fail("Manifest must be a regular file")
             manifest_bytes = read_bounded(manifest_fd, 4096)
-            if hashlib.sha256(manifest_bytes).hexdigest() != approved_manifest_sha256:
+            if (
+                hashlib.sha256(manifest_bytes).hexdigest()
+                != approved_manifest_sha256
+            ):
                 fail("Manifest changed after administrator approval")
             manifest = decode_manifest(manifest_bytes)
         finally:
@@ -399,7 +687,11 @@ def install(release, approved_manifest_sha256):
             BASE.mkdir(mode=0o755)
         check_path(BASE, directory=True)
         lock_path = BASE / "production-install.lock"
-        lock = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        lock = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600,
+        )
         trusted_fd(lock)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for target in (APP, HELPER, LEGACY_HELPER, PLIST, TRUST):
@@ -409,7 +701,7 @@ def install(release, approved_manifest_sha256):
             check_path(RUNTIME, directory=True)
             if os.path.lexists(RUNTIME / "service.lock"):
                 check_path(RUNTIME / "service.lock")
-        # Validate journal metadata now, but snapshot contents only after the daemon has stopped.
+        # Validate metadata now; snapshot after the daemon stops.
         journal_snapshot()
         authorized_uid = console_uid()
         all_enrollment_snapshot()
@@ -429,12 +721,28 @@ def install(release, approved_manifest_sha256):
         if not os.stat(staged_helper).st_mode & 0o111:
             fail("Helper is not executable")
         for artifact, pin, verifier in (
-            (staged_helper, manifest["helper_cdhash"], "--verify-production-helper"),
-            (staged_app, manifest["app_cdhash"], "--verify-production-install"),
+            (
+                staged_helper,
+                manifest["helper_cdhash"],
+                "--verify-production-helper",
+            ),
+            (
+                staged_app,
+                manifest["app_cdhash"],
+                "--verify-production-install",
+            ),
         ):
-            run("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", '=cdhash H"' + pin + '"', str(artifact))
-            # The digest above authorizes this exact helper binary to run as root.
-            # Reuse the daemon's immutable-tree, hardened-flags and entitlement verifier.
+            run(
+                "/usr/bin/codesign",
+                "--verify",
+                "--deep",
+                "--strict",
+                "-R",
+                '=cdhash H"' + pin + '"',
+                str(artifact),
+            )
+            # The digest authorizes this exact helper to run as root.
+            # Reuse the daemon's tree, flags and entitlement checks.
             run(str(staged_helper), verifier, str(artifact), pin)
         info = staged_app / "Contents/Info.plist"
         fd = open_path(info, protected=True)
@@ -442,20 +750,35 @@ def install(release, approved_manifest_sha256):
             properties = plistlib.loads(read_bounded(fd, 1 << 20))
         finally:
             os.close(fd)
-        if properties.get("CFBundleIdentifier") != "dev.lennolium.swiftguard" or properties.get(
-            "CFBundleExecutable"
-        ) != "swiftGuard":
+        if (
+            properties.get("CFBundleIdentifier") != "dev.lennolium.swiftguard"
+            or properties.get("CFBundleExecutable") != "swiftGuard"
+        ):
             fail("Unexpected app bundle identity")
-        write_new(app_stage / "production-trust.json", json.dumps({
-            "version": 2, "app_profile": "certificate_pinned_v1", "app_bundle": str(APP),
-            "app_cdhash": manifest["app_cdhash"], "helper_binary": str(HELPER),
-            "service_uid": authorized_uid,
-        }, sort_keys=True).encode() + b"\n", 0o644)
+        write_new(
+            app_stage / "production-trust.json",
+            json.dumps(
+                {
+                    "version": 2,
+                    "app_profile": "certificate_pinned_v1",
+                    "app_bundle": str(APP),
+                    "app_cdhash": manifest["app_cdhash"],
+                    "helper_binary": str(HELPER),
+                    "service_uid": authorized_uid,
+                },
+                sort_keys=True,
+            ).encode()
+            + b"\n",
+            0o644,
+        )
         write_new(plist_stage / "daemon.plist", daemon_plist(), 0o644)
-        # No service disruption occurs before every artifact and target has passed validation.
+        # Validate every artifact and target before stopping service.
         active = subprocess.run(
             ["/bin/launchctl", "print", "system/" + LABEL],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV, check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=ENV,
+            check=False,
         )
         if active.returncode == 0:
             run("/bin/launchctl", "bootout", "system/" + LABEL)
@@ -467,7 +790,9 @@ def install(release, approved_manifest_sha256):
                 deadline = time.monotonic() + 45
                 while True:
                     try:
-                        fcntl.flock(service_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(
+                            service_lock, fcntl.LOCK_EX | fcntl.LOCK_NB
+                        )
                         break
                     except BlockingIOError:
                         if time.monotonic() >= deadline:
@@ -475,8 +800,8 @@ def install(release, approved_manifest_sha256):
                         time.sleep(0.1)
         before = journal_snapshot()
         enrollment_before = all_enrollment_snapshot()
-        # Each rename is atomic on its destination volume. Cross-artifact failure keeps
-        # launchd stopped; trust is committed last and is never silently rolled back.
+        # Each rename is atomic on its volume. Cross-artifact failure
+        # stops launchd; trust is committed last without rollback.
         if os.path.lexists(APP):
             os.rename(APP, app_stage / "previous.app")
         os.rename(staged_app, APP)
@@ -494,8 +819,14 @@ def install(release, approved_manifest_sha256):
                 os.close(fd)
         if journal_snapshot() != before:
             fail("Journal changed unexpectedly; service remains stopped")
-        if console_uid() != authorized_uid or all_enrollment_snapshot() != enrollment_before:
-            fail("Console account or enrollment changed; service remains stopped")
+        if (
+            console_uid() != authorized_uid
+            or all_enrollment_snapshot() != enrollment_before
+        ):
+            fail(
+                "Console account or enrollment changed; "
+                "service remains stopped"
+            )
         authorize_enrollment(authorized_uid)
         if service_lock is not None:
             os.close(service_lock)
@@ -517,7 +848,9 @@ def install(release, approved_manifest_sha256):
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3:
-            fail("Use install_production.sh with one absolute release directory")
+            fail(
+                "Use install_production.sh with one absolute release directory"
+            )
         install(sys.argv[1], sys.argv[2])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print("Production installation failed: " + str(error), file=sys.stderr)

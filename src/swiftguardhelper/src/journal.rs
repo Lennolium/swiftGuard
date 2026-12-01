@@ -1,3 +1,5 @@
+//! Persist request reservations to prevent action replay across restarts.
+
 use crate::{Error, Result};
 use std::collections::HashSet;
 use std::fs::File;
@@ -9,6 +11,7 @@ use std::os::fd::AsRawFd;
 pub const MAX_RECORDS: usize = 300_000;
 const WARNING_REMAINING: usize = MAX_RECORDS / 10;
 
+/// Flush the journal and request a durable device-cache flush.
 pub(crate) fn full_sync(file: &File) -> Result<()> {
     file.sync_all()?;
     // SAFETY: F_FULLFSYNC flushes the live file's device cache on macOS.
@@ -90,6 +93,7 @@ impl Journal {
         self.reserve_with(id, full_sync)
     }
 
+    /// Append and synchronize a reservation, poisoning the journal on failure.
     fn reserve_with(&mut self, id: &str, sync: impl FnOnce(&File) -> Result<()>) -> Result<()> {
         if self.poisoned {
             return Err(Error::Denied);
@@ -120,6 +124,7 @@ impl Journal {
 mod tests {
     use super::*;
 
+    /// A failed device flush blocks all later reservations.
     #[test]
     fn failed_device_flush_poisoned_journal_cannot_dispatch_again() {
         let mut journal = Journal::open(tempfile::tempfile_in("target").unwrap()).unwrap();

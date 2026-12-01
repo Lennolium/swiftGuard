@@ -1,3 +1,5 @@
+//! Resolve the active console user and construct bounded production sessions.
+
 use crate::policy::{
     Identity, MAX_ACTION_BYTES, MAX_ACTION_ENTRIES, MAX_ACTION_SECONDS, Policy, normal_absolute,
 };
@@ -20,29 +22,41 @@ const SYSTEM_VOLUMES: [&str; 4] = [
     "/System/Volumes/iSCPreboot",
 ];
 
+/// Opaque Core Foundation handle used by the macOS session APIs.
 type Cf = *const c_void;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    /// Create an owned string from NUL-terminated text.
     fn CFStringCreateWithCString(allocator: Cf, text: *const i8, encoding: u32) -> Cf;
+    /// Return the length of a Core Foundation string.
     fn CFStringGetLength(value: Cf) -> isize;
+    /// Copy an encoded Core Foundation string into the supplied buffer.
     fn CFStringGetCString(value: Cf, buffer: *mut i8, size: isize, encoding: u32) -> bool;
+    /// Return the number of elements in a Core Foundation array.
     fn CFArrayGetCount(value: Cf) -> isize;
+    /// Borrow an array element for the lifetime of its parent array.
     fn CFArrayGetValueAtIndex(value: Cf, index: isize) -> Cf;
+    /// Release an owned Core Foundation reference.
     fn CFRelease(value: Cf);
 }
 
 #[link(name = "SystemConfiguration", kind = "framework")]
 unsafe extern "C" {
+    /// Create an owned dynamic store for console-session queries.
     fn SCDynamicStoreCreate(allocator: Cf, name: Cf, callback: Cf, context: Cf) -> Cf;
+    /// Copy the active console user and fill the corresponding UID and GID.
     fn SCDynamicStoreCopyConsoleUser(store: Cf, uid: *mut libc::uid_t, gid: *mut libc::gid_t)
     -> Cf;
+    /// Return the current thread's SystemConfiguration error.
     fn SCError() -> i32;
 }
 
 #[link(name = "OpenDirectory", kind = "framework")]
 unsafe extern "C" {
+    /// Create an owned OpenDirectory node for the requested node type.
     fn ODNodeCreateWithNodeType(allocator: Cf, session: Cf, node_type: u32, error: *mut Cf) -> Cf;
+    /// Copy a named directory record from an open node.
     fn ODNodeCopyRecord(
         node: Cf,
         record_type: Cf,
@@ -50,6 +64,7 @@ unsafe extern "C" {
         attributes: Cf,
         error: *mut Cf,
     ) -> Cf;
+    /// Copy the values associated with a directory-record attribute.
     fn ODRecordCopyValues(record: Cf, attribute: Cf, error: *mut Cf) -> Cf;
     static kODSessionDefault: Cf;
     static kODRecordTypeUsers: Cf;
@@ -58,9 +73,11 @@ unsafe extern "C" {
     static kODAttributeTypeNFSHomeDirectory: Cf;
 }
 
+/// Own a non-null Core Foundation object returned by a Create or Copy call.
 struct CfObject(Cf);
 
 impl CfObject {
+    /// Reject null results before taking ownership of a native object.
     fn new(value: Cf) -> Result<Self> {
         if value.is_null() {
             Err(Error::Denied)
@@ -71,6 +88,7 @@ impl CfObject {
 }
 
 impl Drop for CfObject {
+    /// Release the owned Core Foundation reference exactly once.
     fn drop(&mut self) {
         // SAFETY: Each object is a non-null +1 reference returned by a Copy/Create API.
         unsafe { CFRelease(self.0) };
@@ -103,6 +121,7 @@ pub(crate) fn runtime_identity() -> Result<RuntimeIdentity> {
 }
 
 #[derive(Clone, Debug)]
+/// Snapshot the local console identity and its validated home filesystem.
 pub(crate) struct RuntimeIdentity {
     uid: u32,
     gid: u32,
@@ -112,6 +131,7 @@ pub(crate) struct RuntimeIdentity {
 }
 
 impl RuntimeIdentity {
+    /// Replace the development identity only with a pinned production identity.
     pub(crate) fn with_production_identity(mut self, identity: Identity) -> Result<Self> {
         if !matches!(identity, Identity::PinnedCode { .. }) {
             return Err(Error::Denied);
@@ -120,6 +140,7 @@ impl RuntimeIdentity {
         Ok(self)
     }
 
+    /// Capture currently mounted external volumes and bind them to a policy.
     pub(crate) fn snapshot(&self) -> Result<FilesystemSnapshot> {
         let volumes = external_volumes()?;
         let mut roots = vec![self.home.clone()];
@@ -138,6 +159,7 @@ impl RuntimeIdentity {
         })
     }
 
+    /// Construct policy for validated roots while retaining the authenticated identity.
     fn policy_for_roots(&self, roots: Vec<PathBuf>) -> Result<Policy> {
         let mut policy = build_policy(self.uid, self.gid, roots)?;
         policy.identity = self.identity.clone();
@@ -150,6 +172,7 @@ impl RuntimeIdentity {
 }
 
 #[derive(Clone, Debug)]
+/// Pair a worker policy with the filesystem identities captured for that request.
 pub(crate) struct FilesystemSnapshot {
     pub(crate) policy: Policy,
     pub(crate) scope: FilesystemScope,
@@ -163,6 +186,7 @@ pub struct FilesystemScope {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+/// Bind an allowed root to its device and, for removable volumes, filesystem ID.
 struct ScopedRoot {
     path: PathBuf,
     device: u64,
@@ -170,6 +194,7 @@ struct ScopedRoot {
 }
 
 impl FilesystemScope {
+    /// Reject scopes that differ from the policy roots or fixed mount constraints.
     pub(crate) fn validate(&self, policy: &Policy) -> Result<()> {
         let mut roots = vec![self.home.path.clone()];
         roots.extend(self.volumes.iter().map(|volume| volume.path.clone()));
@@ -189,6 +214,7 @@ impl FilesystemScope {
         Ok(())
     }
 
+    /// Verify the open target parent still belongs to the snapshotted filesystem.
     pub(crate) fn verify_target_parent(&self, path: &Path, parent: &std::fs::File) -> Result<()> {
         let metadata = parent.metadata()?;
         if path.starts_with(&self.home.path) {
@@ -211,6 +237,7 @@ impl FilesystemScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// Mount identity derived from an open descriptor rather than a path lookup.
 struct MountInfo {
     mount_point: PathBuf,
     device: u64,
@@ -218,6 +245,7 @@ struct MountInfo {
     local: bool,
 }
 
+/// Read and validate mount information for an already open filesystem entry.
 fn mount_info(file: &std::fs::File) -> Result<MountInfo> {
     // SAFETY: fstatfs writes a statfs structure for the live descriptor.
     let mut filesystem = unsafe { std::mem::zeroed::<libc::statfs>() };
@@ -225,8 +253,8 @@ fn mount_info(file: &std::fs::File) -> Result<MountInfo> {
     if unsafe { libc::fstatfs(file.as_raw_fd(), &mut filesystem) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    // SAFETY: f_mntonname is a fixed NUL-terminated field from successful fstatfs.
-    let mount = unsafe { CStr::from_ptr(filesystem.f_mntonname.as_ptr()) }.to_bytes();
+    let mount_bytes = filesystem.f_mntonname.map(|byte| byte as u8);
+    let mount = crate::bounded_c_string(&mount_bytes)?.to_bytes();
     let mount_point = PathBuf::from(std::ffi::OsStr::from_bytes(mount));
     if !normal_absolute(&mount_point) {
         return Err(Error::Denied);
@@ -242,10 +270,12 @@ fn mount_info(file: &std::fs::File) -> Result<MountInfo> {
     })
 }
 
+/// Require an eligible active console UID and GID.
 fn console_user() -> Result<(u32, u32)> {
     optional_console_user()?.ok_or(Error::Denied)
 }
 
+/// Distinguish an absent console session from an invalid or failed lookup.
 pub(crate) fn optional_console_user() -> Result<Option<(u32, u32)>> {
     const UTF8_ENCODING: u32 = 0x0800_0100;
     // SAFETY: The static name is valid UTF-8 and the returned CFString is +1 owned.
@@ -285,6 +315,7 @@ pub(crate) fn optional_console_user() -> Result<Option<(u32, u32)>> {
     Ok(Some((uid, gid)))
 }
 
+/// Resolve the console account's name and home while checking its primary GID.
 fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
     let mut record = std::mem::MaybeUninit::<libc::passwd>::zeroed();
     let mut buffer = vec![0u8; PASSWD_BUFFER_SIZE];
@@ -311,11 +342,9 @@ fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
     {
         return Err(Error::Denied);
     }
-    // SAFETY: passwd strings are NUL-terminated and remain valid in the lookup buffer.
-    let bytes = unsafe { CStr::from_ptr(record.pw_dir) }.to_bytes();
+    let bytes = passwd_string(&buffer, record.pw_dir)?.to_bytes();
     let home = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
-    // SAFETY: pw_name is non-null and remains valid in the lookup buffer.
-    let username = unsafe { CStr::from_ptr(record.pw_name) }
+    let username = passwd_string(&buffer, record.pw_name)?
         .to_str()
         .map_err(|_| Error::Denied)?
         .to_owned();
@@ -325,6 +354,16 @@ fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
     Ok((home, username))
 }
 
+/// Read a passwd string only when its pointer and terminator fit in the lookup buffer.
+fn passwd_string(buffer: &[u8], pointer: *const libc::c_char) -> Result<&CStr> {
+    let offset = pointer
+        .addr()
+        .checked_sub(buffer.as_ptr().addr())
+        .ok_or(Error::Denied)?;
+    crate::bounded_c_string(buffer.get(offset..).ok_or(Error::Denied)?)
+}
+
+/// Require the console identity to match exactly one local directory record.
 fn verify_local_account(username: &str, uid: u32, gid: u32, home: &Path) -> Result<()> {
     const UTF8_ENCODING: u32 = 0x0800_0100;
     // SAFETY: The local-node singleton and record type are OpenDirectory constants.
@@ -369,6 +408,7 @@ fn verify_local_account(username: &str, uid: u32, gid: u32, home: &Path) -> Resu
     Ok(())
 }
 
+/// Read a single UTF-8 attribute from a local directory record.
 fn local_record_value(record: Cf, attribute: Cf) -> Result<String> {
     const UTF8_ENCODING: u32 = 0x0800_0100;
     // SAFETY: The local OD record and attribute constant are valid.
@@ -383,25 +423,25 @@ fn local_record_value(record: Cf, attribute: Cf) -> Result<String> {
     if value.is_null() {
         return Err(Error::Denied);
     }
-    let mut buffer = [0i8; 4096];
+    let mut buffer = [0u8; 4096];
     // SAFETY: Value is a CFString and buffer is writable with the provided length.
     if !unsafe {
         CFStringGetCString(
             value,
-            buffer.as_mut_ptr(),
+            buffer.as_mut_ptr().cast(),
             buffer.len() as isize,
             UTF8_ENCODING,
         )
     } {
         return Err(Error::Denied);
     }
-    // SAFETY: A successful CFStringGetCString call writes a NUL-terminated UTF-8 string.
-    unsafe { CStr::from_ptr(buffer.as_ptr()) }
+    crate::bounded_c_string(&buffer)?
         .to_str()
         .map(str::to_owned)
         .map_err(|_| Error::Denied)
 }
 
+/// Accept only canonical direct user homes, excluding the shared directory.
 fn valid_home_path(home: &Path) -> bool {
     normal_absolute(home)
         && home.starts_with("/Users")
@@ -409,10 +449,12 @@ fn valid_home_path(home: &Path) -> bool {
         && home.file_name().is_some_and(|name| name != "Shared")
 }
 
+/// Determine whether the open entry belongs to a local filesystem.
 fn is_local_filesystem(file: &std::fs::File) -> Result<bool> {
     Ok(mount_info(file)?.local)
 }
 
+/// Enumerate bounded local external mount roots without trusting path aliases.
 fn external_volumes() -> Result<Vec<ScopedRoot>> {
     let volumes_path = Path::new("/Volumes");
     let volumes_directory = crate::filesystem::open_absolute(volumes_path, true, Some(0))?;
@@ -449,6 +491,7 @@ fn external_volumes() -> Result<Vec<ScopedRoot>> {
     Ok(roots)
 }
 
+/// Identify system devices that must never be treated as external volumes.
 fn system_volume_devices() -> Result<HashSet<u64>> {
     let mut devices = HashSet::new();
     for (path, required) in std::iter::once(("/", true))
@@ -473,6 +516,7 @@ fn system_volume_devices() -> Result<HashSet<u64>> {
     Ok(devices)
 }
 
+/// Reject aliases, nonlocal mounts and devices belonging to system volumes.
 fn is_external_mount(
     path: &Path,
     info: &MountInfo,
@@ -488,6 +532,7 @@ fn is_external_mount(
         && !excluded_devices.contains(&info.device)
 }
 
+/// Compare a live mount with the path, device and filesystem identity snapshot.
 fn matches_mount(root: &ScopedRoot, info: &MountInfo) -> bool {
     info.local
         && info.mount_point == root.path
@@ -495,6 +540,7 @@ fn matches_mount(root: &ScopedRoot, info: &MountInfo) -> bool {
         && Some(info.fsid) == root.fsid
 }
 
+/// Construct a bounded runtime policy from an eligible user and verified roots.
 fn build_policy(uid: u32, gid: u32, filesystem_roots: Vec<PathBuf>) -> Result<Policy> {
     if uid < MIN_LOCAL_UID
         || gid == 0
@@ -533,6 +579,22 @@ mod tests {
     use super::*;
     use std::fs::File;
 
+    /// Passwd string pointers and their terminators must lie inside the supplied buffer.
+    #[test]
+    fn passwd_strings_are_confined_to_the_lookup_buffer() {
+        let buffer = b"alice\0home";
+        assert_eq!(
+            passwd_string(buffer, buffer.as_ptr().cast())
+                .unwrap()
+                .to_bytes(),
+            b"alice"
+        );
+        assert!(passwd_string(buffer, buffer.as_ptr().wrapping_add(6).cast()).is_err());
+        assert!(passwd_string(buffer, std::ptr::null()).is_err());
+        assert!(passwd_string(buffer, buffer.as_ptr().wrapping_add(buffer.len()).cast()).is_err());
+    }
+
+    /// Runtime policy fixes resource ceilings and excludes scope roots themselves.
     #[test]
     fn runtime_policy_fixes_limits_and_scopes_filesystem_roots() {
         let policy = build_policy(
@@ -556,6 +618,7 @@ mod tests {
         assert!(!policy.permits_path(Path::new("/Volumes/Backup")));
     }
 
+    /// External-volume scopes are bounded to the configured maximum.
     #[test]
     fn runtime_scope_accepts_at_most_32_external_volumes() {
         let volumes = (0..MAX_EXTERNAL_VOLUMES)
@@ -573,6 +636,7 @@ mod tests {
         assert!(build_policy(501, 20, roots).is_err());
     }
 
+    /// System locations, app bundles and mount-root aliases are not user targets.
     #[test]
     fn user_scopes_reject_system_roots_apps_and_mount_root_aliases() {
         let policy = build_policy(
@@ -634,6 +698,7 @@ mod tests {
         ));
     }
 
+    /// A mount at the same path must still match the snapshotted identity.
     #[test]
     fn remounted_aliases_do_not_match_snapshotted_mount_identity() {
         let root = ScopedRoot {
@@ -680,11 +745,13 @@ mod tests {
         }
     }
 
+    /// Discovering system mounts requires both expected system volumes.
     #[test]
     fn system_mount_discovery_requires_root_and_data_volumes() {
         assert!(!system_volume_devices().unwrap().is_empty());
     }
 
+    /// Snapshotting a local console user and mounts does not modify them.
     #[test]
     fn local_console_identity_and_mount_snapshot_are_read_only() {
         let Some((uid, gid)) = optional_console_user().unwrap() else {
@@ -708,6 +775,7 @@ mod tests {
         assert!(snapshot.scope.validate(&snapshot.policy).is_ok());
     }
 
+    /// Invalid console identities and nonlocal homes cannot establish a session.
     #[test]
     fn invalid_console_users_and_nonlocal_home_paths_fail_closed() {
         for (uid, gid, home) in [
@@ -726,6 +794,7 @@ mod tests {
         assert!(passwd_home(0, 0).is_err());
     }
 
+    /// A home must be a direct local user home rather than an arbitrary path.
     #[test]
     fn home_validation_accepts_only_direct_local_user_homes() {
         for home in ["/Users/alice", "/Users/user-501"] {
@@ -746,6 +815,7 @@ mod tests {
         }
     }
 
+    /// Malformed roots and roots inconsistent with policy are rejected.
     #[test]
     fn filesystem_scope_rejects_malformed_or_policy_mismatched_roots() {
         let home = PathBuf::from("/Users/alice");
@@ -805,6 +875,7 @@ mod tests {
         );
     }
 
+    /// Parent verification binds the home device and rejects out-of-scope paths.
     #[test]
     fn target_parent_verification_binds_home_device_and_rejects_unscoped_paths() {
         let directory =
@@ -845,6 +916,7 @@ mod tests {
         );
     }
 
+    /// Mount identity is obtained from the already-open directory descriptor.
     #[test]
     fn mount_information_comes_from_the_open_directory_descriptor() {
         let directory =
@@ -857,6 +929,7 @@ mod tests {
         assert_eq!(is_local_filesystem(&file).unwrap(), info.local);
     }
 
+    /// External mounts with inconsistent identities do not enter the scope.
     #[test]
     fn external_mount_candidates_fail_closed_on_identity_mismatches() {
         let path = Path::new("/Volumes/Backup");
@@ -893,6 +966,7 @@ mod tests {
         }
     }
 
+    /// Refreshing a production policy cannot relax its pins or resource ceilings.
     #[test]
     fn refreshed_production_policy_preserves_pins_and_fixed_safety_bounds() {
         let session = RuntimeIdentity {
@@ -942,6 +1016,7 @@ mod tests {
         }
     }
 
+    /// Compare a live console snapshot with the authenticated current user.
     #[test]
     #[ignore = "requires an active local console session"]
     fn live_console_snapshot_matches_the_authenticated_process_user() {

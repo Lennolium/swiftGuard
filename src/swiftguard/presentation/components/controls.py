@@ -16,8 +16,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -76,6 +76,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QWidget,
 )
+from shiboken6 import Shiboken
 
 from presentation.i18n import bind, display, translate
 from presentation.styling.graphics import paint_focus
@@ -1522,8 +1523,10 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
         """
 
         if kind == QAccessible.InterfaceType.ValueInterface:
-            return self
-        return super().interface_cast(kind)
+            # The second C++ base owns the value-interface vtable.
+            return Shiboken.VoidPtr(Shiboken.getCppPointer(self)[1])
+        result = super().interface_cast(kind)
+        return result if result is not None else Shiboken.VoidPtr(0)
 
     def currentValue(self) -> int:
         """

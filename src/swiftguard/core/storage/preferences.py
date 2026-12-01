@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -396,6 +396,9 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
     armed = boolean(new.get("armed", True))
     if armed and not setup_completed:
         raise ValueError("Protection cannot be enabled before setup")
+    volume = countdown_volume(new.get("countdown_volume"))
+    if volume is not None and (volume == 0 or volume % 10):
+        volume = None
     return Preferences(
         sensors={key: boolean(value) for key, value in sensors.items()},
         rule=Rule(
@@ -413,7 +416,7 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         require_access_auth=boolean(new.get("require_access_auth", False)),
         touch_id=boolean(new["touch_id"]),
         countdown_sound=boolean(new.get("countdown_sound", False)),
-        countdown_volume=countdown_volume(new.get("countdown_volume")),
+        countdown_volume=volume,
         check_updates=boolean(new.get("check_updates", False)),
         last_update_check=last_update_check,
         hotkey_defuse=hotkey(new.get("hotkey_defuse", "")),
