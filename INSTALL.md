@@ -294,6 +294,38 @@ be missed. A network name is not proof of network identity.
   email, connects to the SMTP server you choose. An enabled webcam photo can
   be sent with that email. Review the recipient and server settings first.
 
+### Gmail SMTP setup
+
+swiftGuard uses SMTP authentication, not "Sign in with Google". For Gmail,
+use a Google app password instead of your normal account password:
+
+1. Enable **2-Step Verification** in your Google Account.
+2. Open [Google App passwords](https://myaccount.google.com/apppasswords),
+   create an app password for swiftGuard and copy it. Google displays it only
+   once; do not share it.
+3. Enter these values in swiftGuard's email settings:
+
+   | Setting | Value |
+   |---------|-------|
+   | SMTP server | `smtp.gmail.com` |
+   | Port and encryption | `465` with `TLS`, or `587` with `STARTTLS` |
+   | Username | Your full Gmail address |
+   | Password | The app password, without the displayed grouping spaces |
+   | Sender | The same Gmail address, or a sending alias configured in Gmail |
+   | Recipient | The address that should receive notifications |
+
+4. Use swiftGuard's email test to verify the settings.
+
+App passwords may be unavailable for organizational accounts, accounts with
+Advanced Protection, or accounts using only security keys for 2-Step
+Verification. If unavailable, this Gmail setup cannot be used with swiftGuard's
+current authentication method; do not disable account protections or substitute
+your normal password. Google revokes app passwords when you change your account
+password, so create and save a new one in swiftGuard afterward. Revoke the app
+password when you no longer use it.
+
+See Google's [app-password guidance](https://support.google.com/accounts/answer/185833?hl=en).
+
 ### Update checks
 
 Automatic update checks are off by default. To opt in, enable **Check for

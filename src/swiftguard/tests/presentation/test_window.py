@@ -3926,6 +3926,36 @@ class SwiftGuardWindowTests(unittest.TestCase):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parser.parse_args(arguments)
 
+    def test_production_cli_rejects_developer_mode(self) -> None:
+        """
+        Reject developer flags before production startup.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from contextlib import redirect_stderr
+        from io import StringIO
+
+        from presentation.app.application import argument_parser
+
+        with patch("core.platform._production_identity.PRODUCTION", True):
+            parser = argument_parser()
+        self.assertFalse(parser.parse_args([]).dev)
+        self.assertNotIn("--dev", parser.format_help())
+        self.assertEqual(
+            parser.parse_args(["--log-level", "debug"]).log_level, "DEBUG"
+        )
+        for flag in ("--dev", "--de"):
+            error = StringIO()
+            with (
+                redirect_stderr(error),
+                self.assertRaises(SystemExit) as result,
+            ):
+                parser.parse_args([flag])
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("unrecognized arguments", error.getvalue())
+
     def test_cli_developer_start_with_default_system_theme(self) -> None:
         """
         The developer CLI starts with the system-selected theme by

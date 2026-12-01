@@ -792,7 +792,13 @@ def build_signed_helper(
     :rtype: tuple[Path, str]
     """
 
-    cargo = ["cargo", "build", "--locked", "--release"]
+    cargo = [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "--no-default-features",
+    ]
     if target:
         cargo.extend(["--target", target])
     progress(machine, "Compiling the Rust helper")

@@ -574,6 +574,7 @@ class ProductionBuildTests(unittest.TestCase):
                             "build",
                             "--locked",
                             "--release",
+                            "--no-default-features",
                             "--target",
                             target,
                         ],

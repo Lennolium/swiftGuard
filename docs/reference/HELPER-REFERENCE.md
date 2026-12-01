@@ -316,7 +316,10 @@ more than 32 eligible volume roots or failed required system checks fail closed.
 The helper's `--serve` production entry point requires the separately installed
 root-protected trust record, sealed packaging and pinned app authentication.
 Missing or invalid production trust refuses startup. Source development
-uses `--serve-development`; GUI `--dev` is not a production authentication switch.
+uses `--serve-development`, compiled only with the opt-in Cargo feature
+`development-service`. Default and production helper builds exclude that entry
+point. GUI `--dev` is source-build-only and is rejected by production apps;
+it is not a production authentication switch.
 Installing this new binary requires explicit administrative approval and
 preserving the replay journal. An older installed binary may still use its
 previous external policy until replaced.

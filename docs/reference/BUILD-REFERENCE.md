@@ -23,6 +23,10 @@ Use `.venv-python315` for development.
 Source launches remain development clients. They cannot authenticate to the
 pinned production helper. They monitor real hardware; `--dev` is not an
 isolation mode. See [development safety](HELPER-REFERENCE.md#response-dispatch-and-development-safety).
+Production apps reject `--dev`. Production helpers are built with
+`--no-default-features` and contain no `--serve-development` entry point.
+The separate helper development installer explicitly enables the Cargo feature
+`development-service`; never deploy that artifact as the production service.
 
 ### Local production builds (self-signed certificate)
 
@@ -120,6 +124,14 @@ A separate ARM job runs the existing advisory source and dependency analysis.
 Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
+The opt-in helper development feature has separate CLI and privilege-gate tests;
+the normal coverage suite exercises the default, production-safe feature set.
+CI and release build jobs enable `PYTHONFAULTHANDLER=1` and `RUST_BACKTRACE=1`.
+Python fatal signals such as SIGSEGV dump the Python stacks of all threads to
+the job log, and Rust panics include a backtrace. Native C/C++ stack availability
+depends on the Python build and platform; forced termination such as SIGKILL
+cannot produce a fault-handler traceback. Ordinary Python test failures already
+include their exception traceback.
 
 The `CodeQL` workflow analyzes Python, Actions and manually compiled Swift.
 It uploads results to GitHub code scanning and requires GitHub's default
