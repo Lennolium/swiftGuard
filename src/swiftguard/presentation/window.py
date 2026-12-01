@@ -441,7 +441,9 @@ class SwiftGuardWindow(Box):
         self.rule_webcam.toggled.connect(
             lambda enabled: (
                 self.session.camera.request_permission()
-                if enabled and not self.preferences.loading
+                if enabled
+                and not self.preferences.loading
+                and not self.loading_rule
                 else None
             )
         )

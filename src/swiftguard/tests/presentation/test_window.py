@@ -1590,7 +1590,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.rule_email.setChecked(True)
         self.assertTrue(s.email_settings.isVisible())
         self.assertTrue(s.rule_webcam.isVisible())
-        s.rule_webcam.setChecked(True)
+        with patch.object(s.session.camera, "request_permission"):
+            s.rule_webcam.setChecked(True)
         self.assertTrue(s.model.rule.webcam)
         s.model.simulate("usb")
         snapshot = s.model.active_rule
@@ -4437,6 +4438,26 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertTrue(s.notification_status.isHidden())
         s.rule_email.setChecked(False)
         self.assertTrue(s.camera_status.isHidden())
+
+    def test_denied_webcam_opt_in_is_cleared(self) -> None:
+        """
+        Uncheck denied webcam access without disabling email.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.rule_email.setChecked(True)
+        with patch.object(s.session.camera, "request_permission") as request:
+            s.rule_webcam.setChecked(True)
+        request.assert_called_once()
+        self.assertTrue(s.model.rule.webcam)
+        s.session.camera.permission_changed.emit(False)
+        self.assertFalse(s.rule_webcam.isChecked())
+        self.assertFalse(s.model.rule.webcam)
+        self.assertTrue(s.model.rule.email)
+        self.assertIn("Camera access not granted", s.camera_status.text())
 
     def test_quit_dialog_is_compact_with_plain_warning_and_short_copy(
         self,

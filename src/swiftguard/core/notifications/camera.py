@@ -96,7 +96,7 @@ class CameraService(QObject):
 
     def request_permission(self) -> None:
         """
-        Ask once on an explicit UI action, never during an alarm.
+        Check consent after opt-in or at startup, never during an alarm.
 
         :return: None.
         :rtype: None

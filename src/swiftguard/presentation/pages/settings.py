@@ -941,6 +941,8 @@ def show_notification_status(
         window.mail_status.setProperty("mail_success", success)
         refresh_mail_status_color(window)
     if kind == "camera":
+        if success is False and window.rule_webcam.isChecked():
+            window.rule_webcam.setChecked(False)
         bind(window.camera_status, "text", message)
         window.camera_status.setVisible(window.rule_email.isChecked())
     elif kind == "alarm":

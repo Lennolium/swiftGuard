@@ -89,6 +89,7 @@ class ProtectionSession(QObject):
         super().__init__()
         self._closed = False
         self._developer_mode = developer_mode
+        self._startup_camera_check = monitoring and not seed_demo
         self.developer_helper_armed = False
         self._audio_alarm_active = False
         self.model = ProtectionModel(
@@ -162,6 +163,10 @@ class ProtectionSession(QObject):
         """
 
         if not self._closed:
+            if self._startup_camera_check:
+                self._startup_camera_check = False
+                if self.model.rule.webcam:
+                    self.camera.request_permission()
             self._probe_helper()
             if self.helper.enabled:
                 self._helper_timer.start()
