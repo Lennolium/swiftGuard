@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QByteArray, QProcess
-from PySide6.QtTest import QSignalSpy
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from core.platform.usb_notifications import (
@@ -259,6 +259,85 @@ class USBHybridTests(unittest.TestCase):
         self.assertEqual(self.process_start.call_count, 2)
         self.complete(snapshot())
         self.assertEqual(self.updated.count(), 1)
+        self.assertEqual(self.uncertain.count(), 0)
+
+    def test_continuous_events_cannot_extend_verification_deadline(
+        self,
+    ) -> None:
+        """
+        Bound overlapping scans independently of queue size and retries.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor.start()
+        event = USBRegistryEvent("connected", self.identity)
+        with patch.object(
+            self.monitor.process,
+            "state",
+            return_value=QProcess.ProcessState.Running,
+        ):
+            self.monitor._device_changed(event)
+            self.assertTrue(self.monitor._event_deadline.isActive())
+            self.assertEqual(self.monitor._event_deadline.interval(), 2000)
+            with patch.object(self.monitor._event_deadline, "start") as start:
+                self.monitor._device_changed(event)
+                self.monitor._device_changed(event)
+                start.assert_not_called()
+        self.complete(empty_snapshot())
+        self.assertEqual(self.updated.count(), 0)
+        self.assertTrue(self.monitor._event_deadline.isActive())
+        with self.assertLogs("core.protection.monitor", "WARNING"):
+            self.monitor._event_deadline.timeout.emit()
+        self.assertEqual(self.uncertain.count(), 1)
+        self.complete(snapshot())
+        self.assertFalse(self.monitor._event_deadline.isActive())
+
+    def test_event_deadline_fires_during_continuous_notifications(
+        self,
+    ) -> None:
+        """
+        Deliver an uncertain change without waiting for a quiet scan.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor.start()
+        event = USBRegistryEvent("connected", self.identity)
+        with (
+            patch.object(
+                self.monitor.process,
+                "state",
+                return_value=QProcess.ProcessState.Running,
+            ),
+            self.assertLogs("core.protection.monitor", "WARNING"),
+        ):
+            self.monitor._device_changed(event)
+            for _ in range(7):
+                QTest.qWait(350)
+                self.monitor._device_changed(event)
+        self.assertGreaterEqual(self.uncertain.count(), 1)
+        self.assertEqual(self.updated.count(), 0)
+        self.assertLess(len(self.monitor._events), 256)
+        self.assertTrue(self.monitor._native_active)
+
+    def test_stopped_monitor_cancels_event_deadline(self) -> None:
+        """
+        Never report a retired event as a new monitoring-session change.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor.start()
+        self.monitor._device_changed(
+            USBRegistryEvent("connected", self.identity)
+        )
+        self.monitor.stop()
+        self.assertFalse(self.monitor._event_deadline.isActive())
+        self.monitor._event_deadline.timeout.emit()
         self.assertEqual(self.uncertain.count(), 0)
 
     def test_wake_reregisters_and_refreshes(self) -> None:

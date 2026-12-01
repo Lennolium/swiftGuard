@@ -2402,6 +2402,10 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Authenticate to open or quit swiftGuard.</translation>
     </message>
     <message>
+        <source>Authenticate to change security settings.</source>
+        <translation>Authenticate to change security settings.</translation>
+    </message>
+    <message>
         <source>Authenticate to defuse or pause protection.</source>
         <translation type="vanished">Authenticate to defuse or pause protection.</translation>
     </message>

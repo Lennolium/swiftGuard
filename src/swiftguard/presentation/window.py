@@ -361,6 +361,8 @@ class SwiftGuardWindow(Box):
         self.quit_prompt: QuitDialog | None = None
         self.shred_access_prompt = None
         self.authentication_active = False
+        self._model_authentication_active = False
+        self._policy_authentication_active = False
         self.authentication_recovery = QElapsedTimer()
         self.authentication_available = self.model.authentication.available()
         super().__init__(self, "main_window", "swiftGuard", QSize(650, 310))
@@ -1131,16 +1133,28 @@ class SwiftGuardWindow(Box):
                 LOGGER.warning("Exiting before queued history became durable")
             QTimer.singleShot(0, self.close)
 
-    def authentication_state_changed(self, active: bool) -> None:
+    def authentication_state_changed(
+        self, active: bool, *, policy: bool = False
+    ) -> None:
         """
         Keep the panel cluster visible while macOS owns its prompt.
 
         :param active: Whether a native challenge is in progress.
         :type active: bool
+        :param policy: Whether the settings policy owns the challenge.
+        :type policy: bool
         :return: None.
         :rtype: None
         """
 
+        if policy:
+            self._policy_authentication_active = active
+        else:
+            self._model_authentication_active = active
+        active = (
+            self._model_authentication_active
+            or self._policy_authentication_active
+        )
         self.authentication_active = active
         self.dismiss_timer.stop()
         if active:
@@ -2336,6 +2350,7 @@ class SwiftGuardWindow(Box):
             prompt.deleteLater()
         failures: list[Exception] = []
         operations = [
+            self.preferences.stop,
             lambda: self.session.close(save_preferences),
             self.autostart_controller.stop,
             self.maintenance.stop,

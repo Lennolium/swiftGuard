@@ -2402,6 +2402,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Zum Öffnen oder Beenden von swiftGuard authentifizieren.</translation>
     </message>
     <message>
+        <source>Authenticate to change security settings.</source>
+        <translation>Zum Ändern der Sicherheitseinstellungen authentifizieren.</translation>
+    </message>
+    <message>
         <source>Authenticate to defuse or pause protection.</source>
         <translation type="vanished">Zum Entschärfen oder Pausieren authentifizieren.</translation>
     </message>

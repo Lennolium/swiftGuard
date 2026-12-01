@@ -828,7 +828,14 @@ class AuthenticationTests(unittest.TestCase):
                 token = auth.call_args.args[0]
                 window.model.authentication.completed.emit(token, True)
                 self.assertFalse(window.model.armed)
-                window.require_defuse_auth.setChecked(False)
+                with patch.object(
+                    window.preferences.authentication, "request"
+                ) as policy:
+                    window.require_defuse_auth.setChecked(False)
+                    self.assertTrue(window.require_defuse_auth.isChecked())
+                    window.preferences.authentication.completed.emit(
+                        policy.call_args.args[0], True
+                    )
                 self.assertFalse(window.require_defuse_auth.isChecked())
                 window.preferences.writer.flush()
                 self.assertFalse(store.preferences.require_auth)
@@ -904,8 +911,13 @@ class AuthenticationTests(unittest.TestCase):
                 window.model.authentication.completed.emit(token, True)
                 self.assertIsNone(window.model.outcome)
                 self.assertTrue(window.message_box.isHidden())
-                window.require_defuse_auth.setChecked(False)
-                self.assertFalse(window.require_defuse_auth.isChecked())
+                self.assertTrue(window.model.incidents.response_committed)
+                with patch.object(
+                    window.preferences.authentication, "request"
+                ) as policy:
+                    window.require_defuse_auth.setChecked(False)
+                    self.assertTrue(window.require_defuse_auth.isChecked())
+                    policy.assert_not_called()
         finally:
             window.close()
             window.deleteLater()

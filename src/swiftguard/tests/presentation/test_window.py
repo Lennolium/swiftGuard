@@ -1648,6 +1648,33 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.model.simulate("usb")
         self.assertIn("USB Storage", s.alarm_message.text())
 
+    def test_alarm_device_names_are_always_plain_text(self) -> None:
+        """
+        Preserve warning text when a device name contains HTML markup.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.controller
+        window.model.simulate("usb")
+        from unittest.mock import PropertyMock
+
+        with patch.object(
+            type(window.model),
+            "active_device",
+            new_callable=PropertyMock,
+            return_value="<b>Trusted device</b><!--",
+        ):
+            window.refresh()
+        self.assertEqual(
+            window.alarm_message.textFormat(), Qt.TextFormat.PlainText
+        )
+        self.assertIn("<b>Trusted device</b><!--", window.alarm_message.text())
+        self.assertIn(
+            "Unverified change detected", window.alarm_message.text()
+        )
+
     def test_context_notice_and_icon_only_selected_state(self) -> None:
         """
         Context notices and selected controls communicate state without
@@ -7511,11 +7538,21 @@ controller.close()
         self.assertFalse(s.allow_touch_id.isEnabled())
         s.set_touch_id_availability(True)
         self.assertTrue(s.allow_touch_id.isEnabled())
-        s.allow_touch_id.setChecked(True)
+        with patch.object(s.preferences.authentication, "request") as policy:
+            s.allow_touch_id.setChecked(True)
+            self.assertFalse(s.allow_touch_id.isChecked())
+            s.preferences.authentication.completed.emit(
+                policy.call_args.args[0], True
+            )
         with patch.object(s.model.authentication, "request") as request:
             s.model.set_armed(False)
             request.assert_not_called()
-        s.require_defuse_auth.setChecked(False)
+        with patch.object(s.preferences.authentication, "request") as policy:
+            s.require_defuse_auth.setChecked(False)
+            self.assertTrue(s.require_defuse_auth.isChecked())
+            s.preferences.authentication.completed.emit(
+                policy.call_args.args[0], True
+            )
         self.assertFalse(s.allow_touch_id.isEnabled())
         s.require_defuse_auth.setChecked(True)
         self.assertTrue(s.allow_touch_id.isChecked())

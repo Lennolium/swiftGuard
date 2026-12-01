@@ -17,6 +17,7 @@ __status__ = "Development"
 import asyncio
 import json
 import os
+import runpy
 import struct
 import sys
 import tempfile
@@ -37,6 +38,34 @@ class ResponseValidationTests(unittest.TestCase):
     """
     Validate protocol replies independently of a socket or helper.
     """
+
+    def test_workspace_client_preserves_public_exports(self) -> None:
+        """
+        Preserve the compatibility module without opening a connection.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.platform import helper_client
+
+        path = (
+            Path(__file__).resolve().parents[4]
+            / "swiftguardhelper"
+            / "client.py"
+        )
+        with patch.object(sys, "path", sys.path.copy()):
+            namespace = runpy.run_path(str(path))
+        expected = {
+            "HelperClient",
+            "HelperResponse",
+            "ProtocolError",
+            "UncertainOutcome",
+        }
+        self.assertEqual(set(namespace["__all__"]), expected)
+        for name in expected:
+            with self.subTest(export=name):
+                self.assertIs(namespace[name], getattr(helper_client, name))
 
     def test_response_shape_and_correlation(self) -> None:
         """

@@ -591,7 +591,7 @@ def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
     for connected, (
         section,
         heading,
-        section_layout,
+        _section_layout,
     ) in window.device_sections.items():
         heading.setText(
             translate("swiftGuard", "{connection}  ·  {count}").format(

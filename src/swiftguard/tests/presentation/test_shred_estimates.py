@@ -25,7 +25,7 @@ from time import monotonic
 from typing import ClassVar
 from unittest.mock import patch
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QObject
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -50,6 +50,22 @@ class ShredEstimateServiceTests(unittest.TestCase):
         """
 
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_destroyed_owner_cancels_estimate_service(self) -> None:
+        """
+        Signal cancellation when Qt destroys the service and its owner.
+
+        :return: None.
+        :rtype: None
+        """
+
+        parent = QObject()
+        service = EstimateService(parent)
+        closed = service.closed
+        self.assertFalse(closed.is_set())
+        parent.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertTrue(closed.is_set())
 
     def test_scans_and_refreshes_private_fixture(self) -> None:
         """
