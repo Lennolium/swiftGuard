@@ -45,6 +45,7 @@ class PreferenceChanges(TypedDict, total=False):
     require_access_auth: bool
     touch_id: bool
     countdown_sound: bool
+    countdown_volume: int | None
     check_updates: bool
     last_update_check: int
     hotkey_defuse: str

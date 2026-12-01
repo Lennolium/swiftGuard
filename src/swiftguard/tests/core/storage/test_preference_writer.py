@@ -146,6 +146,23 @@ class PreferenceWriterTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertEqual(self.passwords.writes, [])
 
+    def test_countdown_volume_persists_and_can_be_reset(self) -> None:
+        """
+        Persist an explicit volume and restore the system-volume mode.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.writer.edit(countdown_volume=75)
+        self.assertTrue(self.writer.flush())
+        reopened = ConfigurationStore(self.path, self.passwords)
+        self.assertEqual(reopened.preferences.countdown_volume, 75)
+        self.writer.edit(countdown_volume=None)
+        self.assertTrue(self.writer.flush())
+        reopened = ConfigurationStore(self.path, self.passwords)
+        self.assertIsNone(reopened.preferences.countdown_volume)
+
     def test_debounce_restarts_and_coalesces_supplied_fields(self) -> None:
         """
         Commit one merged edit only after the latest trailing deadline.

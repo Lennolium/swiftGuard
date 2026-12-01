@@ -91,6 +91,9 @@ class PreferencesController(QObject):
                 else None
             )
         )
+        window.countdown_volume.currentIndexChanged.connect(
+            self.countdown_volume_changed
+        )
         window.check_updates.toggled.connect(
             lambda _: (
                 self.writer.edit(
@@ -155,6 +158,14 @@ class PreferencesController(QObject):
             ):
                 with QSignalBlocker(control):
                     control.setChecked(checked)
+            window.countdown_volume.setVisible(preferences.countdown_sound)
+            with QSignalBlocker(window.countdown_volume):
+                volume = preferences.countdown_volume
+                window.countdown_volume.setCurrentIndex(
+                    window.countdown_volume.findData(
+                        -1 if volume is None else volume
+                    )
+                )
             for name, field in smtp_text_fields(window).items():
                 with QSignalBlocker(field):
                     field.setText(preferences.smtp[name])
@@ -194,6 +205,25 @@ class PreferencesController(QObject):
         if self.loading:
             return
         self.writer.edit(smtp=email_fields(self.window))
+
+    def countdown_volume_changed(self, _index: int) -> None:
+        """
+        Store the selected volume for the next countdown.
+
+        :return: None.
+        :rtype: None
+        """
+
+        if self.loading:
+            return
+        value = self.window.countdown_volume.currentData()
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not -1 <= value <= 100
+        ):
+            raise ValueError("Invalid countdown volume selection")
+        self.writer.edit(countdown_volume=None if value == -1 else value)
 
     def hotkey_changed(self, action: Action, shortcut: str) -> None:
         """

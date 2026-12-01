@@ -95,6 +95,9 @@ class Preferences:
     :type touch_id: bool
     :param countdown_sound: Enable optional escalating countdown audio.
     :type countdown_sound: bool
+    :param countdown_volume: Temporary output volume in percent, or None
+        to leave the system volume unchanged.
+    :type countdown_volume: int or None
     :param check_updates: Allow automatic weekly GitHub release checks.
     :type check_updates: bool
     :param last_update_check: UTC seconds of the latest update attempt.
@@ -136,6 +139,7 @@ class Preferences:
     require_access_auth: bool = False
     touch_id: bool = False
     countdown_sound: bool = True
+    countdown_volume: int | None = None
     check_updates: bool = False
     last_update_check: int = 0
     hotkey_defuse: str = ""
@@ -203,6 +207,27 @@ def boolean(value: object) -> bool:
 
     if type(value) is not bool:
         raise ValueError("Settings field must be a boolean")
+    return value
+
+
+def countdown_volume(value: object) -> int | None:
+    """
+    Validate an optional countdown output volume percentage.
+
+    :param value: Decoded setting.
+    :return: Percentage from zero to 100, or None to keep system volume.
+    :rtype: int or None
+    :raises ValueError: If the value is invalid.
+    """
+
+    if value is None:
+        return None
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 0 <= value <= 100
+    ):
+        raise ValueError("Invalid countdown volume")
     return value
 
 
@@ -388,6 +413,7 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         require_access_auth=boolean(new.get("require_access_auth", False)),
         touch_id=boolean(new["touch_id"]),
         countdown_sound=boolean(new.get("countdown_sound", False)),
+        countdown_volume=countdown_volume(new.get("countdown_volume")),
         check_updates=boolean(new.get("check_updates", False)),
         last_update_check=last_update_check,
         hotkey_defuse=hotkey(new.get("hotkey_defuse", "")),
@@ -439,6 +465,7 @@ def encode_preferences(preferences: Preferences) -> dict[str, object]:
         "require_access_auth": preferences.require_access_auth,
         "touch_id": preferences.touch_id,
         "countdown_sound": preferences.countdown_sound,
+        "countdown_volume": countdown_volume(preferences.countdown_volume),
         "check_updates": preferences.check_updates,
         "last_update_check": preferences.last_update_check,
         "armed": preferences.armed,

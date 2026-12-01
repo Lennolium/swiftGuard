@@ -27,7 +27,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from core.notifications.camera import CameraService
 from core.notifications.mail import MailService
-from core.platform.audio import CountdownSound, SoundPlayer
+from core.platform.audio import CountdownSound
+from core.platform.audio_routing import RoutedSoundPlayer
 from core.platform.helper import HelperService
 from core.protection.incident import Incident, ResponseRequest
 from core.protection.model import ProtectionModel
@@ -147,7 +148,8 @@ class ProtectionSession(QObject):
         self.notifications.alarm_finished.connect(
             self.helper.notification_finished
         )
-        self.countdown_audio = CountdownSound(SoundPlayer(self), self)
+        self.sound_player = RoutedSoundPlayer(self)
+        self.countdown_audio = CountdownSound(self.sound_player, self)
         self.model.changed.connect(self._sync_audio)
         self.model.countdown_changed.connect(self._sync_audio)
 
@@ -222,6 +224,7 @@ class ProtectionSession(QObject):
             self.helper.close,
             lambda: self.preferences.close(save=save_preferences),
             self.countdown_audio.stop,
+            self.sound_player.close,
             self.notifications.stop,
             self.observations.stop,
             self.model.close,
@@ -337,4 +340,7 @@ class ProtectionSession(QObject):
             return
         self._audio_alarm_active = True
         if self.preferences.preferences.countdown_sound:
-            self.countdown_audio.start(self.model.active_rule.grace_seconds)
+            self.countdown_audio.start(
+                self.model.active_rule.grace_seconds,
+                self.preferences.preferences.countdown_volume,
+            )

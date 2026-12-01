@@ -103,12 +103,13 @@ class SessionTests(unittest.TestCase):
         session = self.session
         session.model.save_rule(email=False, grace_seconds=5)
         session.preferences.edit(countdown_sound=True)
+        session.preferences.edit(countdown_volume=75)
         with (
             patch.object(session.countdown_audio, "start") as start,
             patch.object(session.countdown_audio, "stop") as stop,
         ):
             session.model.simulate("usb")
-            start.assert_called_once_with(5)
+            start.assert_called_once_with(5, 75)
             advance_countdown(session.model)
             start.assert_called_once()
             session.sound_preference_changed(False)

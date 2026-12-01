@@ -19,6 +19,7 @@ __status__ = "Development"
 import argparse
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
@@ -96,6 +97,32 @@ class AudioInterfaceTests(unittest.TestCase):
                 window.close()
                 window.deleteLater()
 
+    def test_countdown_volume_round_trip_and_validation(self) -> None:
+        """
+        Default to system volume and reject invalid values.
+
+        :return: None.
+        :rtype: None
+        """
+
+        document = {"Redesign": encode_preferences(Preferences())}
+        self.assertIsNone(decode_preferences(document).countdown_volume)
+        document["Redesign"].pop("countdown_volume")
+        self.assertIsNone(decode_preferences(document).countdown_volume)
+        for value in (0, 1, 50, 100):
+            document["Redesign"]["countdown_volume"] = value
+            self.assertEqual(
+                decode_preferences(document).countdown_volume, value
+            )
+            encoded = encode_preferences(
+                replace(Preferences(), countdown_volume=value)
+            )
+            self.assertEqual(encoded["countdown_volume"], value)
+        for invalid in (-1, 101, True, 50.0, "50", [], {}):
+            document["Redesign"]["countdown_volume"] = invalid
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                decode_preferences(document)
+
     def test_countdown_sound_is_optional_and_stops_without_changing_alarm(
         self,
     ) -> None:
@@ -119,7 +146,7 @@ class AudioInterfaceTests(unittest.TestCase):
                 window.model.defuse()
                 window.countdown_sound.setChecked(True)
                 window.model.simulate("usb")
-                start.assert_called_once_with(5)
+                start.assert_called_once_with(5, None)
                 advance_countdown(window.model)
                 window.refresh_status()
                 start.assert_called_once()
@@ -526,7 +553,10 @@ class AudioInterfaceTests(unittest.TestCase):
         try:
             window.countdown_sound.setChecked(True)
             with (
-                patch("core.platform.audio.SoundPlayer.play") as play,
+                patch("core.platform.audio_routing.RoutedSoundPlayer.begin"),
+                patch(
+                    "core.platform.audio_routing.RoutedSoundPlayer.play"
+                ) as play,
                 patch.object(window.session.countdown_audio, "stop") as stop,
             ):
                 window.model.save_rule(grace_seconds=0, email=False)
@@ -570,6 +600,38 @@ class AudioInterfaceTests(unittest.TestCase):
         finally:
             window.close()
             window.model.history_writer.worker_thread.join(timeout=2)
+            window.deleteLater()
+
+    def test_countdown_volume_control_persists_and_follows_checkbox(
+        self,
+    ) -> None:
+        """
+        Persist volume choices and hide them when audio is disabled.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = SwiftGuardWindow(monitoring=False, developer_mode=True)
+        try:
+            window.countdown_sound.setChecked(False)
+            self.assertTrue(window.countdown_volume.isHidden())
+            window.countdown_sound.setChecked(True)
+            self.assertFalse(window.countdown_volume.isHidden())
+            window.countdown_volume.setCurrentIndex(
+                window.countdown_volume.findData(75)
+            )
+            self.assertEqual(
+                window.session.preferences.preferences.countdown_volume, 75
+            )
+            window.countdown_volume.setCurrentIndex(
+                window.countdown_volume.findData(-1)
+            )
+            self.assertIsNone(
+                window.session.preferences.preferences.countdown_volume
+            )
+        finally:
+            window.close()
             window.deleteLater()
 
 

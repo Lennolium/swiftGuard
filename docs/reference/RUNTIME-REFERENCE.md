@@ -229,9 +229,20 @@ When enabled before an incident, macOS plays a short Submarine tone immediately,
 then at progressively shorter intervals, once per second in the final five
 seconds. Disabling the option stops audio immediately; enabling it during an
 incident applies to the next countdown. Zero-delay responses are silent.
-Audio uses an independent asynchronous `afplay` process with a playback timeout,
-never changes system volume or requests Automation, and skips overlapping or
-missed tones rather than delaying the countdown. Playback failures are logged;
+Countdown playback prefers a separately addressable built-in speaker without
+changing the system's default output. If it cannot identify one, it uses the
+default output; wired headphones may therefore still receive the sound.
+The default **Keep system volume** setting does not change volume or mute.
+An explicitly selected level temporarily changes the chosen output's master
+volume and mute, affecting other audio on that output as well. The setting is
+applied at the next countdown. Controls unavailable on a device are logged and
+playback continues without the override.
+
+Audio device operations run independently of the countdown. On defusal, expiry,
+opt-out or normal shutdown, swiftGuard attempts to restore values it changed,
+unless those values have since changed. Hardware failures, forced termination
+or a crash can prevent restoration; user changes to the exact same value cannot
+be distinguished from the app's own change. Playback errors are logged;
 monitoring and responses never depend on successful audio.
 When the countdown expires, the selected email response is submitted; zero
 seconds means immediate submission. Defusing before expiry prevents submission;

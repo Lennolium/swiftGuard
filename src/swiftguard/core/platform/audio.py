@@ -21,11 +21,43 @@ __status__ = "Development"
 # Imports.
 import logging
 import sys
+from collections.abc import Callable
+from typing import Protocol
 
 from PySide6.QtCore import QElapsedTimer, QObject, QProcess, Qt, QTimer
 
 LOGGER = logging.getLogger(__name__)
 _RETIRING: set[QProcess] = set()
+
+
+class CountdownPlayer(Protocol):
+    """
+    Describe the nonblocking countdown playback interface.
+    """
+
+    def begin(self, volume: int | None) -> None:
+        """
+        Prepare playback with an optional output volume.
+
+        :return: None.
+        :rtype: None
+        """
+
+    def play(self) -> None:
+        """
+        Start a tone without waiting for it.
+
+        :return: None.
+        :rtype: None
+        """
+
+    def stop(self) -> None:
+        """
+        Stop playback without waiting for it.
+
+        :return: None.
+        :rtype: None
+        """
 
 
 def _retire(process: QProcess) -> None:
@@ -168,6 +200,14 @@ class SoundPlayer(QObject):
         self.deadline.start()
         self.process.start()
 
+    def begin(self, volume: int | None) -> None:
+        """
+        Retain system volume for the process-based alert.
+
+        :return: None.
+        :rtype: None
+        """
+
     def stop(self) -> None:
         """
         Cancel the deadline and request termination without waiting.
@@ -250,7 +290,7 @@ class CountdownSound(QObject):
     """
 
     def __init__(
-        self, player: SoundPlayer, parent: QObject | None = None
+        self, player: CountdownPlayer, parent: QObject | None = None
     ) -> None:
         """
         Prepare an owned timer without changing the player's owner.
@@ -274,7 +314,7 @@ class CountdownSound(QObject):
         self._index = 0
         self.destroyed.connect(player.stop)
 
-    def start(self, total: int) -> None:
+    def start(self, total: int, volume: int | None = None) -> None:
         """
         Play immediately, then schedule absolute cumulative deadlines.
 
@@ -290,6 +330,7 @@ class CountdownSound(QObject):
         self.stop()
         if not intervals:
             return
+        self._call_player(lambda: self.player.begin(volume))
         elapsed = 0
         deadlines = []
         for interval in intervals:
@@ -297,7 +338,7 @@ class CountdownSound(QObject):
             deadlines.append(elapsed)
         self._deadlines = tuple(deadlines)
         self.clock.start()
-        self.player.play()
+        self._call_player(self.player.play)
         self._schedule()
 
     def stop(self) -> None:
@@ -312,7 +353,21 @@ class CountdownSound(QObject):
         self._deadlines = ()
         self._index = 0
         self.clock.invalidate()
-        self.player.stop()
+        self._call_player(self.player.stop)
+
+    @staticmethod
+    def _call_player(operation: Callable[[], None]) -> None:
+        """
+        Contain audio failures without interrupting protection.
+
+        :return: None.
+        :rtype: None
+        """
+
+        try:
+            operation()
+        except Exception:
+            LOGGER.exception("Countdown audio operation failed")
 
     def _schedule(self) -> None:
         """
@@ -344,5 +399,5 @@ class CountdownSound(QObject):
             self._index += 1
             due = True
         if due:
-            self.player.play()
+            self._call_player(self.player.play)
         self._schedule()
