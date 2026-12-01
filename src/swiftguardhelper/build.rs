@@ -1,6 +1,9 @@
+//! Embed validated release metadata in the helper at build time.
+
 use std::path::Path;
 use std::process::Command;
 
+/// Read a numeric dotted release field and enforce its component count.
 fn release_field(metadata: &Path, field: &str, components: usize) -> String {
     let output = Command::new("/usr/bin/plutil")
         .args(["-extract", field, "raw", "-o", "-"])
@@ -26,6 +29,7 @@ fn release_field(metadata: &Path, field: &str, components: usize) -> String {
     value.to_owned()
 }
 
+/// Generate and embed the macOS helper's shared version metadata.
 fn main() {
     println!("cargo:rerun-if-changed=deployment/Info.plist");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

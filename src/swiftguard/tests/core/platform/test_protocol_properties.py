@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 import json
@@ -32,6 +32,48 @@ class ProtocolPropertyTests(unittest.TestCase):
     """
     Check correlation and execution claims without connecting a socket.
     """
+
+    @settings(max_examples=100, database=None)
+    @given(
+        field=st.sampled_from(
+            ["protocol", "id", "command", "outcome", "code", "data"]
+        ),
+        duplicate=st.one_of(
+            st.none(), st.booleans(), st.integers(), st.text()
+        ),
+    )
+    def test_duplicate_response_fields_are_rejected(
+        self, field: str, duplicate: object
+    ) -> None:
+        """
+        Reject ambiguous objects even when the first value is valid.
+
+        :param field: Required response field to duplicate.
+        :type field: str
+        :param duplicate: Generated second value for the field.
+        :type duplicate: object
+        :return: None.
+        :rtype: None
+        """
+
+        reply = {
+            "protocol": 2,
+            "id": "a" * 32,
+            "command": "STATUS",
+            "outcome": "completed",
+            "code": "ok",
+            "data": {},
+        }
+        raw = (
+            json.dumps(reply)[:-1]
+            + ","
+            + json.dumps(field)
+            + ":"
+            + json.dumps(duplicate)
+            + "}"
+        ).encode()
+        with self.assertRaises(ProtocolError):
+            _validate_response(raw, "a" * 32, "STATUS", simulation=False)
 
     @settings(max_examples=150, database=None)
     @given(

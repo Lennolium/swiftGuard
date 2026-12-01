@@ -1,3 +1,5 @@
+//! Send bounded, sanitized service events to the configured logging destination.
+
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,6 +29,7 @@ pub fn debug(message: &str) {
     system_event(message, libc::LOG_DEBUG);
 }
 
+/// Send a fixed-format syslog entry when system logging is enabled.
 fn system_event(message: &str, priority: libc::c_int) {
     if SYSTEM_LOG.load(Ordering::Acquire) {
         match CString::new(message) {

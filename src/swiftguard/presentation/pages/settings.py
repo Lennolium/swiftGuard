@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 
@@ -941,6 +941,8 @@ def show_notification_status(
         window.mail_status.setProperty("mail_success", success)
         refresh_mail_status_color(window)
     if kind == "camera":
+        if success is False and window.rule_webcam.isChecked():
+            window.rule_webcam.setChecked(False)
         bind(window.camera_status, "text", message)
         window.camera_status.setVisible(window.rule_email.isChecked())
     elif kind == "alarm":

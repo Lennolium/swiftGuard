@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QLabel,
+    QListView,
     QMessageBox,
     QPushButton,
     QStyle,
@@ -78,7 +79,7 @@ from presentation.components.controls import (
     FeedbackButton,
     event_tone,
 )
-from presentation.i18n import LanguageManager, translate
+from presentation.i18n import LanguageManager, retranslate_widget, translate
 from presentation.styling.icons import icon, icon_pixmap
 from presentation.styling.styles import STYLES, style, stylesheet, template
 from resources import read_text
@@ -153,6 +154,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
         )
         self.system_language.start()
         self.controller = SwiftGuardWindow("default_light", seed_demo=True)
+        self.controller.model.sensors.update(
+            dict.fromkeys(self.controller.model.sensors, True)
+        )
+        self.controller.model.changed.emit()
         self.controller.show()
         self.app.processEvents()
         self.system_language.stop()
@@ -1370,6 +1375,13 @@ class SwiftGuardWindowTests(unittest.TestCase):
 
         s = self.controller
         ring = s.grace_ring
+        for control in (ring, s.countdown_ring, s.timeline):
+            with self.subTest(control=type(control).__name__):
+                native = QAccessible.queryAccessibleInterface(control)
+                self.assertIsNotNone(native.actionInterface())
+                self.assertIsNone(native.textInterface())
+                self.assertIsNone(native.editableTextInterface())
+                self.assertIsNotNone(native.valueInterface())
         interface = QAccessible.queryAccessibleInterface(ring)
         self.assertEqual(interface.role(), QAccessible.Role.Slider)
         value = interface.valueInterface()
@@ -1578,7 +1590,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.rule_email.setChecked(True)
         self.assertTrue(s.email_settings.isVisible())
         self.assertTrue(s.rule_webcam.isVisible())
-        s.rule_webcam.setChecked(True)
+        with patch.object(s.session.camera, "request_permission"):
+            s.rule_webcam.setChecked(True)
         self.assertTrue(s.model.rule.webcam)
         s.model.simulate("usb")
         snapshot = s.model.active_rule
@@ -3694,6 +3707,87 @@ class SwiftGuardWindowTests(unittest.TestCase):
             self.assertLess(outline.lightnessF(), 0.7)
             self.assertEqual(outline.red(), outline.blue())
 
+    def test_helper_python_modules_have_docstrings(self) -> None:
+        """
+        Require documentation for helper Python modules and definitions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        import ast
+
+        helper = PROJECT_ROOT.parent / "swiftguardhelper"
+        paths = (
+            helper / "client.py",
+            *helper.glob("scripts/**/*.py"),
+            *helper.glob("tests/**/*.py"),
+        )
+        for path in paths:
+            with self.subTest(module=str(path.relative_to(helper))):
+                source = path.read_text(encoding="utf-8")
+                lines = source.splitlines()
+                self.assertTrue(lines[0].startswith("#!/usr/bin/"))
+                tree = ast.parse(source)
+                self.assertTrue(ast.get_docstring(tree), str(path))
+                metadata = {
+                    node.targets[0].id
+                    for node in tree.body
+                    if isinstance(node, ast.Assign)
+                    and isinstance(node.targets[0], ast.Name)
+                }
+                self.assertTrue(
+                    {
+                        "__author__",
+                        "__email__",
+                        "__license__",
+                        "__version__",
+                        "__build__",
+                        "__date__",
+                        "__status__",
+                    }.issubset(metadata)
+                )
+                for node in ast.walk(tree):
+                    if isinstance(
+                        node,
+                        (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
+                    ):
+                        location = f"{path.name}:{node.lineno} {node.name}"
+                        docstring = ast.get_docstring(node)
+                        self.assertTrue(docstring, location)
+                        doc = node.body[0]
+                        self.assertEqual(lines[doc.lineno - 1].strip(), '"""')
+                        self.assertEqual(
+                            lines[doc.end_lineno - 1].strip(), '"""'
+                        )
+                        if isinstance(
+                            node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                        ):
+                            self.assertIn(":return:", docstring, location)
+                            self.assertIn(":rtype:", docstring, location)
+                            arguments = [
+                                *node.args.posonlyargs,
+                                *node.args.args,
+                                *node.args.kwonlyargs,
+                            ]
+                            arguments.extend(
+                                arg
+                                for arg in (node.args.vararg, node.args.kwarg)
+                                if arg is not None
+                            )
+                            for argument in arguments:
+                                if argument.arg not in ("self", "cls"):
+                                    self.assertIn(
+                                        f":param {argument.arg}:",
+                                        docstring,
+                                        location,
+                                    )
+                                    self.assertIn(
+                                        f":type {argument.arg}:",
+                                        docstring,
+                                        location,
+                                    )
+
     def test_maintained_python_modules_have_headers_and_docstrings(
         self,
     ) -> None:
@@ -3860,7 +3954,7 @@ def checked_exec(self):
     )
     assert not window.model.events and not window.model.devices
     assert window.model.simulation_enabled
-    assert window.model.ready_count == 4
+    assert window.model.ready_count == 1
     assert window.session.observations.usb is not None
     print("event loop reached", flush=True)
     return 0
@@ -4344,6 +4438,26 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertTrue(s.notification_status.isHidden())
         s.rule_email.setChecked(False)
         self.assertTrue(s.camera_status.isHidden())
+
+    def test_denied_webcam_opt_in_is_cleared(self) -> None:
+        """
+        Uncheck denied webcam access without disabling email.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.rule_email.setChecked(True)
+        with patch.object(s.session.camera, "request_permission") as request:
+            s.rule_webcam.setChecked(True)
+        request.assert_called_once()
+        self.assertTrue(s.model.rule.webcam)
+        s.session.camera.permission_changed.emit(False)
+        self.assertFalse(s.rule_webcam.isChecked())
+        self.assertFalse(s.model.rule.webcam)
+        self.assertTrue(s.model.rule.email)
+        self.assertIn("Camera access not granted", s.camera_status.text())
 
     def test_quit_dialog_is_compact_with_plain_warning_and_short_copy(
         self,
@@ -6600,6 +6714,37 @@ with tempfile.TemporaryDirectory() as directory:
         QTest.mouseRelease(title, Qt.MouseButton.LeftButton)
         self.assertEqual(s.pos(), before)
         self.assertIsNone(title.offset)
+
+    def test_retranslate_uses_widget_repaint_with_hidden_view_overload(
+        self,
+    ) -> None:
+        """
+        Retranslation must not call an item-view update overload.
+
+        :return: None.
+        :rtype: None
+        """
+
+        class IndexOnlyView(QListView):
+            """
+            Model an item-view binding whose update requires an index.
+            """
+
+            def update(self, index: object) -> None:  # type: ignore[override]
+                """
+                Reject repaint calls routed through this overload.
+
+                :param index: Model index expected by the view overload.
+                :type index: object
+                :return: None.
+                :rtype: None
+                """
+
+                raise AssertionError(f"Unexpected item update: {index}")
+
+        view = IndexOnlyView()
+        retranslate_widget(view)
+        view.deleteLater()
 
     def test_language_switch_retranslates_visible_pages_without_changing_state(
         self,

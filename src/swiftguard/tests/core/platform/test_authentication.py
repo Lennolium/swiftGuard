@@ -14,8 +14,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -214,6 +214,7 @@ class AuthenticationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.sensors["Power"] = True
         self.model.defuse()
         token = self.request.call_args.args[0]
         for _ in range(self.model.countdown - 1):
@@ -439,6 +440,7 @@ class AuthenticationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.sensors["Power"] = True
         for _ in range(self.model.countdown - 1):
             advance_countdown(self.model)
         advance_countdown(self.model)

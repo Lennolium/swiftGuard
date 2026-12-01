@@ -85,7 +85,7 @@ concurrent writers to the same application data.
 
 ## Backend integration: all four observation adapters
 
-All four sensors default to enabled. Existing configuration selections are
+Only USB is enabled by default. Existing configuration selections are
 restored; use the sensor tiles to start or stop each adapter. The old
 `--observe-*` flags have been removed. Disabling a sensor retires its own
 acquisition and rejects late results. Its last known inventory remains visible, explicitly
@@ -164,8 +164,9 @@ call, and no replacement worker starts until that call returns.
 
 Starting an enabled WLAN adapter checks Core Location authorization and asks
 macOS for permission only if the choice is still undecided. This also applies
-when restoring enabled WLAN monitoring at launch; all sensors currently default
-to enabled. Disabled WLAN does not request or check location access. USB,
+when restoring enabled WLAN monitoring at launch. New configurations enable
+only USB by default; existing saved selections are preserved. Disabled WLAN
+does not request or check location access. USB,
 Bluetooth and power do not require this permission. The authorization is needed
 to read SSIDs, not to collect coordinates: swiftGuard never starts location
 updates or records geographic locations. The native request uses
@@ -233,8 +234,11 @@ Countdown playback prefers a separately addressable built-in speaker without
 changing the system's default output. If it cannot identify one, it uses the
 default output; wired headphones may therefore still receive the sound.
 The default **Keep system volume** setting does not change volume or mute.
-An explicitly selected level temporarily changes the chosen output's master
-volume and mute, affecting other audio on that output as well. The setting is
+The other choices are 10% through 100% in ten-percent steps. Previously saved
+levels outside those choices are read as **Keep system volume** and normalized
+when settings are next saved. An explicitly selected level temporarily changes
+the chosen output's master volume and mute, affecting other audio on that output
+as well. The setting is
 applied at the next countdown. Controls unavailable on a device are logged and
 playback continues without the override.
 
@@ -867,8 +871,11 @@ standard CID MIME part. The template separates the selected local response from
 its execution status and identifies simulations.
 
 The Qt camera session uses asynchronous signals without nested event loops,
-file polling or permission resets. Enabling the webcam
-option explicitly requests macOS consent; an alarm never prompts for permission.
+file polling or permission resets. At startup, a saved webcam opt-in checks
+camera permission; denied access disables the saved webcam option and displays
+guidance. A previous macOS denial must be changed in System Settings. Enabling
+the webcam option explicitly requests macOS consent; an alarm never prompts for
+permission.
 Capture prefers the built-in FaceTime/iSight camera, otherwise the OS default,
 warms up for 800 ms once ready, and has a six-second absolute deadline.
 Capture uses the camera's native resolution/aspect ratio, not a forced 16:9

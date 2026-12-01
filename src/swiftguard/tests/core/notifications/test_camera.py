@@ -14,12 +14,15 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
@@ -29,9 +32,11 @@ from PySide6.QtWidgets import QApplication
 
 from core.notifications.camera import CameraService
 from core.notifications.mail import deliver, render_templates
+from core.storage.settings import ConfigurationStore
 from presentation.window import SwiftGuardWindow
 from tests.core.notifications.test_mail import FIELDS
-from tests.support.timing import advance_countdown
+from tests.core.storage.test_settings import MemoryPasswords
+from tests.support.timing import Clock, advance_countdown
 
 
 class CameraTests(unittest.TestCase):
@@ -76,6 +81,98 @@ class CameraTests(unittest.TestCase):
             self.assertIsNone(service.camera)
         finally:
             service.stop()
+
+    def test_startup_checks_only_saved_webcam_opt_in(self) -> None:
+        """
+        Persist denial without camera access or changing other rules.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for enabled, result in (
+            (False, None),
+            (True, True),
+            (True, False),
+            (True, None),
+        ):
+            with (
+                self.subTest(enabled=enabled, result=result),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                passwords = MemoryPasswords()
+                path = Path(directory) / "settings.enc"
+                store = ConfigurationStore(path, passwords)
+                store.update(
+                    rule=replace(
+                        store.preferences.rule,
+                        webcam=enabled,
+                        email=True,
+                    )
+                )
+
+                def check(
+                    service: CameraService, outcome: bool | None = result
+                ) -> None:
+                    """
+                    Deliver an inert synthetic permission result.
+
+                    :param service: Camera receiving the result.
+                    :type service: CameraService
+                    :param outcome: Synthetic authorization outcome.
+                    :type outcome: bool or None
+                    :return: None.
+                    :rtype: None
+                    """
+
+                    if outcome is not None:
+                        service.permission_changed.emit(outcome)
+
+                with (
+                    patch.object(
+                        CameraService,
+                        "request_permission",
+                        autospec=True,
+                        side_effect=check,
+                    ) as request,
+                    patch.object(CameraService, "take_photo") as capture,
+                    patch(
+                        "core.protection.observation.ObservationController.start"
+                    ),
+                    patch("presentation.app.session.GlobalHotkeys.start"),
+                    patch(
+                        "presentation.app.session.ProtectionSession._probe_helper"
+                    ),
+                ):
+                    window = SwiftGuardWindow(
+                        configuration_store=store, monitoring=True
+                    )
+                    try:
+                        self.assertEqual(request.call_count, int(enabled))
+                        window.session.start()
+                        self.assertEqual(request.call_count, int(enabled))
+                        capture.assert_not_called()
+                        if enabled and result is None:
+                            window.session.camera.permission_changed.emit(
+                                False
+                            )
+                        expected = enabled and result is True
+                        self.assertEqual(
+                            window.rule_webcam.isChecked(), expected
+                        )
+                        self.assertEqual(window.model.rule.webcam, expected)
+                        self.assertEqual(
+                            store.preferences.rule.webcam, expected
+                        )
+                        self.assertTrue(store.preferences.rule.email)
+                        if enabled and result is not True:
+                            self.assertIn(
+                                "Camera access not granted",
+                                window.camera_status.text(),
+                            )
+                    finally:
+                        window.close()
+                        window.deleteLater()
 
     def test_photo_encoding_and_capture_id_are_bounded(self) -> None:
         """
@@ -254,6 +351,51 @@ class CameraTests(unittest.TestCase):
         )
         notified.assert_called_once_with(False)
 
+    def test_permission_request_distinguishes_existing_and_new_consent(
+        self,
+    ) -> None:
+        """
+        Prompt only for undecided consent and report known decisions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for status in (
+            Qt.PermissionStatus.Granted,
+            Qt.PermissionStatus.Denied,
+            Qt.PermissionStatus.Undetermined,
+        ):
+            with self.subTest(status=status):
+                service = CameraService(self.app)
+                notified = Mock()
+                service.permission_changed.connect(notified)
+                application = Mock()
+                application.checkPermission.return_value = status
+                with patch(
+                    "core.notifications.camera.QCoreApplication.instance",
+                    return_value=application,
+                ):
+                    service.request_permission()
+                if status == Qt.PermissionStatus.Undetermined:
+                    application.requestPermission.assert_called_once()
+                    self.assertTrue(service.permission_pending)
+                    notified.assert_not_called()
+                    service.permission_result(
+                        Mock(
+                            status=Mock(
+                                return_value=Qt.PermissionStatus.Granted
+                            )
+                        )
+                    )
+                    notified.assert_called_once_with(True)
+                else:
+                    application.requestPermission.assert_not_called()
+                    notified.assert_called_once_with(
+                        status == Qt.PermissionStatus.Granted
+                    )
+                service.stop()
+
     def test_timeout_busy_and_exit_do_not_keep_capture_alive(self) -> None:
         """
         Bound pending captures and suppress late results after exit.
@@ -295,13 +437,16 @@ class CameraTests(unittest.TestCase):
                 if name != "smtp_security":
                     getattr(window, name).setText(value)
             window.model.save_rule(webcam=True, email=True, grace_seconds=1)
+            window.model.incidents._clock = Clock()
             with (
                 patch.object(window.session.camera, "take_photo") as capture,
                 patch.object(window.session.mail, "submit") as submit,
             ):
                 window.model.simulate("usb")
+                window.model.incidents.tick()
                 capture.assert_not_called()
                 window.model.defuse()
+                advance_countdown(window.model)
                 capture.assert_not_called()
                 window.model.simulate("usb")
                 advance_countdown(window.model)

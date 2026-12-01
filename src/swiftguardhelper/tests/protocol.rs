@@ -1,9 +1,12 @@
+//! Verify protocol schema validation, bounded framing and transport behavior.
+
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::Duration;
 use swiftguardhelper::protocol::{self, Command, MAX_FRAME, Request};
 
+/// Encode a valid legacy-compatible login request for framing tests.
 fn login() -> Vec<u8> {
     serde_json::to_vec(&Request {
         protocol: 2,
@@ -13,6 +16,7 @@ fn login() -> Vec<u8> {
     .unwrap()
 }
 
+/// Unsupported commands, duplicate keys and fields of the wrong type fail decoding.
 #[test]
 fn strict_schema_and_supported_commands() {
     let request: Request = serde_json::from_slice(&login()).unwrap();
@@ -33,6 +37,7 @@ fn strict_schema_and_supported_commands() {
     }
 }
 
+/// Older clients retain a regular login unless they request the restricted mode.
 #[test]
 fn health_only_is_an_explicit_login_restriction_with_legacy_default() {
     for (field, expected) in [("", false), (r#","health_only":true"#, true)] {
@@ -47,6 +52,7 @@ fn health_only_is_an_explicit_login_restriction_with_legacy_default() {
     }
 }
 
+/// Forced shredding requires an explicit opt-in rather than a legacy default.
 #[test]
 fn force_is_false_for_legacy_requests_and_explicit_for_new_requests() {
     for (field, expected) in [("", false), (r#","force":true"#, true)] {
@@ -59,6 +65,7 @@ fn force_is_false_for_legacy_requests_and_explicit_for_new_requests() {
     }
 }
 
+/// Reject invalid identifiers, protocol versions and paths outside schema bounds.
 #[test]
 fn validates_versions_ids_and_paths() {
     let mut request: Request = serde_json::from_slice(&login()).unwrap();
@@ -95,6 +102,7 @@ fn validates_versions_ids_and_paths() {
     assert!(request.validate().is_err());
 }
 
+/// Frame boundaries survive both bytewise writes and consecutive frames.
 #[test]
 fn fragmented_and_coalesced_frames_are_read_exactly() {
     let (mut client, mut server) = UnixStream::pair().unwrap();
@@ -118,6 +126,7 @@ fn fragmented_and_coalesced_frames_are_read_exactly() {
     sender.join().unwrap();
 }
 
+/// Invalid lengths and a disconnected partial sender cannot produce a request.
 #[test]
 fn oversized_empty_and_truncated_frames_fail_closed() {
     for size in [0u32, MAX_FRAME as u32 + 1, u32::MAX] {
@@ -132,6 +141,7 @@ fn oversized_empty_and_truncated_frames_fail_closed() {
     assert!(protocol::read_frame(&mut server, Duration::from_secs(1)).is_err());
 }
 
+/// The wire length is big-endian and outgoing payload limits are enforced.
 #[test]
 fn writer_produces_network_order_length() {
     let (mut client, mut server) = UnixStream::pair().unwrap();
@@ -143,6 +153,7 @@ fn writer_produces_network_order_length() {
     assert!(protocol::write_frame(&mut client, &vec![0; MAX_FRAME + 1]).is_err());
 }
 
+/// An idle peer cannot retain a reader beyond the configured deadline.
 #[test]
 fn idle_peer_does_not_hold_a_connection_forever() {
     let (_client, mut server) = UnixStream::pair().unwrap();

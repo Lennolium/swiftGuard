@@ -18,6 +18,7 @@ static ENROLLMENT: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Signed request and its per-connection replay protection fields.
 struct Envelope {
     signing: u32,
     sequence: u64,
@@ -28,6 +29,7 @@ struct Envelope {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+/// Persisted public key enrolled for one console user.
 struct Record {
     version: u32,
     uid: u32,
@@ -36,11 +38,13 @@ struct Record {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Administrator-granted permission to enroll one user's public key.
 struct Permit {
     version: u32,
     uid: u32,
 }
 
+/// Per-connection challenge, expected sequence and pinned signing key.
 pub(crate) struct Connection {
     challenge: [u8; 32],
     sequence: u64,
@@ -48,6 +52,7 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
+    /// Generate a fresh challenge before accepting authenticated requests.
     pub(crate) fn new() -> Result<Self> {
         let mut challenge = [0; 32];
         native::random(&mut challenge)?;
@@ -58,6 +63,7 @@ impl Connection {
         })
     }
 
+    /// Serialize the challenge and initial sequence for the client.
     pub(crate) fn challenge(&self) -> Result<Vec<u8>> {
         serde_json::to_vec(&serde_json::json!({
             "signing": 1, "challenge": hex(&self.challenge), "sequence": 0
@@ -65,6 +71,7 @@ impl Connection {
         .map_err(|_| Error::Invalid)
     }
 
+    /// Verify a bounded signed frame before advancing the connection sequence.
     pub(crate) fn verify(&mut self, frame: &[u8]) -> Result<(Request, Vec<u8>)> {
         let envelope: Envelope = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
         if envelope.signing != 1
@@ -100,6 +107,7 @@ impl Connection {
     }
 }
 
+/// Encode bytes as lowercase hexadecimal for the signing protocol.
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8] = b"0123456789abcdef";
     let mut result = String::with_capacity(bytes.len() * 2);
@@ -110,6 +118,7 @@ fn hex(bytes: &[u8]) -> String {
     result
 }
 
+/// Decode bounded lowercase hexadecimal, rejecting malformed input.
 fn unhex(text: &str, max: usize) -> Result<Vec<u8>> {
     if text.len() > max * 2
         || !text.len().is_multiple_of(2)
@@ -130,12 +139,14 @@ fn unhex(text: &str, max: usize) -> Result<Vec<u8>> {
         .collect()
 }
 
+/// Protected directory holding per-user enrollment permits and public keys.
 pub(crate) struct Store {
     directory: File,
     owner: u32,
 }
 
 impl Store {
+    /// Open the root-protected production enrollment directory.
     pub(crate) fn open() -> Result<Self> {
         let directory =
             crate::filesystem::open_absolute(Path::new(crate::policy::STATE), true, Some(0))?;
@@ -148,6 +159,7 @@ impl Store {
         })
     }
 
+    /// Read a bounded root-owned enrollment record without following links.
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {
         let mut file = match crate::filesystem::open_at(
             &self.directory,
@@ -233,6 +245,7 @@ impl Store {
     }
 }
 
+/// Atomically rename generated record names within the protected directory.
 fn rename(directory: &File, from: &str, to: &str) -> Result<()> {
     let from = std::ffi::CString::new(from).map_err(|_| Error::Invalid)?;
     let to = std::ffi::CString::new(to).map_err(|_| Error::Invalid)?;
@@ -251,15 +264,19 @@ fn rename(directory: &File, from: &str, to: &str) -> Result<()> {
     Ok(())
 }
 
+/// Use macOS Security and Core Foundation for randomness and signature checks.
 mod native {
     use crate::{Error, Result};
     use std::ffi::c_void;
     use std::ptr;
+    /// Opaque Core Foundation handle used by the native cryptographic APIs.
     type CF = *const c_void;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
+        /// Copy bytes into an owned Core Foundation data object.
         fn CFDataCreate(allocator: CF, bytes: *const u8, length: isize) -> CF;
+        /// Create a dictionary from caller-provided keys and values.
         fn CFDictionaryCreate(
             allocator: CF,
             keys: *const CF,
@@ -268,6 +285,7 @@ mod native {
             key_callbacks: CF,
             value_callbacks: CF,
         ) -> CF;
+        /// Release an owned Core Foundation reference.
         fn CFRelease(value: CF);
     }
 
@@ -277,10 +295,12 @@ mod native {
         use serde_json::{Value, json};
         use std::os::unix::fs::{PermissionsExt, symlink};
 
+        /// Load the cross-language request-signing test vectors.
         fn fixture() -> Value {
             serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap()
         }
 
+        /// Create a fresh connection using the fixture's fixed challenge.
         fn connection() -> Connection {
             let challenge = unhex(fixture()["challenge"].as_str().unwrap(), 32).unwrap();
             Connection {
@@ -290,10 +310,12 @@ mod native {
             }
         }
 
+        /// Encode a fixture value as the bytes received by the protocol.
         fn bytes(value: &Value) -> Vec<u8> {
             serde_json::to_vec(value).unwrap()
         }
 
+        /// Native verification accepts Python P-256 vectors and rejects replay.
         #[test]
         fn python_p256_vectors_verify_with_native_security_and_replay_fails() {
             let fixture = fixture();
@@ -313,6 +335,7 @@ mod native {
             assert!(connection.verify(&status).is_err());
         }
 
+        /// Native verification accepts the app-generated public-key fixture.
         #[test]
         fn app_generated_public_only_fixture_verifies_with_native_security() {
             let payload =
@@ -329,6 +352,7 @@ mod native {
             assert_eq!(request.id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         }
 
+        /// Tampering, downgrade attempts and malformed signed requests fail closed.
         #[test]
         fn tampering_downgrade_bad_encodings_challenge_and_unknown_fields_fail() {
             let fixture = fixture();
@@ -386,6 +410,7 @@ mod native {
             );
         }
 
+        /// Each connection receives a nonzero, freshly generated challenge.
         #[test]
         fn each_connection_gets_a_fresh_system_challenge() {
             let a = Connection::new().unwrap();
@@ -399,6 +424,7 @@ mod native {
             );
         }
 
+        /// Open a fixture enrollment store owned by the current non-root user.
         fn store(directory: &Path) -> Store {
             // SAFETY: geteuid has no preconditions or side effects.
             let owner = unsafe { libc::geteuid() };
@@ -409,12 +435,14 @@ mod native {
             }
         }
 
+        /// Write a private JSON enrollment record under the fixture directory.
         fn write_record(directory: &Path, name: &str, value: &Value) {
             let path = directory.join(name);
             std::fs::write(&path, bytes(value)).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
 
+        /// Enrollment requires a permit and never silently replaces an existing key.
         #[test]
         fn enrollment_requires_explicit_permit_preserves_key_and_never_replaces_it() {
             let directory =
@@ -454,6 +482,7 @@ mod native {
             );
         }
 
+        /// Unsafe, malformed or interrupted enrollment state is not auto-repaired.
         #[test]
         fn malformed_unsafe_and_interrupted_enrollment_is_not_repaired() {
             let key = unhex(fixture()["public_key"].as_str().unwrap(), 65).unwrap();
@@ -520,7 +549,9 @@ mod native {
         static kSecAttrKeyClass: CF;
         static kSecAttrKeyClassPublic: CF;
         static kSecKeyAlgorithmECDSASignatureMessageX962SHA256: CF;
+        /// Create a Security key from encoded data and key attributes.
         fn SecKeyCreateWithData(data: CF, attributes: CF, error: *mut CF) -> CF;
+        /// Verify a signature with the selected Security algorithm.
         fn SecKeyVerifySignature(
             key: CF,
             algorithm: CF,
@@ -528,11 +559,14 @@ mod native {
             signature: CF,
             error: *mut CF,
         ) -> bool;
+        /// Fill the provided buffer from the system random source.
         fn SecRandomCopyBytes(random: CF, count: usize, bytes: *mut u8) -> i32;
     }
 
+    /// Own a non-null Core Foundation Create result until drop.
     struct Owned(CF);
     impl Owned {
+        /// Reject a null native result rather than creating an invalid owner.
         fn new(raw: CF) -> Result<Self> {
             if raw.is_null() {
                 Err(Error::Denied)
@@ -540,18 +574,21 @@ mod native {
                 Ok(Self(raw))
             }
         }
+        /// Copy a byte slice into an owned Core Foundation data object.
         fn data(bytes: &[u8]) -> Result<Self> {
             // SAFETY: The byte slice is live and CFDataCreate copies it.
             Self::new(unsafe { CFDataCreate(ptr::null(), bytes.as_ptr(), bytes.len() as isize) })
         }
     }
     impl Drop for Owned {
+        /// Release the owned Core Foundation reference.
         fn drop(&mut self) {
             // SAFETY: This non-null reference is owned by a Create function.
             unsafe { CFRelease(self.0) };
         }
     }
 
+    /// Fill the provided buffer using the system cryptographic RNG.
     pub(super) fn random(bytes: &mut [u8]) -> Result<()> {
         // SAFETY: Null selects the system RNG; the writable buffer has count bytes.
         if unsafe { SecRandomCopyBytes(ptr::null(), bytes.len(), bytes.as_mut_ptr()) } == 0 {
@@ -561,6 +598,7 @@ mod native {
         }
     }
 
+    /// Verify a bounded P-256 ECDSA SHA-256 signature with the supplied public key.
     pub(super) fn verify(public: &[u8], signature: &[u8], message: &[u8]) -> Result<()> {
         if public.len() != 65 || public[0] != 4 || !(8..=72).contains(&signature.len()) {
             return Err(Error::Denied);

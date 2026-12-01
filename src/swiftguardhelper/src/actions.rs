@@ -1,6 +1,9 @@
+//! Supervise privileged responses and isolated filesystem workers.
+
 use crate::policy::{MAX_SELECTED_PATHS, Policy, ValidatedPolicy};
 use crate::protocol::{Command, MAX_FRAME, Outcome};
 use crate::{Error, Result, filesystem, logging};
+use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -31,6 +34,7 @@ const REAP_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+/// Sanitized permission-probe outcomes exchanged with a worker.
 enum PermissionReport {
     Ok,
     Denied,
@@ -45,6 +49,7 @@ enum PermissionReport {
 }
 
 impl PermissionReport {
+    /// Classify permission failures without exposing paths or error details.
     fn from_result(result: Result<()>) -> Self {
         match result {
             Ok(()) => Self::Ok,
@@ -75,6 +80,7 @@ impl PermissionReport {
         }
     }
 
+    /// Convert a worker's permission report to the corresponding service result.
     fn into_result(self) -> Result<ActionResult> {
         match self {
             Self::Ok => Ok(ActionResult::Completed),
@@ -95,6 +101,7 @@ impl PermissionReport {
     }
 }
 
+/// Reject work once the service stops, the request is cancelled or its deadline expires.
 fn check_execution(
     deadline: Instant,
     stop: &AtomicBool,
@@ -110,6 +117,7 @@ fn check_execution(
     Ok(())
 }
 
+/// Ensure a supervised child is terminated if execution leaves before reaping it.
 struct ChildGuard<'a> {
     child: &'a mut Child,
     stop: &'a AtomicBool,
@@ -117,6 +125,7 @@ struct ChildGuard<'a> {
 }
 
 impl Drop for ChildGuard<'_> {
+    /// Terminate and reap an outstanding child on error or unwind.
     fn drop(&mut self) {
         if !self.reaped {
             terminate(self.child, self.stop);
@@ -124,6 +133,7 @@ impl Drop for ChildGuard<'_> {
     }
 }
 
+/// Poll for a child exit while honoring shutdown, cancellation and deadline.
 fn wait(
     child: &mut Child,
     deadline: Instant,
@@ -143,6 +153,7 @@ fn wait(
     }
 }
 
+/// Terminate a child and stop the service if bounded reaping fails.
 fn terminate(child: &mut Child, stop: &AtomicBool) {
     if child.kill().is_err() {
         logging::event("child_termination_failed");
@@ -161,25 +172,21 @@ fn terminate(child: &mut Child, stop: &AtomicBool) {
     }
 }
 
+/// Deliver bounded worker input without blocking past the execution deadline.
 fn deliver(
-    input: &mut (impl Write + AsRawFd),
+    input: &mut UnixStream,
     bytes: &[u8],
     deadline: Instant,
     stop: &AtomicBool,
     cancel: Option<&AtomicBool>,
 ) -> Result<()> {
-    // SAFETY: F_GETFL/F_SETFL operate on the live pipe descriptor and preserve its other flags.
-    let flags = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        // SAFETY: The flags were read above from the same live descriptor.
-        || unsafe { libc::fcntl(input.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-    {
-        return Err(Error::ContextIo {
+    input
+        .set_nonblocking(true)
+        .map_err(|source| Error::ContextIo {
             phase: "worker_input_flags",
-            source: std::io::Error::last_os_error(),
+            source,
             uncertain: true,
-        });
-    }
+        })?;
     let mut position = 0;
     while position < bytes.len() {
         check_execution(deadline, stop, cancel, "worker_input_write")?;
@@ -200,6 +207,7 @@ fn deliver(
     Ok(())
 }
 
+/// Deliver input and wait for the child, cleaning it up on every error path.
 fn supervise(
     child: &mut Child,
     input: Option<(&mut UnixStream, &[u8])>,
@@ -223,10 +231,12 @@ fn supervise(
     Ok(status)
 }
 
+/// Dispatch a fixed system command through the common child supervisor.
 fn system(program: &str, arguments: &[&str], stop: &AtomicBool) -> Result<Outcome> {
     system_command(program, arguments, stop)
 }
 
+/// Run a sanitized, time-limited power command and report submission only.
 fn system_command(program: &str, arguments: &[&str], stop: &AtomicBool) -> Result<Outcome> {
     let deadline = Instant::now() + Duration::from_secs(15);
     check_execution(deadline, stop, None, "system_command_start")?;
@@ -251,6 +261,7 @@ fn system_command(program: &str, arguments: &[&str], stop: &AtomicBool) -> Resul
     }
 }
 
+/// Distinguish submitted power commands from completed worker results.
 pub(crate) enum ActionResult {
     Submitted,
     Completed,
@@ -258,6 +269,7 @@ pub(crate) enum ActionResult {
     Privacy(String),
 }
 
+/// Dispatch only policy-authorized commands to supervised processes.
 pub(crate) fn execute(
     policy: &ValidatedPolicy,
     command: &Command,
@@ -293,10 +305,12 @@ pub(crate) fn execute(
     }
 }
 
+/// Derive the filesystem worker deadline from the validated action budget.
 fn worker_deadline(start: Instant, policy: &ValidatedPolicy) -> Instant {
     start + Duration::from_secs(policy.action_timeout_seconds)
 }
 
+/// Give privacy probes their shorter deadline and other work its policy budget.
 fn deadline_for_worker(start: Instant, policy: &ValidatedPolicy, command: &Command) -> Instant {
     if matches!(command, Command::PrivacyAccess {}) {
         start + Duration::from_secs(10)
@@ -305,6 +319,7 @@ fn deadline_for_worker(start: Instant, policy: &ValidatedPolicy, command: &Comma
     }
 }
 
+/// Validate the worker report against its originating command and selection.
 fn decode_worker_result(command: &Command, output: &[u8]) -> Result<ActionResult> {
     if matches!(command, Command::PrivacyAccess {}) {
         let state: String =
@@ -349,6 +364,7 @@ fn decode_worker_result(command: &Command, output: &[u8]) -> Result<ActionResult
     Ok(ActionResult::Completed)
 }
 
+/// Launch the installed worker with privileges dropped to the policy user.
 fn worker(
     policy: &ValidatedPolicy,
     command: &Command,
@@ -372,17 +388,20 @@ fn worker(
 }
 
 #[derive(Clone, Copy)]
+/// Select privilege dropping or, in tests only, existing fixture credentials.
 enum WorkerCredentials {
     Drop,
     #[cfg(test)]
     Keep,
 }
 
+/// Carry the worker executable override and credential mode for supervision.
 struct WorkerProcess<'a> {
     executable: Option<&'a std::path::Path>,
     credentials: WorkerCredentials,
 }
 
+/// Validate, spawn and supervise a worker using the configured executable.
 fn worker_with_executable(
     policy: &ValidatedPolicy,
     command: &Command,
@@ -471,6 +490,7 @@ fn worker_with_executable(
     }
 }
 
+/// Read a bounded worker report while preserving mutation uncertainty.
 fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let pipe = child.stdout.take().ok_or(if uncertain {
@@ -478,18 +498,18 @@ fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
     } else {
         Error::Invalid
     })?;
-    // SAFETY: Both fcntl operations use the live child stdout pipe descriptor.
-    let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        // SAFETY: Preserve flags while enabling nonblocking reads.
-        || unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-    {
-        return Err(Error::ContextIo {
+    let flags = rustix::fs::fcntl_getfl(&pipe).map_err(|source| Error::ContextIo {
+        phase: "worker_report_flags",
+        source: source.into(),
+        uncertain,
+    })?;
+    rustix::fs::fcntl_setfl(&pipe, flags | OFlags::NONBLOCK).map_err(|source| {
+        Error::ContextIo {
             phase: "worker_report_flags",
-            source: std::io::Error::last_os_error(),
+            source: source.into(),
             uncertain,
-        });
-    }
+        }
+    })?;
     pipe.take(4097)
         .read_to_end(&mut output)
         .map_err(|source| Error::ContextIo {
@@ -519,6 +539,7 @@ pub fn run_worker() -> Result<()> {
     run_worker_with(uid, gid, std::io::stdin(), std::io::stdout())
 }
 
+/// Require the worker input socket to belong to its root parent process.
 fn authorize_worker(stream: &impl AsRawFd) -> Result<()> {
     let peer = crate::identity::peer(stream).map_err(|_| Error::Denied)?;
     // SAFETY: getppid has no preconditions or side effects.
@@ -529,6 +550,7 @@ fn authorize_worker(stream: &impl AsRawFd) -> Result<()> {
     Ok(())
 }
 
+/// Validate worker credentials and input before accessing selected files.
 fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write) -> Result<()> {
     if uid == 0 {
         return Err(Error::Denied);
@@ -604,6 +626,7 @@ fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write)
 mod tests {
     use super::*;
 
+    /// Permission reports retain distinct sanitized failure categories.
     #[test]
     fn permissions_report_preserves_safe_failure_categories() {
         for (error, expected) in [
@@ -677,6 +700,7 @@ mod tests {
         ));
     }
 
+    /// Worker execution stops for service shutdown, cancellation and expiration.
     #[test]
     fn execution_checks_reject_stop_cancellation_and_expiry() {
         let future = Instant::now() + Duration::from_secs(30);
@@ -701,6 +725,7 @@ mod tests {
         ));
     }
 
+    /// Filesystem workers receive the full action budget defined by policy.
     #[test]
     fn filesystem_worker_deadline_uses_entire_policy_budget() {
         let mut policy: Policy = serde_json::from_str(include_str!(
@@ -718,6 +743,7 @@ mod tests {
         }
     }
 
+    /// Privacy probes have a shorter bound than filesystem operations.
     #[test]
     fn privacy_worker_deadline_is_shorter_than_filesystem_policy_deadline() {
         let policy: Policy = serde_json::from_str(include_str!(
@@ -742,6 +768,7 @@ mod tests {
         );
     }
 
+    /// Worker response decoders validate each permitted sanitized report shape.
     #[test]
     fn worker_result_decoders_validate_each_sanitized_report() {
         for state in ["accessible", "denied", "unavailable"] {
@@ -818,12 +845,14 @@ mod tests {
         ));
     }
 
+    /// A same-user socket is insufficient to authenticate a worker channel.
     #[test]
     fn worker_rejects_a_same_user_socket() {
         let (input, _peer) = UnixStream::pair().unwrap();
         assert!(matches!(authorize_worker(&input), Err(Error::Denied)));
     }
 
+    /// Malformed worker inputs fail before touching the filesystem.
     #[test]
     fn worker_input_validation_fails_closed_before_filesystem_operations() {
         let policy: Policy = serde_json::from_str(include_str!(
@@ -901,6 +930,7 @@ mod tests {
         }
     }
 
+    /// Oversized worker input is refused before a child process is spawned.
     #[test]
     fn oversized_worker_payload_is_rejected_without_spawning_a_process() {
         let policy: Policy = serde_json::from_str(include_str!(
@@ -917,6 +947,7 @@ mod tests {
         ));
     }
 
+    /// Supervision invokes the injected inert worker and validates its reports.
     #[test]
     fn worker_runs_only_the_injected_inert_process_and_validates_its_reports() {
         let policy: Policy = serde_json::from_str(include_str!(
@@ -1009,6 +1040,7 @@ mod tests {
         drop(directory);
     }
 
+    /// Permission workers inspect only private fixtures and do not modify them.
     #[test]
     fn permission_worker_checks_only_private_fixtures_without_modifying_them() {
         let directory =
@@ -1063,6 +1095,7 @@ mod tests {
         );
     }
 
+    /// The worker confines shredding to the explicitly selected fixture.
     #[test]
     fn worker_shreds_only_its_selected_synthetic_fixture() {
         let directory =
@@ -1096,6 +1129,7 @@ mod tests {
         assert_eq!(std::fs::read(untouched).unwrap(), b"unchanged");
     }
 
+    /// A locked fixture is reported without writing to it.
     #[test]
     fn permission_worker_reports_a_locked_fixture_without_writing() {
         let directory =
@@ -1128,6 +1162,7 @@ mod tests {
         }
     }
 
+    /// Privacy workers report access without reading or changing fixture files.
     #[test]
     fn privacy_worker_reports_access_without_reading_or_changing_fixture_files() {
         let directory =
@@ -1180,14 +1215,18 @@ mod tests {
         );
     }
 
+    /// Report write errors retain their phase and whether side effects are uncertain.
     #[test]
     fn worker_report_write_failures_keep_their_phase_and_certainty() {
+        /// Simulate a report destination that fails on every write.
         struct BrokenPipe;
         impl Write for BrokenPipe {
+            /// Reject every report write with a broken-pipe error.
             fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
                 Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
             }
 
+            /// Flush has no buffered data to process.
             fn flush(&mut self) -> std::io::Result<()> {
                 Ok(())
             }
@@ -1217,6 +1256,7 @@ mod tests {
         ));
     }
 
+    /// The child guard reaps its child even during stack unwinding.
     #[test]
     fn guard_reaps_child_when_scope_unwinds() {
         let mut child = sleeping_child();
@@ -1234,6 +1274,7 @@ mod tests {
         assert!(!stop.load(Ordering::Acquire));
     }
 
+    /// Spawn a long-lived inert child for cancellation and cleanup tests.
     fn sleeping_child() -> Child {
         Process::new("/bin/sleep")
             .arg("30")
@@ -1242,6 +1283,7 @@ mod tests {
             .unwrap()
     }
 
+    /// Scope a non-root development policy to the supplied fixture directory.
     fn test_policy_at(root: &std::path::Path) -> Policy {
         // SAFETY: geteuid/getegid read the test process identity without side effects.
         let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
@@ -1256,6 +1298,7 @@ mod tests {
         policy
     }
 
+    /// Create a private test worker that consumes input before running its body.
     fn inert_worker(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let directory =
@@ -1270,6 +1313,7 @@ mod tests {
         (directory, executable)
     }
 
+    /// Spawn a fixture process with explicitly supplied input and output streams.
     fn child(program: &str, arguments: &[&str], stdin: Stdio, stdout: Stdio) -> Child {
         Process::new(program)
             .args(arguments)
@@ -1280,6 +1324,7 @@ mod tests {
             .unwrap()
     }
 
+    /// Connect a fixture child's standard input to one end of a socket pair.
     fn socket_child(program: &str, arguments: &[&str]) -> (Child, UnixStream) {
         let (parent, input) = UnixStream::pair().unwrap();
         (
@@ -1293,6 +1338,7 @@ mod tests {
         )
     }
 
+    /// The supervisor delivers input and returns the fixture child's exit status.
     #[test]
     fn supervisor_delivers_input_and_reports_child_status() {
         let (mut count, mut input) = socket_child("/usr/bin/wc", &["-c"]);
@@ -1318,6 +1364,7 @@ mod tests {
         assert!(!status.success());
     }
 
+    /// A closed input socket still causes the child to be reaped.
     #[test]
     fn supervisor_reaps_a_child_when_input_socket_is_closed() {
         let mut child = child("/bin/sleep", &["30"], Stdio::null(), Stdio::null());
@@ -1339,6 +1386,7 @@ mod tests {
         assert!(child.try_wait().unwrap().is_some());
     }
 
+    /// Cleaning up a child that already exited does not stop the service.
     #[test]
     fn termination_of_an_already_exited_child_does_not_stop_the_service() {
         let mut child = child("/usr/bin/true", &[], Stdio::null(), Stdio::null());
@@ -1349,6 +1397,7 @@ mod tests {
         assert!(child.try_wait().unwrap().is_some());
     }
 
+    /// Worker reports remain bounded and are decoded only after successful reads.
     #[test]
     fn worker_reports_are_bounded_and_decode_only_after_successful_reads() {
         let mut valid = child(
@@ -1398,6 +1447,7 @@ mod tests {
         ));
     }
 
+    /// A stalled input transfer times out and leaves no running child.
     #[test]
     fn stalled_stdin_delivery_is_bounded_and_child_is_reaped() {
         let (mut child, mut input) = socket_child("/bin/sleep", &["30"]);
@@ -1419,6 +1469,7 @@ mod tests {
         assert!(child.try_wait().unwrap().is_some());
     }
 
+    /// Service shutdown interrupts and reaps an active child.
     #[test]
     fn service_stop_interrupts_an_active_child() {
         let mut child = sleeping_child();
@@ -1446,6 +1497,7 @@ mod tests {
         assert!(child.try_wait().unwrap().is_some());
     }
 
+    /// Preempting a permission check reaps its child without stopping the service.
     #[test]
     fn permission_preemption_reaps_child_without_stopping_service() {
         let (mut child, mut input) = socket_child("/bin/sleep", &["30"]);
@@ -1473,6 +1525,7 @@ mod tests {
         assert!(!stop.load(Ordering::Acquire));
     }
 
+    /// A cancelled preflight does not create a worker process.
     #[test]
     fn cancelled_preflight_never_starts_a_worker() {
         let result = check_execution(
@@ -1489,6 +1542,7 @@ mod tests {
         ));
     }
 
+    /// Cancellation is checked before power commands or worker side effects.
     #[test]
     fn action_dispatch_cancels_before_power_or_worker_side_effects() {
         let mut policy: Policy = serde_json::from_str(include_str!(
@@ -1542,6 +1596,7 @@ mod tests {
         }
     }
 
+    /// Inert system commands exercise supervision and failure propagation safely.
     #[test]
     fn system_command_supervision_uses_inert_commands_and_preserves_failures() {
         assert!(matches!(

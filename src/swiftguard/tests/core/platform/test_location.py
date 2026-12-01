@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -317,6 +317,7 @@ class LocationTests(unittest.TestCase):
         model = ProtectionModel(unified_reactions=True)
         for sensor in ("USB", "Bluetooth", "Power"):
             model.set_sensor(sensor, False)
+        model.set_sensor("Wi-Fi", True)
         with (
             patch.object(
                 LocationPermission,

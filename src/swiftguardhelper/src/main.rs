@@ -1,8 +1,11 @@
+//! Parse helper commands and launch the selected service or worker mode.
+
 use std::ffi::OsString;
 use std::path::Path;
 use swiftguardhelper::policy::Policy;
 use swiftguardhelper::{Error, Result, actions, logging, server};
 
+/// Supported service, worker, verification and simulation entry points.
 enum CliCommand {
     Version,
     FilesystemWorker,
@@ -22,6 +25,7 @@ enum CliCommand {
     },
 }
 
+/// Match only complete, unambiguous command-line argument shapes.
 fn parse_args(args: &[OsString]) -> Option<CliCommand> {
     match args {
         [flag] if flag == "--version" => Some(CliCommand::Version),
@@ -48,6 +52,7 @@ fn parse_args(args: &[OsString]) -> Option<CliCommand> {
     }
 }
 
+/// Execute a parsed command after its mode-specific privilege checks.
 fn run_command(command: CliCommand) -> Result<()> {
     match command {
         CliCommand::Version => {
@@ -108,6 +113,7 @@ fn run_command(command: CliCommand) -> Result<()> {
     }
 }
 
+/// Parse process arguments and dispatch the requested helper mode.
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let Some(command) = parse_args(&args) else {
@@ -119,6 +125,7 @@ fn run() -> Result<()> {
     run_command(command)
 }
 
+/// Report sanitized failures and return a nonzero process exit status.
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -139,10 +146,12 @@ mod tests {
     use super::*;
     use std::os::unix::ffi::OsStringExt;
 
+    /// Convert test arguments to the platform-native argument representation.
     fn arguments(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
     }
 
+    /// All intended command forms parse without accepting missing or extra arguments.
     #[test]
     fn parses_every_supported_cli_shape_and_rejects_ambiguous_arguments() {
         let cases = [
@@ -183,6 +192,7 @@ mod tests {
         }
     }
 
+    /// Native paths retain non-UTF-8 bytes for later filesystem validation.
     #[test]
     fn parser_preserves_non_utf8_paths_for_native_os_path_validation() {
         let path = OsString::from_vec(b"/Applications/swiftGuard\xff.app".to_vec());
@@ -202,6 +212,7 @@ mod tests {
         ));
     }
 
+    /// Service and verification commands require root even when invoked internally.
     #[test]
     fn command_execution_keeps_privileged_modes_behind_the_root_gate() {
         // SAFETY: geteuid has no preconditions or side effects.
