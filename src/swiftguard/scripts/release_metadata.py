@@ -10,7 +10,7 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
+__build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
@@ -22,6 +22,7 @@ from datetime import date
 from pathlib import Path
 
 VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+BUILD_PATTERN = r"[1-9][0-9]{3}\.[1-9][0-9]*"
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ def read_metadata(root: Path) -> ReleaseMetadata:
         or set(data) != {"version", "build", "date"}
         or not all(isinstance(value, str) for value in data.values())
         or re.fullmatch(VERSION_PATTERN, data["version"]) is None
-        or re.fullmatch(r"[1-9][0-9]{3}\.[1-9][0-9]*", data["build"]) is None
+        or re.fullmatch(BUILD_PATTERN, data["build"]) is None
     ):
         raise ValueError("Invalid release metadata")
     date.fromisoformat(data["date"])
@@ -63,12 +64,14 @@ def prepare_metadata(
     version: str | None,
     architecture: str,
     today: date,
+    build: str | None = None,
 ) -> ReleaseMetadata:
     """
     Increment only ARM releases and synchronize first-party headers.
 
     Intel reuses the saved version, build and date without incrementing.
     Generated resources, dependencies and old build trees are excluded.
+    Explicit build numbers override allocation on either architecture.
 
     :param root: Application source root.
     :type root: pathlib.Path
@@ -78,6 +81,8 @@ def prepare_metadata(
     :type architecture: str
     :param today: Release allocation date.
     :type today: datetime.date
+    :param build: Optional nondecreasing build number YEAR.COUNTER.
+    :type build: str or None
     :return: Shared release identity.
     :rtype: ReleaseMetadata
     """
@@ -87,9 +92,29 @@ def prepare_metadata(
         raise ValueError("--version must have the form MAJOR.MINOR.PATCH")
     if architecture not in ("arm64", "x86_64"):
         raise ValueError("Unsupported release architecture")
-    if architecture == "x86_64":
-        if version is not None and version != previous.version:
-            raise ValueError("Set a new --version on the ARM build first")
+    if build is not None:
+        if re.fullmatch(BUILD_PATTERN, build) is None:
+            raise ValueError("--build must have the form YEAR.COUNTER")
+        if tuple(map(int, build.split("."))) < tuple(
+            map(int, previous.build.split("."))
+        ):
+            raise ValueError("--build must not be older than the saved build")
+    if (
+        architecture == "x86_64"
+        and version is not None
+        and version != previous.version
+    ):
+        raise ValueError("Set a new --version on the ARM build first")
+    if build is not None:
+        metadata = ReleaseMetadata(
+            version or previous.version,
+            build,
+            previous.date
+            if build == previous.build
+            and (version is None or version == previous.version)
+            else today.isoformat(),
+        )
+    elif architecture == "x86_64":
         metadata = previous
     else:
         year, counter = map(int, previous.build.split("."))

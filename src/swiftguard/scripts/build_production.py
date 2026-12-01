@@ -15,7 +15,7 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
+__build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
@@ -42,6 +42,7 @@ from scripts import build_common, release_tests
 from scripts.build_common import MACHO_MAGICS, highlight
 from scripts.code_signing import APP_PROFILE, signing_identity
 from scripts.release_metadata import (
+    BUILD_PATTERN,
     VERSION_PATTERN,
     ReleaseMetadata,
     prepare_metadata,
@@ -1280,7 +1281,12 @@ def main() -> int:
         "--version",
         help="Release version MAJOR.MINOR.PATCH (set on the ARM build)",
     )
-    parser.add_argument(
+    numbering = parser.add_mutually_exclusive_group()
+    numbering.add_argument(
+        "--build",
+        help="Use explicit YEAR.COUNTER instead of automatic build numbering",
+    )
+    numbering.add_argument(
         "--use-existing-metadata",
         action="store_true",
         help="Use committed release metadata without allocating a build",
@@ -1334,6 +1340,11 @@ def main() -> int:
         and re.fullmatch(VERSION_PATTERN, args.version) is None
     ):
         parser.error("--version must have the form MAJOR.MINOR.PATCH")
+    if (
+        args.build is not None
+        and re.fullmatch(BUILD_PATTERN, args.build) is None
+    ):
+        parser.error("--build must have the form YEAR.COUNTER")
     if sys.platform != "darwin" or os.geteuid() == 0:
         raise RuntimeError("Build on macOS as a regular user, never root")
     machine = platform.machine()
@@ -1404,6 +1415,7 @@ def main() -> int:
                 "--gpg-key",
                 key,
                 *(["--version", args.version] if args.version else []),
+                *(["--build", args.build] if args.build else []),
                 *(["--skip-tests"] if args.skip_tests else []),
                 *(["--verbose"] if args.verbose else []),
                 *(
@@ -1430,7 +1442,11 @@ def main() -> int:
         verify_metadata_headers(ROOT, metadata)
     else:
         metadata = prepare_metadata(
-            ROOT, args.version, platform.machine(), datetime.now(UTC).date()
+            ROOT,
+            args.version,
+            platform.machine(),
+            datetime.now(UTC).date(),
+            build=args.build,
         )
     print(
         f"Release version={metadata.version} build={metadata.build} "
@@ -1557,6 +1573,7 @@ def main() -> int:
                 "--gpg-key",
                 key,
                 *(["--verbose"] if args.verbose else []),
+                *(["--build", args.build] if args.build else []),
                 *(
                     ["--use-existing-metadata"]
                     if args.use_existing_metadata
