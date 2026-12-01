@@ -343,6 +343,9 @@ python3 -m unittest discover -s tests -p production_install_test.py
 ```
 
 Keep `Cargo.lock`. The daemon links Apple's Security/CoreFoundation frameworks.
+It uses `rustix` for descriptor-relative operations, nonblocking flags and
+advisory locks; macOS-specific identity and signing calls still require native
+interfaces. The same no-follow, close-on-exec and fail-closed checks apply.
 Tests must **not** run as root. Power commands are only exercised through the
 simulation server; real overwrite/deletion tests use synthetic, private temporary
 files as the ordinary user. No test installs a service or modifies Keychain/TCC.

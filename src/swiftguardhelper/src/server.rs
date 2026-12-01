@@ -5,6 +5,7 @@ use crate::journal::{Journal, full_sync};
 use crate::policy::{Policy, RUNTIME, STATE, ValidatedPolicy};
 use crate::protocol::{self, Command, Outcome, Request, Response};
 use crate::{Error, Result, actions, identity, logging};
+use rustix::fs::FlockOperation;
 use serde_json::json;
 use std::collections::HashSet;
 use std::ffi::{CString, OsStr};
@@ -107,8 +108,7 @@ fn runtime(
         0o600,
     )?;
     trusted_file(&lock, owner)?;
-    // SAFETY: flock operates on a live, owned lock file; nonblocking prevents duplicate services.
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    if rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive).is_err() {
         return Err(Error::Busy);
     }
     let state = if privileged {

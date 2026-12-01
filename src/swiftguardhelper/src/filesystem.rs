@@ -2,13 +2,14 @@
 
 use crate::policy::{MAX_SELECTED_PATHS, Policy, normal_absolute};
 use crate::{Error, Result, logging};
+use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
@@ -42,20 +43,11 @@ fn c_name(name: &OsStr) -> Result<CString> {
 /// Open relative to a live directory without following the final symlink.
 pub(crate) fn open_at(parent: &File, name: &OsStr, flags: i32, mode: u32) -> Result<File> {
     let name = c_name(name)?;
-    // SAFETY: CString and parent descriptor remain valid; openat returns an owned descriptor.
-    let fd = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            mode as libc::c_uint,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    // SAFETY: Successful openat transferred this unique descriptor to the caller.
-    Ok(unsafe { File::from_raw_fd(fd) })
+    let flags = OFlags::from_bits_retain(flags as u32) | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mode = u16::try_from(mode).map_err(|_| Error::Invalid)?;
+    let fd = rustix::fs::openat(parent, name.as_c_str(), flags, Mode::from_bits_retain(mode))
+        .map_err(std::io::Error::from)?;
+    Ok(File::from(fd))
 }
 
 /// Open an absolute path component by component, optionally verifying ownership.
@@ -204,17 +196,12 @@ pub(crate) fn no_write_acl(file: &File, verification: Option<&Verification<'_>>)
 /// Remove a named file or directory relative to the validated parent descriptor.
 pub(crate) fn unlink_at(parent: &File, name: &OsStr, directory: bool) -> Result<()> {
     let name = c_name(name)?;
-    // SAFETY: Parent descriptor and NUL-terminated name are valid throughout unlinkat.
-    let result = unsafe {
-        libc::unlinkat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            if directory { libc::AT_REMOVEDIR } else { 0 },
-        )
+    let flags = if directory {
+        AtFlags::REMOVEDIR
+    } else {
+        AtFlags::empty()
     };
-    if result != 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::unlinkat(parent, name.as_c_str(), flags).map_err(std::io::Error::from)?;
     Ok(())
 }
 
@@ -426,8 +413,7 @@ impl Plan<'_> {
                 return Err(Error::Denied);
             }
             if self.lock
-                // SAFETY: The live descriptor is locked without blocking; this coordinates cooperative writers.
-                && unsafe { libc::flock(writable.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0
+                && rustix::fs::flock(&writable, FlockOperation::NonBlockingLockExclusive).is_err()
             {
                 return Err(Error::Busy);
             }
@@ -1023,6 +1009,36 @@ pub fn permissions_scoped(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// Descriptor-relative opens retain close-on-exec and refuse symlink targets.
+    #[test]
+    fn open_at_preserves_descriptor_and_symlink_boundaries() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let parent = File::open(directory.path()).unwrap();
+        std::fs::write(directory.path().join("target"), b"fixture").unwrap();
+        std::os::unix::fs::symlink("target", directory.path().join("link")).unwrap();
+
+        let file = open_at(&parent, OsStr::new("target"), libc::O_RDONLY, 0).unwrap();
+        assert!(
+            rustix::io::fcntl_getfd(&file)
+                .unwrap()
+                .contains(rustix::io::FdFlags::CLOEXEC)
+        );
+        assert!(open_at(&parent, OsStr::new("link"), libc::O_RDONLY, 0).is_err());
+        assert!(matches!(
+            open_at(&parent, OsStr::new("bad\0name"), libc::O_RDONLY, 0),
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            open_at(&parent, OsStr::new("target"), libc::O_RDONLY, u32::MAX),
+            Err(Error::Invalid)
+        ));
+        assert_eq!(
+            std::fs::read(directory.path().join("target")).unwrap(),
+            b"fixture"
+        );
+    }
 
     /// Privacy probing opens the designated directory without reading its contents.
     #[test]
