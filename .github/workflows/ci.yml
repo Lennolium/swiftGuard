@@ -30,6 +30,8 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       SWIFTGUARD_LIVE_HELPER: "0"
+      PYTHONFAULTHANDLER: "1"
+      RUST_BACKTRACE: "1"
       HYPOTHESIS_STORAGE_DIRECTORY: ${{ github.workspace }}/build/hypothesis
     steps:
       - name: Check out source
@@ -57,6 +59,11 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+      - name: Check the opt-in helper development service
+        working-directory: src/swiftguardhelper
+        run: |
+          cargo clippy --locked --all-targets --no-default-features --features development-service -- -D warnings
+          cargo test --locked --no-default-features --features development-service --bin swiftguardhelper --test metadata
       - name: Check loopback SMTP worker
         working-directory: src/swiftguard
         run: python -B -m unittest tests.core.notifications.test_mail.MailTests.test_worker_submits_to_local_verified_tls_server -v -b

@@ -529,6 +529,11 @@ and filesystem scope; GUI arming does not change these rules.
 
 ### Development and production profiles
 
+Default and production helper builds omit the development service entry point.
+It is compiled only with the explicit Cargo feature `development-service`,
+which the development installer enables; production builds pass
+`--no-default-features`.
+
 * **Development / `--serve-development`:** trusts the service's verified
   non-root user identity, not a particular executable. Processes of that user
   can request allowed operations. This remains a real privileged service,
@@ -936,7 +941,8 @@ camera data or arbitrary external error payloads in logs.
 
 ## 8. Development mode, testing and deployment
 
-`--dev` enables developer controls **without disabling real monitoring**.
+Source builds accept `--dev`; production apps reject it before GUI startup.
+In source builds, `--dev` enables developer controls **without disabling real monitoring**.
 Ordinary synthetic incidents use a non-executing preview. Explicitly arming
 real helper actions is session-only and affects new simulated incidents:
 they can actually shred files or request power operations under the installed

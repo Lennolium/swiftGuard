@@ -80,6 +80,8 @@ fn privileged_cli_entry_points_refuse_unprivileged_callers_before_work() {
 
     let executable = env!("CARGO_BIN_EXE_swiftguardhelper");
     let arguments = [
+        vec!["--serve"],
+        #[cfg(feature = "development-service")]
         vec!["--serve-development"],
         vec![
             "--verify-production-install",
@@ -103,4 +105,18 @@ fn privileged_cli_entry_points_refuse_unprivileged_callers_before_work() {
             "valid CLI shape should reach its privilege gate: {args:?}"
         );
     }
+}
+
+/// Default helper artifacts reject development mode before entering any service.
+#[cfg(not(feature = "development-service"))]
+#[test]
+fn default_binary_excludes_the_development_service() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
+        .arg("--serve-development")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Usage:"));
+    assert!(!stderr.contains("--serve-development"));
 }

@@ -5,12 +5,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import recipe from "./swiftguard-sheen-animation.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
-const { default: recipe } = await import(
-  pathToFileURL(join(directory, "swiftguard-sheen-animation.mjs"))
-);
 const sourceSvg = readFileSync(join(directory, "swiftguard-logo.svg"), "utf8");
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "swiftguard-logo-"));
 const stagedOutput = join(temporaryDirectory, "animation.png");

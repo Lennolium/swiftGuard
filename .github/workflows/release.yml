@@ -36,6 +36,8 @@ jobs:
       VERSION: ${{ inputs.version }}
       LLVM_COV: ""
       LLVM_PROFDATA: ""
+      PYTHONFAULTHANDLER: "1"
+      RUST_BACKTRACE: "1"
     steps:
       - name: Set isolated signing paths
         run: |

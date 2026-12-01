@@ -92,6 +92,12 @@ No server authentication, replay or filesystem checks are removed.
 
 ## Trust boundary and supported modes
 
+Default helper builds exclude the development service entirely.
+The production builder explicitly uses `--no-default-features`; only the
+development installer enables the Cargo feature `development-service`.
+Neither a runtime argument nor an environment variable can enable that service
+in the production artifact.
+
 The explicit, development-only `--serve-development`
 root daemon trusts **every process of the active console user's UID/GID**,
 not a particular app or script. That user can request the daemon's enabled
@@ -455,7 +461,8 @@ sh scripts/install_development.sh --gui
 ```
 
 Close swiftGuard first. Run the script as the ordinary user, not with `sudo`:
-it builds the locked release and elevates only deployment. The installer uses a
+it builds the locked release with `--no-default-features --features development-service`
+and elevates only deployment. The installer uses a
 private temporary transfer directory outside Documents for macOS TCC, verifies
 the copied binary's SHA-256, installs root-owned files atomically, and loads the
 development LaunchDaemon. It stops an already loaded instance before replacing
