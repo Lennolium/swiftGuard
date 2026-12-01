@@ -23,6 +23,10 @@ Use `.venv-python315` for development.
 Source launches remain development clients. They cannot authenticate to the
 pinned production helper. They monitor real hardware; `--dev` is not an
 isolation mode. See [development safety](HELPER-REFERENCE.md#response-dispatch-and-development-safety).
+Production apps reject `--dev`. Production helpers are built with
+`--no-default-features` and contain no `--serve-development` entry point.
+The separate helper development installer explicitly enables the Cargo feature
+`development-service`; never deploy that artifact as the production service.
 
 ### Local production builds (self-signed certificate)
 
@@ -95,6 +99,10 @@ python3.15 -m venv .venv-python315
 ../../build.command --skip-source-analysis
 # Set the application version for both architectures:
 ../../build.command --version 1.2.3
+# Use an explicit build number instead of incrementing:
+../../build.command --build 2026.39
+# Rebuild the saved version, build and date without changing metadata:
+../../build.command --use-existing-metadata
 # Optional custom Intel venv destination:
 ../../build.command --intel --intel-python /absolute/path/to/intel-venv/bin/python
 # Override the release-signing fingerprint:
@@ -120,6 +128,14 @@ A separate ARM job runs the existing advisory source and dependency analysis.
 Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
+The opt-in helper development feature has separate CLI and privilege-gate tests;
+the normal coverage suite exercises the default, production-safe feature set.
+CI and release build jobs enable `PYTHONFAULTHANDLER=1` and `RUST_BACKTRACE=1`.
+Python fatal signals such as SIGSEGV dump the Python stacks of all threads to
+the job log, and Rust panics include a backtrace. Native C/C++ stack availability
+depends on the Python build and platform; forced termination such as SIGKILL
+cannot produce a fault-handler traceback. Ordinary Python test failures already
+include their exception traceback.
 
 The `CodeQL` workflow analyzes Python, Actions and manually compiled Swift.
 It uploads results to GitHub code scanning and requires GitHub's default
@@ -380,6 +396,14 @@ the current UTC date. Intel builds reuse that saved version, build and date;
 the default combined build therefore does not increment twice. Intel-only
 builds never advance the counter. Set `--version MAJOR.MINOR.PATCH`
 on the ARM build; omitting it keeps the current application version.
+Use `--build YEAR.COUNTER` to select an explicit build number on either
+architecture. The number must not be lower than the saved build. Reusing the
+same build and version preserves the saved date; a new identity records today's
+UTC date. Combined builds forward the explicit number to Intel.
+`--build` and `--use-existing-metadata` are mutually exclusive.
+Commit the synchronized `release-metadata.json` and source headers to make
+the identity available remotely; the release workflow already rebuilds that
+committed identity with `--use-existing-metadata`.
 Numbers are allocated before compilation, so failed build attempts can leave
 gaps. Do not run multiple release builds concurrently in the same source tree.
 The builder synchronizes the existing version/build/date headers in first-party
