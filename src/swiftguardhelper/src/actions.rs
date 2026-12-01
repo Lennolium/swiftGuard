@@ -173,24 +173,19 @@ fn terminate(child: &mut Child, stop: &AtomicBool) {
 
 /// Deliver bounded worker input without blocking past the execution deadline.
 fn deliver(
-    input: &mut (impl Write + AsRawFd),
+    input: &mut UnixStream,
     bytes: &[u8],
     deadline: Instant,
     stop: &AtomicBool,
     cancel: Option<&AtomicBool>,
 ) -> Result<()> {
-    // SAFETY: F_GETFL/F_SETFL operate on the live pipe descriptor and preserve its other flags.
-    let flags = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        // SAFETY: The flags were read above from the same live descriptor.
-        || unsafe { libc::fcntl(input.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-    {
-        return Err(Error::ContextIo {
+    input
+        .set_nonblocking(true)
+        .map_err(|source| Error::ContextIo {
             phase: "worker_input_flags",
-            source: std::io::Error::last_os_error(),
+            source,
             uncertain: true,
-        });
-    }
+        })?;
     let mut position = 0;
     while position < bytes.len() {
         check_execution(deadline, stop, cancel, "worker_input_write")?;
