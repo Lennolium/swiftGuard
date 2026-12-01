@@ -1523,6 +1523,8 @@ class MailTests(unittest.TestCase):
         )
         notifications = QSignalSpy(model.notification_requested)
         try:
+            model.set_sensor("Power", True)
+            model.set_sensor("Bluetooth", True)
             model.save_rule(grace_seconds=0, email=True)
             model.enable_observation("Power")
             model.apply_power_snapshot(

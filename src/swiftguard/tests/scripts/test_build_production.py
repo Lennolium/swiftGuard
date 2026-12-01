@@ -1059,6 +1059,10 @@ class ProductionBuildTests(unittest.TestCase):
                 if self.expected_checks:
                     self.assertIn("Running Rust helper tests", milestones)
                     self.assertIn(
+                        "PASS: Rust helper tests and coverage completed",
+                        milestones,
+                    )
+                    self.assertIn(
                         "Running Python tests with branch coverage", milestones
                     )
                     self.assertIn("Python coverage summary", milestones)

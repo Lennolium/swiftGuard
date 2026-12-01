@@ -151,6 +151,18 @@ class ConfigurationStoreTests(unittest.TestCase):
         from dataclasses import replace
 
         store = self.store()
+        defaults = {
+            "USB": True,
+            "Bluetooth": False,
+            "Wi-Fi": False,
+            "Power": False,
+        }
+        self.assertEqual(store.preferences.sensors, defaults)
+        model = ProtectionModel()
+        try:
+            self.assertEqual(model.sensors, defaults)
+        finally:
+            model.close()
         self.assertFalse(store.preferences.rule.email)
         self.assertFalse(store.preferences.require_auth)
         self.assertTrue(store.preferences.countdown_sound)
@@ -162,12 +174,22 @@ class ConfigurationStoreTests(unittest.TestCase):
                 rule=replace(store.preferences.rule, email=True),
                 require_auth=True,
                 countdown_sound=False,
+                sensors={
+                    **defaults,
+                    "USB": False,
+                    "Wi-Fi": True,
+                    "Power": True,
+                },
             )
         )
         restored = self.store()
         self.assertTrue(restored.preferences.rule.email)
         self.assertTrue(restored.preferences.require_auth)
         self.assertFalse(restored.preferences.countdown_sound)
+        self.assertEqual(
+            restored.preferences.sensors,
+            {"USB": False, "Bluetooth": False, "Wi-Fi": True, "Power": True},
+        )
 
     def setUp(self) -> None:
         """
@@ -703,11 +725,11 @@ class ConfigurationStoreTests(unittest.TestCase):
         first = self.store()
         first.update(sensors={**first.preferences.sensors, "USB": False})
         second = self.store()
-        first.update(sensors={**first.preferences.sensors, "Wi-Fi": False})
+        first.update(sensors={**first.preferences.sensors, "Wi-Fi": True})
         ciphertext = self.path.read_bytes()
         with self.assertRaises(SettingsTransferError):
             second.update(
-                sensors={**second.preferences.sensors, "Bluetooth": False}
+                sensors={**second.preferences.sensors, "Bluetooth": True}
             )
         self.assertEqual(self.path.read_bytes(), ciphertext)
         self.path.unlink()
@@ -734,7 +756,7 @@ class ConfigurationStoreTests(unittest.TestCase):
             ),
             self.assertRaises(SettingsTransferError),
         ):
-            store.update(sensors={**original.sensors, "Bluetooth": False})
+            store.update(sensors={**original.sensors, "Bluetooth": True})
         self.assertEqual(store.preferences, original)
         self.assertTrue(store.failed)
         self.assertTrue(self.path.exists())

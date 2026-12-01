@@ -317,6 +317,7 @@ class LocationTests(unittest.TestCase):
         model = ProtectionModel(unified_reactions=True)
         for sensor in ("USB", "Bluetooth", "Power"):
             model.set_sensor(sensor, False)
+        model.set_sensor("Wi-Fi", True)
         with (
             patch.object(
                 LocationPermission,

@@ -83,12 +83,42 @@ class ObservationTests(unittest.TestCase):
         permission.start()
         self.addCleanup(permission.stop)
         self.model = ProtectionModel(unified_reactions=True)
+        for sensor in ("Bluetooth", "Wi-Fi", "Power"):
+            self.model.set_sensor(sensor, True)
         self.model.save_rule(email=False, grace_seconds=5)
         self.initial_events = tuple(self.model.events)
         self.addCleanup(self.model.close)
         self.observations = ObservationController(self.model)
         self.addCleanup(self.observations.stop)
         self.problems = QSignalSpy(self.observations.problem_changed)
+
+    def test_wifi_permission_only_for_enabled_monitoring(self) -> None:
+        """
+        Request location only for enabled WLAN monitoring.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.model.set_sensor("Wi-Fi", False)
+        with (
+            patch(
+                "core.platform.location.LocationPermission.status",
+                return_value=Qt.PermissionStatus.Undetermined,
+            ) as status,
+            patch(
+                "core.platform.location.LocationPermission.request"
+            ) as request,
+        ):
+            self.observations.start()
+            status.assert_not_called()
+            request.assert_not_called()
+            self.model.set_sensor("Wi-Fi", True)
+            status.assert_called_once()
+            request.assert_called_once()
+            self.model.set_sensor("Wi-Fi", False)
+            self.observations._protection_enabled()
+            request.assert_called_once()
 
     def test_creation_is_inert_and_start_is_idempotent(self) -> None:
         """

@@ -85,7 +85,7 @@ concurrent writers to the same application data.
 
 ## Backend integration: all four observation adapters
 
-All four sensors default to enabled. Existing configuration selections are
+Only USB is enabled by default. Existing configuration selections are
 restored; use the sensor tiles to start or stop each adapter. The old
 `--observe-*` flags have been removed. Disabling a sensor retires its own
 acquisition and rejects late results. Its last known inventory remains visible, explicitly
@@ -164,8 +164,9 @@ call, and no replacement worker starts until that call returns.
 
 Starting an enabled WLAN adapter checks Core Location authorization and asks
 macOS for permission only if the choice is still undecided. This also applies
-when restoring enabled WLAN monitoring at launch; all sensors currently default
-to enabled. Disabled WLAN does not request or check location access. USB,
+when restoring enabled WLAN monitoring at launch. New configurations enable
+only USB by default; existing saved selections are preserved. Disabled WLAN
+does not request or check location access. USB,
 Bluetooth and power do not require this permission. The authorization is needed
 to read SSIDs, not to collect coordinates: swiftGuard never starts location
 updates or records geographic locations. The native request uses

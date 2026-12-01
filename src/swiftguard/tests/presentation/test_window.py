@@ -154,6 +154,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
         )
         self.system_language.start()
         self.controller = SwiftGuardWindow("default_light", seed_demo=True)
+        self.controller.model.sensors.update(
+            dict.fromkeys(self.controller.model.sensors, True)
+        )
+        self.controller.model.changed.emit()
         self.controller.show()
         self.app.processEvents()
         self.system_language.stop()
@@ -3949,7 +3953,7 @@ def checked_exec(self):
     )
     assert not window.model.events and not window.model.devices
     assert window.model.simulation_enabled
-    assert window.model.ready_count == 4
+    assert window.model.ready_count == 1
     assert window.session.observations.usb is not None
     print("event loop reached", flush=True)
     return 0

@@ -112,6 +112,11 @@ def run_release_tests(
         overrides=rust_environment,
         stream=True,
     )
+    progress(
+        machine,
+        "PASS: Rust helper tests and coverage completed",
+        complete=True,
+    )
     python_coverage = root.parent.parent / "build/coverage/python"
     coverage_env = {"COVERAGE_FILE": str(python_coverage / ".coverage")}
     progress(machine, "Running Python tests with branch coverage (offscreen)")

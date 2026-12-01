@@ -177,7 +177,7 @@ Open swiftGuard from the menu bar and tailor monitoring to your setup:
 1. **Devices:** Review connected devices and approve only identities you trust.
    Trusted USB and Bluetooth devices or Wi-Fi networks can also act as
    dead-man switches.
-2. **Sensors:** Choose which interfaces to monitor: USB, Bluetooth, Wi-Fi and power changes.
+2. **Sensors:** Choose which interfaces to monitor: USB, Bluetooth, Wi-Fi and power changes. New configurations enable only USB; existing selections remain unchanged. Wi-Fi monitoring requires macOS Location Services permission to read the SSID.
 3. **Responses:** Set a countdown and choose a local power response, like shutting
    down or sleeping the Mac. Email notifications, file shredding and a webcam photo are optional.
 4. **Enable protection:** If an incident starts, use the configured authentication method to defuse the
