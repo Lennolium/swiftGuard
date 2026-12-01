@@ -558,8 +558,7 @@ class EstimateService(QObject):
         self.completed.connect(
             self._receive, Qt.ConnectionType.QueuedConnection
         )
-        closed = self.closed
-        self.destroyed.connect(lambda: closed.set())
+        self.destroyed.connect(self.closed.set)
 
     def select(self, paths: tuple[str, ...]) -> None:
         """

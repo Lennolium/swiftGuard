@@ -532,7 +532,8 @@ and filesystem scope; GUI arming does not change these rules.
 Default and production helper builds omit the development service entry point.
 It is compiled only with the explicit Cargo feature `development-service`,
 which the development installer enables; production builds pass
-`--no-default-features`.
+`--no-default-features`. The installer trusts the initiating checkout until
+capture; see the helper README for its approval boundary.
 
 * **Development / `--serve-development`:** trusts the service's verified
   non-root user identity, not a particular executable. Processes of that user

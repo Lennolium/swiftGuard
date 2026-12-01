@@ -444,6 +444,22 @@ class PackageTests(unittest.TestCase):
             source,
         )
 
+    def test_native_security_records_do_not_force_cast(self) -> None:
+        """
+        Keep malformed native records on explicit error paths.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for name in (
+            "deployment/pkg/Install.swift",
+            "deployment/Maintenance.swift",
+        ):
+            with self.subTest(source=name):
+                source = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+                self.assertNotIn("as!", source)
+
     @unittest.skipUnless(
         sys.platform == "darwin" and os.geteuid() != 0,
         "Native parser fixtures require a non-root macOS developer machine",
@@ -702,6 +718,11 @@ print("Exact-path stop and unrelated-process preservation verified.")
             json.dumps({**self.manifest, "version": True}),
             json.dumps({**self.manifest, "app_bundle": "/Applications/evil"}),
             json.dumps({**self.manifest, "helper_cdhash": "f" * 39}),
+            json.dumps({**self.manifest, "app_cdhash": None}),
+            json.dumps({**self.manifest, "app_cdhash": ["a" * 40]}),
+            json.dumps({**self.manifest, "helper_cdhash": 1}),
+            json.dumps({**self.manifest, "helper_cdhash": {"pin": "b" * 40}}),
+            '{"invalid\\u": 1}',
             json.dumps(self.manifest)[:-1] + ', "\\u0076ersion": 1}',
         ):
             manifest_path.write_text(invalid)

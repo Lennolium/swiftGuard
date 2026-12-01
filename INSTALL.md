@@ -115,6 +115,13 @@ installer component are signed with a self-signed certificate. Neither a
 self-signed certificate nor an unsigned checksum alone establishes publisher
 identity.
 
+The package's embedded driver and manifest digest do not authenticate its
+installation scripts before they run. Verify the signed package checksum
+before approving Installer and protect the verified file until it is consumed:
+a process running as the same user can otherwise replace it after verification.
+Verification of a local build also depends on the security of its build and
+signing environment.
+
 1. Obtain the release's **public GPG key** and authenticate its full fingerprint
    through an independent trusted channel. The maintainer's key is available
    [from keys.openpgp.org](https://keys.openpgp.org/vks/v1/by-fingerprint/F452A2521A91043CA02D4C065BE3C31EF9DFCEA7);

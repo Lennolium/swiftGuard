@@ -20,6 +20,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -33,6 +34,212 @@ SPEC = importlib.util.spec_from_file_location(
 )
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
+
+
+class InstallerEntrypointTests(unittest.TestCase):
+    """
+    Keep privileged execution independent of writable script paths.
+    """
+
+    def test_direct_python_entrypoint_refuses_path_loaded_execution(self):
+        """
+        Refuse direct execution of the checkout file.
+
+        :return: None.
+        :rtype: None
+        """
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(ROOT / "scripts/install_production.py"),
+                "/release",
+                "a" * 64,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not this file directly", result.stderr)
+
+    def test_shell_wrappers_capture_before_elevation_and_do_not_load_template(
+        self,
+    ):
+        """
+        Capture code before approval and ignore the template.
+
+        :return: None.
+        :rtype: None
+        """
+        for name in ("install_development.sh", "install_production.sh"):
+            source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                capture = source.index("PAYLOAD=$(/bin/cat ")
+                elevation = source.index("/usr/bin/sudo ")
+                self.assertLess(capture, elevation)
+                self.assertIn(' -I -S -c "$PAYLOAD"', source)
+                self.assertIn("/usr/bin/env -i ", source)
+                self.assertLess(
+                    source.index("/usr/bin/perl "),
+                    source.index("/usr/bin/sudo "),
+                )
+                self.assertIn("validate_python.pl", source)
+                self.assertIn(
+                    "DEVELOPER_TOOLS=/Library/Developer/CommandLineTools",
+                    source,
+                )
+                self.assertIn(
+                    "DEVELOPER_TOOLS=$(/usr/bin/xcode-select -p)", source
+                )
+                self.assertNotIn("deployment/", source)
+                self.assertNotIn("--install-built", source)
+        development = (ROOT / "scripts/install_development.sh").read_text()
+        self.assertLess(
+            development.index("PAYLOAD=$(/bin/cat "),
+            development.index("/usr/bin/osascript "),
+        )
+        self.assertIn("quoted form of item 1 of argv", development)
+
+    def test_captured_code_survives_source_replacement(self):
+        """
+        Execute captured code instead of a replaced source.
+
+        :return: None.
+        :rtype: None
+        """
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            path = Path(directory) / "installer.py"
+            path.write_bytes(
+                (ROOT / "scripts/install_production.py").read_bytes()
+            )
+            captured = path.read_text()
+            path.write_text("raise RuntimeError('replacement executed')\n")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-c",
+                    captured,
+                    "--development",
+                    "/x",
+                    "a" * 64,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("replacement executed", result.stderr)
+            self.assertIn("explicit administrator approval", result.stderr)
+
+    def test_development_plist_is_complete_and_fixed(self):
+        """
+        Compare every generated development launchd key and value.
+
+        :return: None.
+        :rtype: None
+        """
+        self.assertEqual(
+            installer.plistlib.loads(installer.development_plist()),
+            {
+                "Label": installer.LABEL,
+                "ProgramArguments": [
+                    str(installer.HELPER),
+                    "--serve-development",
+                ],
+                "RunAtLoad": True,
+                "KeepAlive": {"SuccessfulExit": False},
+                "ThrottleInterval": 10,
+                "ExitTimeOut": 40,
+                "Umask": 63,
+                "ProcessType": "Background",
+            },
+        )
+        self.assertEqual(
+            installer.plistlib.loads(installer.development_plist()),
+            installer.plistlib.loads(
+                (ROOT / "deployment/"
+                 "dev.lennolium.swiftguardhelper.development.plist").read_bytes()
+            ),
+        )
+
+    def test_interpreter_validator_rejects_unsafe_mock_toolchains(self):
+        """
+        Reject unsafe ownership, permissions, ACLs and redirected links.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            root = Path(directory)
+            developer = root / "developer"
+            framework = developer / "Library/Frameworks/Python3.framework"
+            executable = framework / "Versions/3.9/bin/python3.9"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"inert")
+            executable.chmod(0o755)
+            binary_dir = developer / "usr/bin"
+            binary_dir.mkdir(parents=True)
+            (binary_dir / "python3").symlink_to(
+                "../../Library/Frameworks/Python3.framework/"
+                "Versions/3.9/bin/python3.9"
+            )
+            acl_mock = root / "mock-ls"
+            acl_mock.write_text(
+                "#!/bin/sh\n"
+                "case \"$2\" in *badacl*) "
+                "printf '%s\\n' '-rwxr-xr-x+ file' ' 0: allow write';; "
+                "*) printf '%s\\n' '-rwxr-xr-x file';; esac\n"
+            )
+            acl_mock.chmod(0o755)
+            code = (ROOT / "scripts/validate_python.pl").read_text()
+            code = code.replace(
+                "$s[4] == 0",
+                "($s[4] == 0 || $s[4] == $<) && $path !~ /badowner/",
+            ).replace("'/bin/ls'", repr(str(acl_mock)))
+            validator = root / "validator.pl"
+            validator.write_text(code)
+
+            def validate():
+                """
+                Run the mocked validator without elevation.
+
+                :return: Process result.
+                :rtype: subprocess.CompletedProcess
+                """
+
+                return subprocess.run(
+                    ["/usr/bin/perl", str(validator), str(developer)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            self.assertEqual(validate().returncode, 0)
+            for name in ("badowner", "badacl"):
+                item = framework / name
+                item.write_text("fixture")
+                self.assertNotEqual(validate().returncode, 0, name)
+                item.unlink()
+            executable.chmod(0o775)
+            self.assertNotEqual(validate().returncode, 0)
+            executable.chmod(0o755)
+            developer.chmod(0o775)
+            self.assertNotEqual(validate().returncode, 0)
+            developer.chmod(0o755)
+            hardlink = framework / "hardlink"
+            os.link(executable, hardlink)
+            self.assertNotEqual(validate().returncode, 0)
+            hardlink.unlink()
+            link = framework / "escape"
+            link.symlink_to("/usr/bin/true")
+            self.assertNotEqual(validate().returncode, 0)
+            link.unlink()
+            link.symlink_to("../../../../../../usr/bin/true")
+            self.assertNotEqual(validate().returncode, 0)
 
 
 class ProductionInstallerTests(unittest.TestCase):
@@ -57,6 +264,110 @@ class ProductionInstallerTests(unittest.TestCase):
             "helper_cdhash": "b" * 40,
             "helper_sha256": "c" * 64,
         }
+
+    def test_development_deployment_pins_helper_and_preserves_journal(self):
+        """
+        Reject changed bytes before stopping and preserve the journal.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for changed in (False, "bytes", "symlink", "hardlink"):
+            with (
+                self.subTest(changed=changed),
+                tempfile.TemporaryDirectory(dir=ROOT / "target") as directory,
+            ):
+                root = Path(directory)
+                source = root / "input" / "helper"
+                source.parent.mkdir()
+                source.write_bytes(b"approved inert helper")
+                source.chmod(0o755)
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                if changed == "bytes":
+                    source.write_bytes(b"replaced while approval pending")
+                elif changed == "symlink":
+                    source.unlink()
+                    source.symlink_to(root / "other")
+                elif changed == "hardlink":
+                    os.link(source, root / "other")
+                base = root / "base"
+                base.mkdir()
+                state = base / "helper-state"
+                state.mkdir(mode=0o700)
+                journal = state / "requests.journal"
+                journal.write_bytes(b"preserved journal")
+                journal.chmod(0o600)
+                before = (journal.stat().st_ino, journal.read_bytes())
+                helper_dir = root / "helpers"
+                helper_dir.mkdir()
+                daemon_dir = root / "daemons"
+                daemon_dir.mkdir()
+                old = helper_dir / installer.LABEL
+                old.write_bytes(b"old helper")
+                calls = []
+                with ExitStack() as stack:
+                    for name, value in {
+                        "BASE": base,
+                        "HELPER": helper_dir / "swiftGuardhelper",
+                        "LEGACY_HELPER": old,
+                        "PLIST": daemon_dir / "daemon.plist",
+                        "STATE": state,
+                        "RUNTIME": base / "helper-run",
+                    }.items():
+                        stack.enter_context(
+                            patch.object(installer, name, value)
+                        )
+                    stack.enter_context(
+                        patch.object(installer.os, "geteuid", return_value=0)
+                    )
+                    stack.enter_context(
+                        patch.object(
+                            installer, "trusted_fd", side_effect=os.fstat
+                        )
+                    )
+                    command = stack.enter_context(
+                        patch.object(installer.subprocess, "run")
+                    )
+                    command.return_value.returncode = 0
+                    stack.enter_context(
+                        patch.object(
+                            installer,
+                            "run",
+                            side_effect=(
+                                lambda *a, calls=calls: calls.append(a)
+                            ),
+                        )
+                    )
+                    if changed:
+                        with self.assertRaises((ValueError, OSError)):
+                            installer.install_development(str(source), digest)
+                        command.assert_not_called()
+                        self.assertEqual(calls, [])
+                        self.assertTrue(old.exists())
+                    else:
+                        installer.install_development(str(source), digest)
+                        self.assertEqual(
+                            installer.HELPER.read_bytes(),
+                            b"approved inert helper",
+                        )
+                        self.assertEqual(
+                            installer.HELPER.stat().st_mode & 0o777, 0o755
+                        )
+                        self.assertEqual(
+                            installer.plistlib.loads(installer.PLIST.read_bytes()),
+                            installer.plistlib.loads(installer.development_plist()),
+                        )
+                        self.assertFalse(old.exists())
+                        self.assertTrue(
+                            any("bootout" in call for call in calls)
+                        )
+                        self.assertTrue(
+                            any("bootstrap" in call for call in calls)
+                        )
+                self.assertEqual(
+                    (journal.stat().st_ino, journal.read_bytes()), before
+                )
 
     def test_strict_manifest_authorizes_only_fixed_artifact_names(self):
         """

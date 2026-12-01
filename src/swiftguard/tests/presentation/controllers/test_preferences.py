@@ -79,6 +79,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         sound = patch("presentation.views.integrity_alert.SoundPlayer.play")
         sound.start()
         self.addCleanup(sound.stop)
+        authentication = patch(
+            "core.platform.authentication.AuthenticationService.request"
+        )
+        self.authentication_request = authentication.start()
+        self.addCleanup(authentication.stop)
 
     def window(self, *, theme: str = "system") -> SwiftGuardWindow:
         """
@@ -237,6 +242,158 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window.smtp_host.setText("smtp.example.com")
         self.assertTrue(window.preferences.writer.flush())
         self.assertTrue(self.store.preferences.touch_id)
+
+    def test_security_opt_out_requires_previous_authentication(self) -> None:
+        """
+        Keep the prior policy until a successful matching native reply.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                require_access_auth=True,
+                touch_id=False,
+            )
+        )
+        window = self.window()
+        window.require_access_auth.setChecked(False)
+        token, touch_id, _reason = self.authentication_request.call_args.args
+        self.assertFalse(touch_id)
+        self.assertTrue(window.require_access_auth.isChecked())
+        self.assertFalse(window.preferences.writer.pending)
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertTrue(window.model._authentication_required(True))
+        window.require_access_auth.setChecked(False)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token - 1, True)
+        self.assertTrue(window.require_access_auth.isChecked())
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertFalse(window.require_access_auth.isChecked())
+        self.assertTrue(window.preferences.writer.flush())
+        self.assertFalse(self.store.preferences.require_access_auth)
+        self.assertTrue(self.store.preferences.require_auth)
+
+    def test_policy_prompt_preserves_overlapping_native_focus(self) -> None:
+        """
+        Keep the cluster pinned until both native challenges finish.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        window.preferences.authentication.active_changed.emit(True)
+        self.assertTrue(window.authentication_active)
+        window.model.authentication.active_changed.emit(True)
+        window.preferences.authentication.active_changed.emit(False)
+        self.assertTrue(window.authentication_active)
+        window.model.authentication.active_changed.emit(False)
+        self.assertFalse(window.authentication_active)
+
+    def test_touch_id_activation_uses_previous_password_policy(self) -> None:
+        """
+        Authorize biometric opt-in with the prior password-only policy.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_auth=True, touch_id=False
+            )
+        )
+        window = self.window()
+        window.set_touch_id_availability(True)
+        window.allow_touch_id.setChecked(True)
+        token, touch_id, _reason = self.authentication_request.call_args.args
+        self.assertFalse(touch_id)
+        self.assertFalse(window.allow_touch_id.isChecked())
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.preferences.writer.flush())
+        self.assertTrue(self.store.preferences.touch_id)
+
+    def test_touch_id_cannot_relax_an_active_incident(self) -> None:
+        """
+        Reject biometric opt-in during a password-only incident.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(armed=True, setup_completed=True)
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                touch_id=False,
+            )
+        )
+        window = self.window()
+        window.set_touch_id_availability(True)
+        window.model.save_rule(grace_seconds=120)
+        window.model.simulate("usb")
+        self.assertTrue(window.model.alarm)
+        window.allow_touch_id.setChecked(True)
+        self.assertFalse(window.allow_touch_id.isChecked())
+        self.assertFalse(window.model._touch_id_allowed())
+        self.authentication_request.assert_not_called()
+
+    def test_policy_reply_does_not_authorize_an_intervening_incident(
+        self,
+    ) -> None:
+        """
+        Revalidate the incident before committing an authenticated edit.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(armed=True, setup_completed=True)
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                touch_id=False,
+            )
+        )
+        window = self.window()
+        window.set_touch_id_availability(True)
+        window.allow_touch_id.setChecked(True)
+        token, touch_id, _reason = self.authentication_request.call_args.args
+        self.assertFalse(touch_id)
+        self.assertFalse(window.allow_touch_id.isChecked())
+        window.model.save_rule(grace_seconds=120)
+        window.model.simulate("usb")
+        self.assertTrue(window.model.alarm)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertFalse(window.model._touch_id_allowed())
+        self.assertFalse(self.store.preferences.touch_id)
+
+    def test_shutdown_invalidates_policy_authorization(self) -> None:
+        """
+        Ignore late native success after the settings owner shuts down.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+            )
+        )
+        window = self.window()
+        window.require_defuse_auth.setChecked(False)
+        token = self.authentication_request.call_args.args[0]
+        window.shutdown_resources()
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(self.store.preferences.require_auth)
 
     def test_alarm_mail_flushes_pending_smtp_before_submission(self) -> None:
         """

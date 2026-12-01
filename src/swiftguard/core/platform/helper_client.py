@@ -579,6 +579,6 @@ async def _main() -> None:
 
 
 if __name__ == "__main__":
-    import asyncio
+    from asyncio import run
 
-    asyncio.run(_main())
+    run(_main())

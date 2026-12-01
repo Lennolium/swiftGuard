@@ -660,6 +660,10 @@ class USBMonitor(ProfilerMonitor):
         self._pending = False
         self._last_snapshot: tuple[Device, ...] | None = None
         self._parsed_snapshot: tuple[Device, ...] | None = None
+        self._event_deadline = QTimer(self)
+        self._event_deadline.setSingleShot(True)
+        self._event_deadline.setInterval(2000)
+        self._event_deadline.timeout.connect(self._events_timed_out)
         self._wake_timer = QTimer(self)
         self._wake_timer.setInterval(5000)
         self._wake_timer.timeout.connect(self._check_wake)
@@ -677,6 +681,7 @@ class USBMonitor(ProfilerMonitor):
         if self.running:
             return
         self._events.clear()
+        self._event_deadline.stop()
         self._inflight_events.clear()
         self._pending = False
         self._last_snapshot = None
@@ -789,11 +794,25 @@ class USBMonitor(ProfilerMonitor):
 
         if not self.running:
             return
+        if not self._event_deadline.isActive():
+            self._event_deadline.start()
         if len(self._events) >= 256:
             self._native_failed.emit(self._generation)
             return
         self._events.append(event)
         self.acquire()
+
+    def _events_timed_out(self) -> None:
+        """
+        Report unresolved changes without waiting for a quiet scan.
+
+        :return: None.
+        :rtype: None
+        """
+
+        if self.running and (self._events or self._inflight_events):
+            LOGGER.warning("USB changes remained unverified for two seconds")
+            self.uncertain.emit()
 
     def acquire(self) -> None:
         """
@@ -948,6 +967,7 @@ class USBMonitor(ProfilerMonitor):
             return
         snapshot = self._parsed_snapshot
         if snapshot is not None and not self.rejected:
+            self._event_deadline.stop()
             unresolved = self._events_unresolved(
                 self._last_snapshot or (), snapshot, self._inflight_events
             )
@@ -956,6 +976,7 @@ class USBMonitor(ProfilerMonitor):
                 self.uncertain.emit()
             self._inflight_events.clear()
         elif self._inflight_events:
+            self._event_deadline.stop()
             self._inflight_events.clear()
             self.uncertain.emit()
         if self._pending or self._events:
@@ -972,6 +993,7 @@ class USBMonitor(ProfilerMonitor):
         self._native_active = False
         self._generation += 1
         self._wake_timer.stop()
+        self._event_deadline.stop()
         self._native.stop()
         self._events.clear()
         self._inflight_events.clear()
