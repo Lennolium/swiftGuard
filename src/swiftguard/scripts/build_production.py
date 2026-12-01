@@ -628,79 +628,122 @@ def check_build_requirements(python: Path, *, intel: bool = False) -> None:
     )
 
 
-def prepare_intel_environment(python: Path) -> None:
+def _intel_python_candidates() -> list[Path]:
     """
-    Prepare an isolated Intel environment without installing Rosetta.
+    List installed Python interpreters in their original search order.
+
+    :return: Deduplicated candidates, preferring the active Python.
+    :rtype: list[pathlib.Path]
+    """
+
+    return list(
+        dict.fromkeys(
+            [
+                Path(sys.base_prefix) / "bin/python3",
+                *sorted(
+                    Path("/Library/Frameworks/Python.framework/Versions").glob(
+                        "3.*/bin/python3"
+                    ),
+                    reverse=True,
+                ),
+            ]
+        )
+    )
+
+
+def _is_intel_python(candidate: Path) -> bool:
+    """
+    Check whether a candidate runs supported Python under Rosetta.
+
+    :param candidate: Interpreter to inspect.
+    :type candidate: pathlib.Path
+    :return: Whether it reports x86_64 and Python 3.12 or newer.
+    :rtype: bool
+    """
+
+    if not candidate.is_file():
+        return False
+    try:
+        details = json.loads(
+            run(
+                [
+                    "/usr/bin/arch",
+                    "-x86_64",
+                    str(candidate),
+                    "-c",
+                    (
+                        "import json,platform,sys; print(json.dumps("
+                        "[platform.machine(),list(sys.version_info[:2])]))"
+                    ),
+                ],
+                ROOT,
+            )
+        )
+    except subprocess.CalledProcessError:
+        return False
+    return details[0] == "x86_64" and details[1] >= [3, 12]
+
+
+def _select_intel_python() -> Path:
+    """
+    Select the first supported Intel-capable Python interpreter.
+
+    :return: A usable Python interpreter path.
+    :rtype: pathlib.Path
+    :raises RuntimeError: If no compatible interpreter is installed.
+    """
+
+    for candidate in _intel_python_candidates():
+        if _is_intel_python(candidate):
+            return candidate
+    raise RuntimeError(
+        "No Intel-capable Python 3.12+ found. Install a universal2 "
+        "Python from python.org or supply --intel-python."
+    )
+
+
+def _create_intel_environment(python: Path) -> None:
+    """
+    Create the Intel environment without replacing partial state.
 
     :param python: Target virtual environment interpreter.
     :type python: pathlib.Path
     :return: None.
     :rtype: None
+    :raises RuntimeError: If the path already exists partially.
     """
 
-    try:
-        run(["/usr/bin/arch", "-x86_64", "/usr/bin/true"], ROOT)
-    except subprocess.CalledProcessError as error:
+    environment = python.parent.parent
+    if environment.exists():
         raise RuntimeError(
-            "Rosetta is unavailable; it will not be installed automatically"
-        ) from error
-    if not python.is_file():
-        environment = python.parent.parent
-        if environment.exists():
-            raise RuntimeError(
-                f"Incomplete Intel environment: {environment}; "
-                "select a fresh path with --intel-python"
-            )
-        candidates = [
-            Path(sys.base_prefix) / "bin/python3",
-            *sorted(
-                Path("/Library/Frameworks/Python.framework/Versions").glob(
-                    "3.*/bin/python3"
-                ),
-                reverse=True,
-            ),
-        ]
-        base = None
-        for candidate in dict.fromkeys(candidates):
-            if not candidate.is_file():
-                continue
-            try:
-                details = json.loads(
-                    run(
-                        [
-                            "/usr/bin/arch",
-                            "-x86_64",
-                            str(candidate),
-                            "-c",
-                            (
-                                "import json,platform,sys; print(json.dumps("
-                                "[platform.machine(),list(sys.version_info[:2])]))"
-                            ),
-                        ],
-                        ROOT,
-                    )
-                )
-            except subprocess.CalledProcessError:
-                continue
-            if details[0] == "x86_64" and details[1] >= [3, 12]:
-                base = candidate
-                break
-        if base is None:
-            raise RuntimeError(
-                "No Intel-capable Python 3.12+ found. Install a universal2 "
-                "Python from python.org or supply --intel-python."
-            )
-        run(
-            [
-                "/usr/bin/arch",
-                "-x86_64",
-                str(base),
-                "-m",
-                "venv",
-                str(environment),
-            ],
-            ROOT,
+            f"Incomplete Intel environment: {environment}; "
+            "select a fresh path with --intel-python"
         )
+    base = _select_intel_python()
+    run(
+        [
+            "/usr/bin/arch",
+            "-x86_64",
+            str(base),
+            "-m",
+            "venv",
+            str(environment),
+        ],
+        ROOT,
+    )
+
+
+def _validate_intel_python(python: Path) -> None:
+    """
+    Require a virtualenv interpreter that runs as x86_64.
+
+    :param python: Target virtual environment interpreter.
+    :type python: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If the interpreter is not an Intel virtualenv.
+    """
+
     if not (python.parent.parent / "pyvenv.cfg").is_file():
         raise RuntimeError(
             "--intel-python must belong to a virtual environment"
@@ -717,6 +760,18 @@ def prepare_intel_environment(python: Path) -> None:
     ).strip()
     if architecture != "x86_64":
         raise RuntimeError("--intel-python must run as x86_64")
+
+
+def _install_intel_dependencies_if_needed(python: Path) -> None:
+    """
+    Install build dependencies only when the offline check finds a gap.
+
+    :param python: Target virtual environment interpreter.
+    :type python: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     try:
         check_build_requirements(python, intel=True)
     except subprocess.CalledProcessError:
@@ -734,6 +789,16 @@ def prepare_intel_environment(python: Path) -> None:
             ROOT,
         )
         check_build_requirements(python, intel=True)
+
+
+def _prepare_intel_rust_target() -> None:
+    """
+    Install the Rust target only when its standard library is absent.
+
+    :return: None.
+    :rtype: None
+    """
+
     rust_libraries = Path(
         run(
             [
@@ -748,6 +813,29 @@ def prepare_intel_environment(python: Path) -> None:
     )
     if not list(rust_libraries.glob("libstd-*.rlib")):
         prepare_local_intel_rust()
+
+
+def prepare_intel_environment(python: Path) -> None:
+    """
+    Prepare an isolated Intel environment without installing Rosetta.
+
+    :param python: Target virtual environment interpreter.
+    :type python: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    try:
+        run(["/usr/bin/arch", "-x86_64", "/usr/bin/true"], ROOT)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(
+            "Rosetta is unavailable; it will not be installed automatically"
+        ) from error
+    if not python.is_file():
+        _create_intel_environment(python)
+    _validate_intel_python(python)
+    _install_intel_dependencies_if_needed(python)
+    _prepare_intel_rust_target()
 
 
 def check_signing_prerequisites(machine: str, gpg_key: str) -> str:
@@ -1264,13 +1352,12 @@ def run_dependency_analysis(
             analysis_summary(machine, f"Trivy {scope}", details, counts)
 
 
-def main() -> int:
+def parse_arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     """
-    Build both artifacts and publish a manifest only after inert checks.
+    Define and validate the production build command-line options.
 
-    :return: Zero on a complete uninstalled production release.
-    :rtype: int
-    :raises RuntimeError: If prerequisites or verification fail.
+    :return: Parser and validated command-line arguments.
+    :rtype: tuple[argparse.ArgumentParser, argparse.Namespace]
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1333,8 +1420,23 @@ def main() -> int:
         action="store_true",
         help="Skip source analysis only; retain per-architecture SBOMs",
     )
-    args = parser.parse_args()
-    build_common.VERBOSE = args.verbose
+    return parser, parser.parse_args()
+
+
+def _validate_cli_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """
+    Validate release numbering after applying verbosity.
+
+    :param parser: Parser used to produce the arguments.
+    :type parser: argparse.ArgumentParser
+    :param args: Parsed command-line options.
+    :type args: argparse.Namespace
+    :return: None.
+    :rtype: None
+    """
+
     if (
         args.version is not None
         and re.fullmatch(VERSION_PATTERN, args.version) is None
@@ -1345,20 +1447,30 @@ def main() -> int:
         and re.fullmatch(BUILD_PATTERN, args.build) is None
     ):
         parser.error("--build must have the form YEAR.COUNTER")
-    if sys.platform != "darwin" or os.geteuid() == 0:
-        raise RuntimeError("Build on macOS as a regular user, never root")
-    machine = platform.machine()
-    key = check_signing_prerequisites(machine, args.gpg_key)
-    both = not args.arm and not args.intel
-    if machine not in ("arm64", "x86_64"):
-        raise RuntimeError("Unsupported build architecture")
-    if machine != "arm64" and (args.arm or both):
-        raise RuntimeError(
-            "ARM or combined builds require an Apple Silicon host"
-        )
-    helper_root = ROOT.parent / "swiftguardhelper"
-    if not (helper_root / "Cargo.lock").is_file():
-        raise RuntimeError("Sibling swiftguardhelper checkout required")
+
+
+def _prepare_build(
+    machine: str,
+    args: argparse.Namespace,
+    helper_root: Path,
+    both: bool,
+) -> None:
+    """
+    Run dependency, format, analysis, and Intel setup phases in order.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param both: Whether both architectures were requested by default.
+    :type both: bool
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If installed dependencies are incompatible.
+    """
+
     progress(machine, "Checking installed build dependency versions")
     try:
         check_build_requirements(Path(sys.executable))
@@ -1397,43 +1509,172 @@ def main() -> int:
     if machine == "arm64" and (args.intel or both):
         progress("x86_64", "Preparing the Intel build environment")
         prepare_intel_environment(args.intel_python)
-    if machine == "arm64" and args.intel:
-        progress("x86_64", "Starting the Intel build under Rosetta")
-        run(
-            [
-                "/usr/bin/arch",
-                "-x86_64",
-                str(args.intel_python),
-                "-B",
-                "-m",
-                "scripts.build_production",
-                "--intel",
-                "--no-format",
-                "--skip-analysis"
-                if args.skip_analysis
-                else "--skip-source-analysis",
-                "--gpg-key",
-                key,
-                *(["--version", args.version] if args.version else []),
-                *(["--build", args.build] if args.build else []),
-                *(["--skip-tests"] if args.skip_tests else []),
-                *(["--verbose"] if args.verbose else []),
-                *(
-                    ["--use-existing-metadata"]
-                    if args.use_existing_metadata
-                    else []
-                ),
-            ],
-            ROOT,
-            stream=True,
-            passthrough=True,
+
+
+def _validate_architecture(machine: str, args: argparse.Namespace) -> bool:
+    """
+    Enforce supported host and architecture selections.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :return: Whether the default combined build was requested.
+    :rtype: bool
+    :raises RuntimeError: If the host cannot build the selection.
+    """
+
+    both = not args.arm and not args.intel
+    if machine not in ("arm64", "x86_64"):
+        raise RuntimeError("Unsupported build architecture")
+    if machine != "arm64" and (args.arm or both):
+        raise RuntimeError(
+            "ARM or combined builds require an Apple Silicon host"
         )
-        return 0
-    target = "x86_64-apple-darwin" if machine == "x86_64" else None
-    if args.skip_tests:
-        progress(machine, "Skipping tests and coverage collection")
+    return both
+
+
+def _require_helper_checkout(helper_root: Path) -> None:
+    """
+    Require the sibling Rust checkout before starting build phases.
+
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If the helper checkout is missing.
+    """
+
+    if not (helper_root / "Cargo.lock").is_file():
+        raise RuntimeError("Sibling swiftguardhelper checkout required")
+
+
+def _intel_subprocess_command(
+    args: argparse.Namespace, key: str, *, after_arm_build: bool
+) -> list[str]:
+    """
+    Assemble the unchanged command used to run a build under Rosetta.
+
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :param key: Normalized release-signing fingerprint.
+    :type key: str
+    :param after_arm_build: Whether the ARM build has already completed.
+    :type after_arm_build: bool
+    :return: Exact argument vector for the Intel subprocess.
+    :rtype: list[str]
+    """
+
+    command = [
+        "/usr/bin/arch",
+        "-x86_64",
+        str(args.intel_python),
+        "-B",
+        "-m",
+        "scripts.build_production",
+        "--intel",
+    ]
+    if after_arm_build:
+        command.append("--skip-tests")
+    command.append("--no-format")
+    command.append(
+        "--skip-analysis" if args.skip_analysis else "--skip-source-analysis"
+    )
+    command.extend(["--gpg-key", key])
+    if after_arm_build:
+        _append_followup_intel_options(command, args)
     else:
-        run_release_tests(machine, helper_root, target)
+        _append_initial_intel_options(command, args)
+    return command
+
+
+def _append_initial_intel_options(
+    command: list[str], args: argparse.Namespace
+) -> None:
+    """
+    Append options used when Intel is the only requested build.
+
+    :param command: Intel subprocess argument vector.
+    :type command: list[str]
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :return: None.
+    :rtype: None
+    """
+
+    if args.version:
+        command.extend(["--version", args.version])
+    if args.build:
+        command.extend(["--build", args.build])
+    if args.skip_tests:
+        command.append("--skip-tests")
+    if args.verbose:
+        command.append("--verbose")
+    if args.use_existing_metadata:
+        command.append("--use-existing-metadata")
+
+
+def _append_followup_intel_options(
+    command: list[str], args: argparse.Namespace
+) -> None:
+    """
+    Append options used for Intel after the ARM build has completed.
+
+    :param command: Intel subprocess argument vector.
+    :type command: list[str]
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :return: None.
+    :rtype: None
+    """
+
+    if args.verbose:
+        command.append("--verbose")
+    if args.build:
+        command.extend(["--build", args.build])
+    if args.use_existing_metadata:
+        command.append("--use-existing-metadata")
+
+
+def _run_intel_build(
+    args: argparse.Namespace, key: str, *, after_arm_build: bool
+) -> None:
+    """
+    Launch the Intel build without changing its output handling.
+
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :param key: Normalized release-signing fingerprint.
+    :type key: str
+    :param after_arm_build: Whether the ARM build has already completed.
+    :type after_arm_build: bool
+    :return: None.
+    :rtype: None
+    """
+
+    progress("x86_64", "Starting the Intel build under Rosetta")
+    run(
+        _intel_subprocess_command(args, key, after_arm_build=after_arm_build),
+        ROOT,
+        stream=True,
+        passthrough=True,
+    )
+
+
+def _prepare_release(
+    machine: str, args: argparse.Namespace
+) -> tuple[ReleaseMetadata, Path, Path]:
+    """
+    Resolve release numbering and create output and work directories.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :return: Release metadata, output directory, and work directory.
+    :rtype: tuple[ReleaseMetadata, pathlib.Path, pathlib.Path]
+    """
+
     progress(machine, "Preparing release metadata and output directories")
     if args.use_existing_metadata:
         metadata = read_metadata(ROOT)
@@ -1464,6 +1705,36 @@ def main() -> int:
     output.mkdir(parents=True, mode=0o700)
     work = ROOT.parent.parent / "build" / build_id
     work.mkdir(parents=True, mode=0o700)
+    return metadata, output, work
+
+
+def _compile_release_bundle(
+    machine: str,
+    helper_root: Path,
+    output: Path,
+    work: Path,
+    metadata: ReleaseMetadata,
+    target: str | None,
+) -> tuple[Path, Path, str]:
+    """
+    Build the helper and compile the staged application bundle.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param output: Artifact output directory.
+    :type output: pathlib.Path
+    :param work: Isolated release work directory.
+    :type work: pathlib.Path
+    :param metadata: Shared release identity.
+    :type metadata: ReleaseMetadata
+    :param target: Rust target triple, or None for the host default.
+    :type target: str or None
+    :return: Helper path, bundle path, and helper CDHash.
+    :rtype: tuple[pathlib.Path, pathlib.Path, str]
+    """
+
     helper, helper_cdhash = build_signed_helper(
         machine, helper_root, output, target
     )
@@ -1504,17 +1775,86 @@ def main() -> int:
     )
     build_maintenance(bundle, work)
     prepare_bundle(bundle, metadata)
+    return helper, bundle, helper_cdhash
+
+
+def _audit_release_bundle(
+    machine: str,
+    helper_root: Path,
+    bundle: Path,
+    helper: Path,
+    work: Path,
+    metadata: ReleaseMetadata,
+    skip_analysis: bool,
+) -> None:
+    """
+    Inspect the compiled release and conditionally write its SBOMs.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param bundle: Compiled application bundle.
+    :type bundle: pathlib.Path
+    :param helper: Signed helper binary.
+    :type helper: pathlib.Path
+    :param work: Isolated release work directory.
+    :type work: pathlib.Path
+    :param metadata: Shared release identity.
+    :type metadata: ReleaseMetadata
+    :param skip_analysis: Whether SBOM generation was disabled.
+    :type skip_analysis: bool
+    :return: None.
+    :rtype: None
+    """
+
     from scripts.release_audit import inspect_release, write_sboms
 
     progress(
         machine, "Inspecting Mach-O architectures, entitlements and linkage"
     )
     inspect_release(bundle, helper, machine, work / "app-inspection.json")
-    if args.skip_analysis:
+    if skip_analysis:
         progress(machine, "Skipping SBOM generation")
     else:
         progress(machine, "Generating architecture-specific CycloneDX SBOMs")
         write_sboms(ROOT, helper_root, bundle, work, machine, metadata.version)
+
+
+def _publish_release(
+    machine: str,
+    key: str,
+    output: Path,
+    work: Path,
+    bundle: Path,
+    helper: Path,
+    helper_cdhash: str,
+    metadata: ReleaseMetadata,
+) -> Path:
+    """
+    Verify, package, sign, and publish the completed release artifacts.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param key: Normalized release-signing fingerprint.
+    :type key: str
+    :param output: Artifact output directory.
+    :type output: pathlib.Path
+    :param work: Isolated release work directory.
+    :type work: pathlib.Path
+    :param bundle: Compiled application bundle.
+    :type bundle: pathlib.Path
+    :param helper: Signed helper binary.
+    :type helper: pathlib.Path
+    :param helper_cdhash: Exact signed helper build identity.
+    :type helper_cdhash: str
+    :param metadata: Shared release identity.
+    :type metadata: ReleaseMetadata
+    :return: Created installer package.
+    :rtype: pathlib.Path
+    :raises RuntimeError: If compiled helper identity does not match.
+    """
+
     progress(machine, "Verifying the compiled app and writing the manifest")
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     executable = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
@@ -1549,44 +1889,92 @@ def main() -> int:
     update_readme(
         ROOT.parent.parent / "README.de.md", bundle, metadata, machine
     )
+    return package
+
+
+def _build_release(
+    machine: str,
+    helper_root: Path,
+    target: str | None,
+    args: argparse.Namespace,
+    key: str,
+    both: bool,
+) -> None:
+    """
+    Run release checks, allocate metadata, and build one artifact.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param helper_root: Sibling helper source directory.
+    :type helper_root: pathlib.Path
+    :param target: Rust target triple, or None for the host default.
+    :type target: str or None
+    :param args: Validated command-line options.
+    :type args: argparse.Namespace
+    :param key: Normalized release-signing fingerprint.
+    :type key: str
+    :param both: Whether the ARM build will be followed by Intel.
+    :type both: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if args.skip_tests:
+        progress(machine, "Skipping tests and coverage collection")
+    else:
+        run_release_tests(machine, helper_root, target)
+    metadata, output, work = _prepare_release(machine, args)
+    helper, bundle, helper_cdhash = _compile_release_bundle(
+        machine, helper_root, output, work, metadata, target
+    )
+    _audit_release_bundle(
+        machine,
+        helper_root,
+        bundle,
+        helper,
+        work,
+        metadata,
+        args.skip_analysis,
+    )
+    package = _publish_release(
+        machine, key, output, work, bundle, helper, helper_cdhash, metadata
+    )
     progress(
         machine, "Release artifacts verified (not installed)", complete=True
     )
     print(f"Artifacts: {output}\nInstaller: {package}", flush=True)
     if both:
-        # The parent has already run or explicitly skipped both suites.
-        progress("x86_64", "Starting the Intel build under Rosetta")
-        run(
-            [
-                "/usr/bin/arch",
-                "-x86_64",
-                str(args.intel_python),
-                "-B",
-                "-m",
-                "scripts.build_production",
-                "--intel",
-                "--skip-tests",
-                "--no-format",
-                "--skip-analysis"
-                if args.skip_analysis
-                else "--skip-source-analysis",
-                "--gpg-key",
-                key,
-                *(["--verbose"] if args.verbose else []),
-                *(["--build", args.build] if args.build else []),
-                *(
-                    ["--use-existing-metadata"]
-                    if args.use_existing_metadata
-                    else []
-                ),
-            ],
-            ROOT,
-            stream=True,
-            passthrough=True,
-        )
+        _run_intel_build(args, key, after_arm_build=True)
         progress(
             "arm64 + x86_64", "Both release builds completed", complete=True
         )
+
+
+def main() -> int:
+    """
+    Build both artifacts and publish a manifest only after inert checks.
+
+    :return: Zero on a complete uninstalled production release.
+    :rtype: int
+    :raises RuntimeError: If prerequisites or verification fail.
+    """
+
+    parser, args = parse_arguments()
+    build_common.VERBOSE = args.verbose
+    _validate_cli_arguments(parser, args)
+    if sys.platform != "darwin" or os.geteuid() == 0:
+        raise RuntimeError("Build on macOS as a regular user, never root")
+    machine = platform.machine()
+    key = check_signing_prerequisites(machine, args.gpg_key)
+    both = _validate_architecture(machine, args)
+    helper_root = ROOT.parent / "swiftguardhelper"
+    _require_helper_checkout(helper_root)
+    _prepare_build(machine, args, helper_root, both)
+    if machine == "arm64" and args.intel:
+        _run_intel_build(args, key, after_arm_build=False)
+        return 0
+    target = "x86_64-apple-darwin" if machine == "x86_64" else None
+    _build_release(machine, helper_root, target, args, key, both)
     return 0
 
 

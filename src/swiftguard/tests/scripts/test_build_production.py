@@ -14,6 +14,7 @@ __build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
+import argparse
 import configparser
 import hashlib
 import io
@@ -1257,6 +1258,86 @@ class ProductionBuildTests(unittest.TestCase):
                 ["/usr/bin/arch", "-x86_64", "/usr/bin/true"],
             )
             self.assertFalse(any("softwareupdate" in cmd for cmd in commands))
+
+    def test_intel_subprocess_commands_preserve_option_order(self) -> None:
+        """
+        Keep standalone and follow-up Intel CLI vectors exact.
+
+        :return: None.
+        :rtype: None
+        """
+
+        args = argparse.Namespace(
+            intel_python=Path("/fixture/intel/bin/python"),
+            skip_analysis=True,
+            version="1.2.3",
+            build="2026.39",
+            skip_tests=True,
+            verbose=True,
+            use_existing_metadata=False,
+        )
+        base = [
+            "/usr/bin/arch",
+            "-x86_64",
+            "/fixture/intel/bin/python",
+            "-B",
+            "-m",
+            "scripts.build_production",
+            "--intel",
+        ]
+        self.assertEqual(
+            build._intel_subprocess_command(
+                args, "normalized-key", after_arm_build=False
+            ),
+            base
+            + [
+                "--no-format",
+                "--skip-analysis",
+                "--gpg-key",
+                "normalized-key",
+                "--version",
+                "1.2.3",
+                "--build",
+                "2026.39",
+                "--skip-tests",
+                "--verbose",
+            ],
+        )
+        self.assertEqual(
+            build._intel_subprocess_command(
+                args, "normalized-key", after_arm_build=True
+            ),
+            base
+            + [
+                "--skip-tests",
+                "--no-format",
+                "--skip-analysis",
+                "--gpg-key",
+                "normalized-key",
+                "--verbose",
+                "--build",
+                "2026.39",
+            ],
+        )
+        args.skip_analysis = False
+        args.version = None
+        args.build = None
+        args.skip_tests = False
+        args.verbose = False
+        args.use_existing_metadata = True
+        self.assertEqual(
+            build._intel_subprocess_command(
+                args, "normalized-key", after_arm_build=False
+            ),
+            base
+            + [
+                "--no-format",
+                "--skip-source-analysis",
+                "--gpg-key",
+                "normalized-key",
+                "--use-existing-metadata",
+            ],
+        )
 
     def test_intel_setup_does_not_install_rosetta_or_replace_partial_venv(
         self,

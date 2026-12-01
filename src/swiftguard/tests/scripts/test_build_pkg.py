@@ -24,6 +24,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts import build_pkg
@@ -155,6 +156,31 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_pkg.read_manifest(self.release)
 
+    def test_manifest_size_and_validation_errors(self) -> None:
+        """
+        Preserve manifest size boundaries and schema error messages.
+
+        :return: None.
+        :rtype: None
+        """
+
+        path = self.release / "production-manifest.json"
+        data = path.read_bytes()
+        path.write_bytes(data + b" " * (4096 - len(data)))
+        self.assertEqual(len(build_pkg.read_manifest(self.release)[0]), 4096)
+        path.write_bytes(data + b" " * (4097 - len(data)))
+        with self.assertRaisesRegex(ValueError, "^Manifest exceeds limit$"):
+            build_pkg.read_manifest(self.release)
+        for value, message in (
+            ([], "Unexpected manifest fields"),
+            ({**self.manifest, "version": True}, "Unsupported production"),
+            ({**self.manifest, "app_cdhash": "A" * 40}, "Invalid production"),
+        ):
+            with self.subTest(value=value):
+                path.write_text(json.dumps(value), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, message):
+                    build_pkg.read_manifest(self.release)
+
     def test_payload_links_rejected_and_modes_normalized(self) -> None:
         """
         Package regular code trees and readonly files only.
@@ -174,6 +200,85 @@ class PackageTests(unittest.TestCase):
         os.link(self.helper, source / "hardlink")
         with self.assertRaisesRegex(ValueError, "links"):
             build_pkg._copy_artifact(source, self.root / "bad-copy")
+
+    def test_artifact_limits_and_file_modes(self) -> None:
+        """
+        Keep size and entry limits inclusive and normalize tree modes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        metadata = SimpleNamespace(
+            st_mode=stat.S_IFREG | 0o644, st_nlink=1, st_size=8 << 30
+        )
+        with patch.object(Path, "lstat", return_value=metadata):
+            build_pkg._validate_artifact_entries([self.helper])
+            metadata.st_size += 1
+            with self.assertRaisesRegex(ValueError, "^Artifact exceeds byte"):
+                build_pkg._validate_artifact_entries([self.helper])
+        with self.assertRaisesRegex(ValueError, "^Artifact exceeds entry"):
+            build_pkg._validate_artifact_entries([self.helper] * 100_001)
+
+        app = self.release / "swiftGuard.app"
+        (app / "fixture").chmod(0o755)
+        destination = self.root / "tree"
+        build_pkg._copy_artifact(app, destination)
+        for path, mode in (
+            (destination, 0o755),
+            (destination / "Contents", 0o755),
+            (destination / "Contents/Info.plist", 0o444),
+            (destination / "fixture", 0o555),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+
+    def test_staged_artifact_pins_and_digest_failure(self) -> None:
+        """
+        Check digest before verifying both approved signature pins.
+
+        :return: None.
+        :rtype: None
+        """
+
+        payload = self.root / "payload"
+        payload.mkdir()
+        with patch.object(build_pkg, "_run", return_value="") as run:
+            build_pkg._stage_approved_artifacts(
+                self.release, payload, self.root, self.manifest
+            )
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 2)
+        for command, name, pin in zip(
+            commands,
+            ("swiftGuard.app", "swiftguardhelper"),
+            ("a" * 40, "b" * 40),
+        ):
+            self.assertEqual(
+                command,
+                [
+                    "/usr/bin/codesign",
+                    "--verify",
+                    "--deep",
+                    "--strict",
+                    "-R",
+                    f'=cdhash H"{pin}"',
+                    str(payload / name),
+                ],
+            )
+        bad_payload = self.root / "bad-payload"
+        bad_payload.mkdir()
+        manifest = {**self.manifest, "helper_sha256": "0" * 64}
+        with (
+            patch.object(build_pkg, "_run") as run,
+            self.assertRaisesRegex(
+                ValueError, "^Helper digest does not match approved manifest$"
+            ),
+        ):
+            build_pkg._stage_approved_artifacts(
+                self.release, bad_payload, self.root, manifest
+            )
+        run.assert_not_called()
 
     def test_fixed_script_has_no_runtime_developer_tools(self) -> None:
         """
@@ -280,6 +385,21 @@ class PackageTests(unittest.TestCase):
             self.assertNotIn("/usr/sbin/installer", command)
             self.assertNotIn("/bin/launchctl", command)
             self.assertNotIn("--install", command)
+        self.assertEqual(
+            [command[0] for command in commands],
+            [
+                "/usr/bin/vtool",
+                "/usr/bin/vtool",
+                "/usr/bin/codesign",
+                "/usr/bin/codesign",
+                "/usr/bin/xcrun",
+                "/usr/bin/codesign",
+                "/usr/bin/codesign",
+                str(next(staging.iterdir()) / "install-driver"),
+                "/usr/bin/pkgbuild",
+                "/usr/bin/productbuild",
+            ],
+        )
         self.assertTrue(
             any(command[0] == "/usr/bin/pkgbuild" for command in commands)
         )
@@ -349,6 +469,56 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_pkg.prepare_resources(self.release, self.root / "invalid")
 
+    def test_native_plan_mismatch_stops_package_creation(self) -> None:
+        """
+        Reject a mismatched native plan before creating package scripts.
+
+        :return: None.
+        :rtype: None
+        """
+
+        commands: list[list[str]] = []
+
+        def fake_run(arguments: list[str], cwd: Path) -> str:
+            """
+            Simulate developer commands without invoking native tools.
+
+            :param arguments: Inert command arguments.
+            :type arguments: list[str]
+            :param cwd: Isolated developer work directory.
+            :type cwd: pathlib.Path
+            :return: Simulated command output.
+            :rtype: str
+            """
+
+            commands.append(arguments)
+            if arguments[0] == "/usr/bin/vtool":
+                return (
+                    "fixture:\nLoad command 1\n"
+                    " cmd LC_BUILD_VERSION\n platform MACOS\n minos 13.0\n"
+                )
+            if arguments[0] == "/usr/bin/xcrun":
+                Path(arguments[-1]).write_bytes(b"inert fixture")
+            if arguments[-1] == "--check":
+                return json.dumps(
+                    {"manifest_sha256": "wrong", "payload": "wrong"}
+                )
+            return ""
+
+        with (
+            patch.object(build_pkg.sys, "platform", "darwin"),
+            patch.object(build_pkg.os, "geteuid", return_value=501),
+            patch.object(build_pkg, "_run", side_effect=fake_run),
+            self.assertRaisesRegex(
+                RuntimeError, "^Native installer plan differs"
+            ),
+        ):
+            build_pkg.build_package(self.release, self.root / "work")
+        self.assertNotIn("/usr/bin/pkgbuild", [cmd[0] for cmd in commands])
+        self.assertEqual(
+            list((self.root / "work").glob("pkg-*/scripts/*")), []
+        )
+
     def test_macho_minimum_platforms_and_slices(self) -> None:
         """
         Inspect all slices and reject missing or unsupported targets.
@@ -380,6 +550,19 @@ class PackageTests(unittest.TestCase):
         ):
             with self.subTest(output=invalid), self.assertRaises(ValueError):
                 build_pkg._macho_minimum(invalid)
+        for invalid, message in (
+            (modern.replace("26.0", "9.0"), "Unsupported Mach-O minimum"),
+            (modern + "Load command 3\n", "Missing or ambiguous Mach-O"),
+            (
+                modern.replace(" minos 26.0\n", " minos 26.0\n minos 13.0\n"),
+                "Invalid Mach-O minimum",
+            ),
+        ):
+            with (
+                self.subTest(output=invalid),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                build_pkg._macho_minimum(invalid)
         with patch.object(build_pkg, "_run", return_value=legacy):
             self.assertEqual(
                 build_pkg.minimum_system_version(self.release), "13.0"
@@ -388,6 +571,38 @@ class PackageTests(unittest.TestCase):
         with (
             patch.object(build_pkg, "_run", return_value=modern),
             self.assertRaises(ValueError),
+        ):
+            build_pkg.minimum_system_version(self.release)
+
+    def test_macho_inspection_rejects_links(self) -> None:
+        """
+        Refuse linked entries before inspecting bundled Mach-O files.
+
+        :return: None.
+        :rtype: None
+        """
+
+        app = self.release / "swiftGuard.app"
+        linked = app / "linked"
+        linked.symlink_to(self.helper)
+        with (
+            patch.object(
+                build_pkg,
+                "_run",
+                return_value=(
+                    "fixture:\nLoad command 1\n"
+                    " cmd LC_BUILD_VERSION\n platform MACOS\n minos 13.0\n"
+                ),
+            ),
+            self.assertRaisesRegex(
+                ValueError, "^Mach-O inspection refuses linked artifacts$"
+            ),
+        ):
+            build_pkg.minimum_system_version(self.release)
+        linked.unlink()
+        os.link(self.helper, linked)
+        with self.assertRaisesRegex(
+            ValueError, "^Mach-O inspection refuses linked artifacts$"
         ):
             build_pkg.minimum_system_version(self.release)
 

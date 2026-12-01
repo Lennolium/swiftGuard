@@ -60,16 +60,7 @@ def stage_scan_sources(repository: Path, destination: Path) -> None:
     ):
         directory = Path(current)
         inherited = list(specifications.get(directory.parent, []))
-        ignore = directory / ".gitignore"
-        if ignore.is_symlink():
-            raise ValueError("Symlinked gitignore file")
-        if ignore.is_file():
-            inherited.append(
-                (
-                    directory,
-                    GitIgnoreSpec.from_lines(ignore.read_text().splitlines()),
-                )
-            )
+        _load_ignore(directory, inherited)
         specifications[directory] = inherited
         for name in [*directories, *files]:
             path = directory / name
@@ -78,15 +69,7 @@ def stage_scan_sources(repository: Path, destination: Path) -> None:
                 if is_directory:
                     directories.remove(name)
                 continue
-            ignored = False
-            for base, spec in inherited:
-                relative = path.relative_to(base).as_posix()
-                match = spec.check_file(
-                    relative + ("/" if is_directory else "")
-                )
-                if match.include is not None:
-                    ignored = match.include
-            if ignored:
+            if _ignored(path, is_directory, inherited):
                 if is_directory:
                     directories.remove(name)
                 continue
@@ -96,3 +79,56 @@ def stage_scan_sources(repository: Path, destination: Path) -> None:
                 target = destination / path.relative_to(repository)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, target)
+
+
+def _load_ignore(
+    directory: Path, specifications: list[tuple[Path, GitIgnoreSpec]]
+) -> None:
+    """
+    Append local ignore rules without accepting a redirected rule file.
+
+    :param directory: Current source directory.
+    :type directory: pathlib.Path
+    :param specifications: Inherited rules to extend in place.
+    :type specifications: list[tuple[pathlib.Path, GitIgnoreSpec]]
+    :return: None.
+    :rtype: None
+    """
+
+    ignore = directory / ".gitignore"
+    if ignore.is_symlink():
+        raise ValueError("Symlinked gitignore file")
+    if ignore.is_file():
+        specifications.append(
+            (
+                directory,
+                GitIgnoreSpec.from_lines(ignore.read_text().splitlines()),
+            )
+        )
+
+
+def _ignored(
+    path: Path,
+    is_directory: bool,
+    specifications: list[tuple[Path, GitIgnoreSpec]],
+) -> bool:
+    """
+    Apply inherited ignore rules in order, preserving nested overrides.
+
+    :param path: Source entry being considered.
+    :type path: pathlib.Path
+    :param is_directory: Whether the entry is a walked folder.
+    :type is_directory: bool
+    :param specifications: Ordered parent and local ignore rules.
+    :type specifications: list[tuple[pathlib.Path, GitIgnoreSpec]]
+    :return: Whether the last matching rule excludes the entry.
+    :rtype: bool
+    """
+
+    ignored = False
+    for base, spec in specifications:
+        relative = path.relative_to(base).as_posix()
+        match = spec.check_file(relative + ("/" if is_directory else ""))
+        if match.include is not None:
+            ignored = match.include
+    return ignored
