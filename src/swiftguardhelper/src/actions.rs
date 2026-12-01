@@ -3,6 +3,7 @@
 use crate::policy::{MAX_SELECTED_PATHS, Policy, ValidatedPolicy};
 use crate::protocol::{Command, MAX_FRAME, Outcome};
 use crate::{Error, Result, filesystem, logging};
+use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -497,18 +498,18 @@ fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
     } else {
         Error::Invalid
     })?;
-    // SAFETY: Both fcntl operations use the live child stdout pipe descriptor.
-    let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        // SAFETY: Preserve flags while enabling nonblocking reads.
-        || unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-    {
-        return Err(Error::ContextIo {
+    let flags = rustix::fs::fcntl_getfl(&pipe).map_err(|source| Error::ContextIo {
+        phase: "worker_report_flags",
+        source: source.into(),
+        uncertain,
+    })?;
+    rustix::fs::fcntl_setfl(&pipe, flags | OFlags::NONBLOCK).map_err(|source| {
+        Error::ContextIo {
             phase: "worker_report_flags",
-            source: std::io::Error::last_os_error(),
+            source: source.into(),
             uncertain,
-        });
-    }
+        }
+    })?;
     pipe.take(4097)
         .read_to_end(&mut output)
         .map_err(|source| Error::ContextIo {

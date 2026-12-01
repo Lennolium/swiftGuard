@@ -9,6 +9,7 @@ description = "Policy-restricted macOS physical-security helper"
 
 [dependencies]
 libc = "0.2"
+rustix = { version = "1.1.6", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 signal-hook = "0.3"
