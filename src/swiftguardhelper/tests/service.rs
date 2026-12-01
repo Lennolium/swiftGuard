@@ -322,10 +322,14 @@ fn direct_filesystem_worker_rejects_untrusted_pipe() {
 fn filesystem_worker_rejects_a_same_user_socket() {
     use std::os::fd::OwnedFd;
     let data = support::temporary();
-    let file = data.path().join("socket-fixture");
+    let root = data.path().join("Library/Safari");
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("socket-fixture");
     std::fs::write(&file, b"unchanged").unwrap();
+    let mut policy = support::policy(data.path());
+    policy.filesystem_roots = vec![root];
     let work = swiftguardhelper::actions::Work {
-        policy: support::policy(data.path()),
+        policy,
         command: protocol::Command::Shred {
             paths: vec![file.to_str().unwrap().into()],
             force: false,
@@ -334,7 +338,7 @@ fn filesystem_worker_rejects_a_same_user_socket() {
         scope: None,
     };
     let (mut parent, input) = UnixStream::pair().unwrap();
-    let mut worker = Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
+    let worker = Command::new(env!("CARGO_BIN_EXE_swiftguardhelper"))
         .arg("--filesystem-worker")
         .stdin(Stdio::from(OwnedFd::from(input)))
         .stdout(Stdio::piped())
@@ -343,8 +347,9 @@ fn filesystem_worker_rejects_a_same_user_socket() {
     let delivery = parent.write_all(&serde_json::to_vec(&work).unwrap());
     assert!(delivery.is_ok() || delivery.unwrap_err().kind() == std::io::ErrorKind::BrokenPipe);
     drop(parent);
-    let status = worker.wait().unwrap();
-    assert!(!status.success());
+    let output = worker.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
     assert_eq!(std::fs::read(file).unwrap(), b"unchanged");
 }
 
