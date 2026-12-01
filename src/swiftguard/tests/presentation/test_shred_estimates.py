@@ -64,9 +64,7 @@ class ShredEstimateServiceTests(unittest.TestCase):
         closed = service.closed
         self.assertFalse(closed.is_set())
         parent.deleteLater()
-        QCoreApplication.sendPostedEvents(
-            None, QEvent.Type.DeferredDelete
-        )
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertTrue(closed.is_set())
 
     def test_scans_and_refreshes_private_fixture(self) -> None:
