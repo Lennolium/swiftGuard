@@ -99,6 +99,10 @@ python3.15 -m venv .venv-python315
 ../../build.command --skip-source-analysis
 # Set the application version for both architectures:
 ../../build.command --version 1.2.3
+# Use an explicit build number instead of incrementing:
+../../build.command --build 2026.39
+# Rebuild the saved version, build and date without changing metadata:
+../../build.command --use-existing-metadata
 # Optional custom Intel venv destination:
 ../../build.command --intel --intel-python /absolute/path/to/intel-venv/bin/python
 # Override the release-signing fingerprint:
@@ -392,6 +396,14 @@ the current UTC date. Intel builds reuse that saved version, build and date;
 the default combined build therefore does not increment twice. Intel-only
 builds never advance the counter. Set `--version MAJOR.MINOR.PATCH`
 on the ARM build; omitting it keeps the current application version.
+Use `--build YEAR.COUNTER` to select an explicit build number on either
+architecture. The number must not be lower than the saved build. Reusing the
+same build and version preserves the saved date; a new identity records today's
+UTC date. Combined builds forward the explicit number to Intel.
+`--build` and `--use-existing-metadata` are mutually exclusive.
+Commit the synchronized `release-metadata.json` and source headers to make
+the identity available remotely; the release workflow already rebuilds that
+committed identity with `--use-existing-metadata`.
 Numbers are allocated before compilation, so failed build attempts can leave
 gaps. Do not run multiple release builds concurrently in the same source tree.
 The builder synchronizes the existing version/build/date headers in first-party

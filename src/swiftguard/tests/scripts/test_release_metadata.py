@@ -10,7 +10,7 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
+__build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
@@ -155,6 +155,54 @@ class ReleaseMetadataTests(unittest.TestCase):
                     prepare_metadata(self.root, version, architecture, today)
                 self.assertEqual(read_metadata(self.root), before)
                 self.assertEqual(self.source.read_text(), self.header)
+
+    def test_explicit_build_synchronizes_both_architectures(self) -> None:
+        """
+        Preserve explicit build identities across both architectures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for architecture in ("arm64", "x86_64"):
+            with self.subTest(architecture=architecture):
+                metadata = prepare_metadata(
+                    self.root,
+                    None,
+                    architecture,
+                    date(2026, 12, 1),
+                    build="2026.39",
+                )
+                self.assertEqual(metadata.build, "2026.39")
+                self.assertEqual(metadata.date, "2026-12-01")
+                verify_metadata_headers(self.root, metadata)
+                self.assertEqual(
+                    prepare_metadata(
+                        self.root,
+                        None,
+                        architecture,
+                        date(2026, 12, 2),
+                        build="2026.39",
+                    ),
+                    metadata,
+                )
+
+    def test_invalid_explicit_build_leaves_sources_unchanged(self) -> None:
+        """
+        Reject malformed build identities and numeric rollback.
+
+        :return: None.
+        :rtype: None
+        """
+
+        before = read_metadata(self.root)
+        for build in ("39", "2026.0", "2026.039", "2026.8", "2025.99"):
+            with self.subTest(build=build), self.assertRaises(ValueError):
+                prepare_metadata(
+                    self.root, None, "arm64", date(2026, 12, 1), build=build
+                )
+            self.assertEqual(read_metadata(self.root), before)
+            self.assertEqual(self.source.read_text(), self.header)
 
     def test_committed_headers_must_match_metadata(self) -> None:
         """
