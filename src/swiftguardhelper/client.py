@@ -20,13 +20,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "swiftguard"))
 
-from core.platform.helper_client import (  # noqa: F401
+from core.platform.helper_client import (
     HelperClient,
     HelperResponse,
     ProtocolError,
     UncertainOutcome,
     _main,
 )
+
+__all__ = [
+    "HelperClient",
+    "HelperResponse",
+    "ProtocolError",
+    "UncertainOutcome",
+]
 
 if __name__ == "__main__":
     asyncio.run(_main())

@@ -25,8 +25,10 @@ pinned production helper. They monitor real hardware; `--dev` is not an
 isolation mode. See [development safety](HELPER-REFERENCE.md#response-dispatch-and-development-safety).
 Production apps reject `--dev`. Production helpers are built with
 `--no-default-features` and contain no `--serve-development` entry point.
-The separate helper development installer explicitly enables the Cargo feature
+The development installer explicitly builds with the Cargo feature
 `development-service`; never deploy that artifact as the production service.
+For its approval and trust boundary, see the
+[helper README](../../src/swiftguardhelper/README.md#deployment-and-service-state).
 
 ### Local production builds (self-signed certificate)
 
@@ -681,6 +683,11 @@ package and/or app. Availability and wording depend on macOS and local policy;
 administratively managed Macs may refuse local approval. Approve only builds
 from a trusted source. No Gatekeeper, quarantine, SIP or AMFI bypass is used.
 The package is not proof of publisher identity.
+Its self-signed driver and embedded digest do not authenticate the package or
+its installation scripts before they execute. Verify the signed package
+checksum as described in [INSTALL.md](../../INSTALL.md) and protect the
+verified package from replacement until Installer consumes it; same-user
+replacement after verification is not prevented by the package itself.
 
 The native root installer uses a unique root-owned protected payload stage,
 an embedded exact manifest digest, no-follow owner/mode/ACL checks, strict

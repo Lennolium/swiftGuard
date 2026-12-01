@@ -3,7 +3,7 @@
 """
 scripts/install_production.py: Deploy an approved local build.
 
-Validate the protected installation and preserve existing service state.
+The wrappers capture this code before approval and pass it to Python -c.
 """
 
 # Header.
@@ -642,6 +642,137 @@ def daemon_plist():
     )
 
 
+def development_plist():
+    """
+    Serialize the complete fixed development launchd configuration.
+
+    :return: XML property-list bytes.
+    :rtype: bytes
+    """
+    return plistlib.dumps(
+        {
+            "Label": LABEL,
+            "ProgramArguments": [str(HELPER), "--serve-development"],
+            "RunAtLoad": True,
+            "KeepAlive": {"SuccessfulExit": False},
+            "ThrottleInterval": 10,
+            "ExitTimeOut": 40,
+            "Umask": 63,
+            "ProcessType": "Background",
+        }
+    )
+
+
+def install_development(source, approved_sha256):
+    """
+    Install the approved development helper without reading a template.
+
+    :param source: Absolute path of the development helper.
+    :type source: str
+    :param approved_sha256: Digest captured before approval.
+    :type approved_sha256: str
+    :return: None.
+    :rtype: None
+    """
+    if sys.platform != "darwin" or os.geteuid() != 0:
+        fail("macOS and explicit administrator approval are required")
+    if not re.fullmatch("[0-9a-f]{64}", approved_sha256):
+        fail("Explicit approved helper digest required")
+    os.umask(0o022)
+    source = Path(source)
+    parent = open_path(source.parent, directory=True)
+    stages = []
+    lock = None
+    service_lock = None
+    try:
+        for directory in (BASE.parent, HELPER.parent, PLIST.parent):
+            check_path(directory, directory=True)
+        if not os.path.lexists(BASE):
+            BASE.mkdir(mode=0o755)
+        check_path(BASE, directory=True)
+        lock = os.open(
+            BASE / "production-install.lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600,
+        )
+        trusted_fd(lock)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for target in (HELPER, LEGACY_HELPER, PLIST):
+            if os.path.lexists(target):
+                check_path(target)
+        journal_snapshot()
+        if os.path.lexists(RUNTIME):
+            check_path(RUNTIME, directory=True)
+            if os.path.lexists(RUNTIME / "service.lock"):
+                check_path(RUNTIME / "service.lock")
+        for directory in (HELPER.parent, PLIST.parent):
+            stage = directory / (".swiftguard-stage-" + uuid.uuid4().hex)
+            stage.mkdir(mode=0o700)
+            stages.append(stage)
+            check_path(stage, directory=True)
+        helper_stage, plist_stage = stages
+        staged_helper = helper_stage / "swiftguardhelper"
+        copy_entry(parent, source.name, staged_helper, [1, MAX_BYTES])
+        if not os.stat(staged_helper).st_mode & 0o111:
+            fail("Helper is not executable")
+        os.chmod(staged_helper, 0o755)
+        check_path(staged_helper)
+        if sha256(staged_helper) != approved_sha256:
+            fail("Transferred helper digest differs from approved build")
+        write_new(plist_stage / "daemon.plist", development_plist(), 0o644)
+        active = subprocess.run(
+            ["/bin/launchctl", "print", "system/" + LABEL],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=ENV,
+            check=False,
+        )
+        if active.returncode == 0:
+            run("/bin/launchctl", "bootout", "system/" + LABEL)
+        if os.path.lexists(RUNTIME / "service.lock"):
+            service_lock = open_path(RUNTIME / "service.lock", protected=True)
+            deadline = time.monotonic() + 45
+            while True:
+                try:
+                    fcntl.flock(service_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        fail("Service has not stopped; deployment aborted")
+                    time.sleep(0.1)
+        before = journal_snapshot()
+        os.replace(staged_helper, HELPER)
+        os.replace(plist_stage / "daemon.plist", PLIST)
+        if os.path.lexists(LEGACY_HELPER):
+            check_path(LEGACY_HELPER)
+            os.rename(LEGACY_HELPER, helper_stage / "previous-helper")
+        for directory in (HELPER.parent, PLIST.parent):
+            fd = open_path(directory, protected=True, directory=True)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        if journal_snapshot() != before:
+            fail("Journal changed unexpectedly; service remains stopped")
+        if service_lock is not None:
+            os.close(service_lock)
+            service_lock = None
+        run("/bin/launchctl", "bootstrap", "system", str(PLIST))
+        run("/bin/launchctl", "print", "system/" + LABEL)
+        print(
+            "Development helper installed. "
+            "Same-user development trust applies."
+        )
+    finally:
+        os.close(parent)
+        if service_lock is not None:
+            os.close(service_lock)
+        for stage in reversed(stages):
+            shutil.rmtree(stage)
+        if lock is not None:
+            os.close(lock)
+
+
 def install(release, approved_manifest_sha256):
     """
     Install approved artifacts while preserving service state.
@@ -847,11 +978,14 @@ def install(release, approved_manifest_sha256):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 3:
-            fail(
-                "Use install_production.sh with one absolute release directory"
-            )
-        install(sys.argv[1], sys.argv[2])
+        if sys.argv[0] != "-c":
+            fail("Use the installer shell wrapper, not this file directly")
+        if len(sys.argv) == 4 and sys.argv[1] == "--development":
+            install_development(sys.argv[2], sys.argv[3])
+        elif len(sys.argv) == 3:
+            install(sys.argv[1], sys.argv[2])
+        else:
+            fail("Invalid installer arguments")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print("Production installation failed: " + str(error), file=sys.stderr)
+        print("Installation failed: " + str(error), file=sys.stderr)
         sys.exit(1)

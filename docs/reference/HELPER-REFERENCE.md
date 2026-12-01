@@ -119,11 +119,13 @@ Info.plist. Its bundle identifier and launchd label remain
 `dev.lennolium.swiftguardhelper`. The extensionless filename avoids macOS
 hiding the final reverse-domain component in Full Disk Access. Metadata alone
 did not resolve that display issue for the former standalone binary.
-The production installers stop the service, preserve journal/enrollment,
-install the matching client/trust/daemon paths and retire the old fixed binary
+The native production package installer stops the service, preserves journal/enrollment,
+installs the matching client/trust/daemon paths and retires the old fixed binary
 through protected staging before restarting. No legacy-path fallback is
-accepted. The development installer also updates its daemon path and retires
-the old binary. Rebuild/install the matching release; do not rename a live
+accepted. The development installer also retires the old binary; its
+approval and trust boundary are described in the
+[helper README](../../src/swiftguardhelper/README.md#deployment-and-service-state).
+Rebuild/install the matching release; do not rename a live
 binary manually. The new path may require manually granting Full Disk Access
 again to `swiftGuardhelper`; installers do not edit TCC or migrate approvals.
 The displayed name never proves actual access.
