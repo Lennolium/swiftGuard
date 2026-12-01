@@ -22,6 +22,7 @@ __status__ = "Development"
 import tempfile
 import unittest
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
@@ -90,25 +91,26 @@ class CameraTests(unittest.TestCase):
         :rtype: None
         """
 
-        for enabled, result in (
-            (False, None),
-            (True, True),
-            (True, False),
-            (True, None),
+        for language, (enabled, result) in product(
+            ("en", "de"),
+            ((False, None), (True, True), (True, False), (True, None)),
         ):
             with (
-                self.subTest(enabled=enabled, result=result),
+                self.subTest(
+                    language=language, enabled=enabled, result=result
+                ),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 passwords = MemoryPasswords()
                 path = Path(directory) / "settings.enc"
                 store = ConfigurationStore(path, passwords)
                 store.update(
+                    preferences=replace(store.preferences, language=language),
                     rule=replace(
                         store.preferences.rule,
                         webcam=enabled,
                         email=True,
-                    )
+                    ),
                 )
 
                 def check(
@@ -166,9 +168,16 @@ class CameraTests(unittest.TestCase):
                         )
                         self.assertTrue(store.preferences.rule.email)
                         if enabled and result is not True:
-                            self.assertIn(
-                                "Camera access not granted",
+                            self.assertEqual(
                                 window.camera_status.text(),
+                                (
+                                    "Camera access not granted. Enable it "
+                                    "in macOS Privacy settings."
+                                    if language == "en"
+                                    else "Kamerazugriff nicht erlaubt. In den "
+                                    "macOS-Datenschutzeinstellungen "
+                                    "aktivieren."
+                                ),
                             )
                     finally:
                         window.close()
