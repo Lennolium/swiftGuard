@@ -1,3 +1,5 @@
+//! Run the authenticated helper service and supervise client requests.
+
 use crate::filesystem::{open_absolute, open_at, unlink_at};
 use crate::journal::{Journal, full_sync};
 use crate::policy::{Policy, RUNTIME, STATE, ValidatedPolicy};
@@ -17,6 +19,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Bound connection idle time, including the total lifetime of health sessions.
 fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<Duration> {
     if !logged_in {
         return Ok(protocol::FRAME_TIMEOUT);
@@ -31,6 +34,7 @@ fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<
     }
 }
 
+/// Own the service lock and remove only the socket originally created by this instance.
 struct Runtime {
     directory: File,
     _lock: File,
@@ -39,6 +43,7 @@ struct Runtime {
 }
 
 impl Drop for Runtime {
+    /// Remove the socket only if it is still the one this instance created.
     fn drop(&mut self) {
         match std::fs::symlink_metadata(&self.socket) {
             Ok(metadata)
@@ -53,6 +58,7 @@ impl Drop for Runtime {
     }
 }
 
+/// Create a validated private runtime, exclusive lock, journal and listener.
 fn runtime(
     path: &Path,
     policy: &Policy,
@@ -169,6 +175,7 @@ fn runtime(
     Ok((runtime, listener, journal))
 }
 
+/// Require a private, single-link regular file owned by the expected user.
 fn trusted_file(file: &File, owner: u32) -> Result<()> {
     let metadata = file.metadata()?;
     if !metadata.is_file()
@@ -181,6 +188,7 @@ fn trusted_file(file: &File, owner: u32) -> Result<()> {
     Ok(())
 }
 
+/// Track active work and priority requests under the action gate mutex.
 #[derive(Default)]
 struct ActionState {
     active: bool,
@@ -188,18 +196,21 @@ struct ActionState {
     priority_waiting: bool,
 }
 
+/// Serialize actions and permit an action to preempt a read-only check.
 #[derive(Default)]
 struct ActionGate {
     state: Mutex<ActionState>,
     released: Condvar,
 }
 
+/// Release action occupancy on drop, including during unwinding.
 struct ActionPermit<'a> {
     gate: &'a ActionGate,
     cancel_check: Option<Arc<AtomicBool>>,
 }
 
 impl ActionGate {
+    /// Reserve exclusive work, bounding the wait for preempted checks.
     fn acquire(&self, permissions: bool) -> Result<ActionPermit<'_>> {
         let mut state = self.state.lock().map_err(|_| Error::Denied)?;
         if state.priority_waiting {
@@ -233,6 +244,7 @@ impl ActionGate {
 }
 
 impl Drop for ActionPermit<'_> {
+    /// Release occupancy and notify waiters unless the gate is poisoned.
     fn drop(&mut self) {
         match self.gate.state.lock() {
             Ok(mut state) => {
@@ -245,6 +257,7 @@ impl Drop for ActionPermit<'_> {
     }
 }
 
+/// Shared validated policy, durable replay journal and service lifecycle state.
 struct Service {
     policy: ValidatedPolicy,
     session: Option<crate::session::RuntimeIdentity>,
@@ -254,6 +267,7 @@ struct Service {
     stop: Arc<AtomicBool>,
 }
 
+/// Convert worker results to protocol outcomes without claiming partial work succeeded.
 fn action_response(result: actions::ActionResult) -> Result<(Outcome, serde_json::Value)> {
     match result {
         actions::ActionResult::Submitted => Ok((Outcome::Submitted, json!({}))),
@@ -276,6 +290,7 @@ fn action_response(result: actions::ActionResult) -> Result<(Outcome, serde_json
 }
 
 impl Service {
+    /// Enforce policy and durable replay protection before dispatching an action.
     fn dispatch(&self, request: &Request, client_pid: u32) -> Result<(Outcome, serde_json::Value)> {
         let filesystem_snapshot = match &request.command {
             Command::Shred { .. } | Command::Permissions { .. } | Command::PrivacyAccess {} => self
@@ -380,6 +395,7 @@ impl Service {
         }
     }
 
+    /// Authenticate and process bounded, correlated requests on one connection.
     fn connection(&self, mut stream: UnixStream) -> Result<()> {
         let peer = identity::authorize_with_stop(&stream, &self.policy, &self.stop)?;
         let mut signing = if !self.simulation
@@ -559,6 +575,7 @@ pub fn serve_production() -> Result<()> {
     run(snapshot.policy, None, true, Some(session))
 }
 
+/// Wait for the approved console UID without treating query errors as absence.
 fn wait_for_approved_console(
     approved_uid: u32,
     mut query: impl FnMut() -> Result<Option<(u32, u32)>>,
@@ -607,6 +624,7 @@ pub fn serve(policy: Policy, directory: &Path) -> Result<()> {
     run(policy, Some(directory), false, None)
 }
 
+/// Validate runtime prerequisites and supervise the listener and client threads.
 fn run(
     policy: Policy,
     test_directory: Option<&Path>,
@@ -770,6 +788,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
 
+    /// Construct a bounded development policy for the current unprivileged user.
     fn simulation_policy(directory: &Path, allow_shutdown: bool) -> Policy {
         // SAFETY: Identity queries have no preconditions or side effects.
         let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
@@ -791,6 +810,7 @@ mod tests {
         }
     }
 
+    /// Build a simulated service with a private, persistent fixture journal.
     fn simulation_service(directory: &Path, allow_shutdown: bool) -> Service {
         let policy = simulation_policy(directory, allow_shutdown);
         let journal_file = std::fs::OpenOptions::new()
@@ -810,6 +830,7 @@ mod tests {
         }
     }
 
+    /// Construct a versioned request with a deterministic test identifier.
     fn dispatch_request(id: u64, command: Command) -> Request {
         Request {
             protocol: protocol::VERSION,
@@ -818,12 +839,14 @@ mod tests {
         }
     }
 
+    /// Send a framed request and decode its response within the test deadline.
     fn exchange(stream: &mut UnixStream, request: &Request) -> serde_json::Value {
         protocol::write_frame(stream, &serde_json::to_vec(request).unwrap()).unwrap();
         serde_json::from_slice(&protocol::read_frame(stream, Duration::from_secs(2)).unwrap())
             .unwrap()
     }
 
+    /// Boot waits for the approved UID rather than an unrelated console user.
     #[test]
     fn production_boot_waits_only_for_administrator_approved_uid() {
         let mut queries = [Ok(None), Ok(Some((502, 20))), Ok(Some((501, 20)))].into_iter();
@@ -842,6 +865,7 @@ mod tests {
         assert!(queries.next().is_none());
     }
 
+    /// Console-query faults and invalid approval are not treated as a pending login.
     #[test]
     fn production_boot_does_not_hide_query_faults_or_accept_invalid_approval() {
         let mut pauses = 0;
@@ -857,6 +881,7 @@ mod tests {
         );
     }
 
+    /// An action preempts an active check and reserves the next gate slot.
     #[test]
     fn actions_preempt_checks_and_reserve_the_next_slot() {
         let gate = ActionGate::default();
@@ -889,6 +914,7 @@ mod tests {
         assert!(gate.acquire(true).is_ok());
     }
 
+    /// Checks and actions are mutually exclusive, and actions cannot preempt actions.
     #[test]
     fn checks_and_actions_never_overlap_or_preempt_real_actions() {
         let gate = ActionGate::default();
@@ -904,6 +930,7 @@ mod tests {
         assert!(gate.acquire(false).is_ok());
     }
 
+    /// Stalled check cleanup has a finite wait and never permits overlapping work.
     #[test]
     fn stalled_check_cleanup_has_a_bounded_wait_without_overlap() {
         let gate = ActionGate::default();
@@ -918,6 +945,7 @@ mod tests {
         assert!(gate.acquire(false).is_ok());
     }
 
+    /// Unwinding a permit releases action occupancy.
     #[test]
     fn unwinding_releases_action_occupancy() {
         let gate = ActionGate::default();
@@ -929,6 +957,7 @@ mod tests {
         assert!(gate.acquire(true).is_ok());
     }
 
+    /// Readiness reflects both service lifecycle and journal availability.
     #[test]
     fn dispatch_readiness_tracks_service_and_journal_state() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -968,6 +997,7 @@ mod tests {
         );
     }
 
+    /// Action responses preserve privacy and accurately represent partial shredding.
     #[test]
     fn action_responses_preserve_submission_privacy_and_partial_shred_semantics() {
         assert_eq!(
@@ -1005,6 +1035,7 @@ mod tests {
         assert_eq!(report["failed_indices"], serde_json::json!([1]));
     }
 
+    /// Login state, replay checks, reauthentication and logout follow the protocol.
     #[test]
     fn connection_lifecycle_handles_login_replay_reauthentication_and_logout() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1040,6 +1071,7 @@ mod tests {
         assert!(connection.join().unwrap().is_ok());
     }
 
+    /// Health-only idle limits do not lengthen regular connection deadlines.
     #[test]
     fn health_idle_is_bounded_without_extending_regular_connections() {
         assert_eq!(
@@ -1063,6 +1095,7 @@ mod tests {
         }
     }
 
+    /// Health sessions retain status and replay checks without permitting writes.
     #[test]
     fn health_connections_are_read_only_and_keep_fresh_status_and_replay_checks() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1089,6 +1122,7 @@ mod tests {
         assert_eq!(service.journal.lock().unwrap().used(), 0);
     }
 
+    /// A restricted health session cannot dispatch actions or upgrade itself.
     #[test]
     fn health_connections_cannot_dispatch_actions_or_escalate_to_regular_login() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1127,6 +1161,7 @@ mod tests {
         }
     }
 
+    /// Connections cannot submit new work after shutdown begins.
     #[test]
     fn connection_refuses_new_work_after_service_stop() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1137,6 +1172,7 @@ mod tests {
         assert!(protocol::read_frame(&mut client, Duration::from_millis(100)).is_err());
     }
 
+    /// Oversized frames and disconnected peers are handled as invalid input.
     #[test]
     fn connection_rejects_oversized_frames_and_clean_peer_disconnects() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1153,6 +1189,7 @@ mod tests {
         assert!(service.connection(server).is_err());
     }
 
+    /// Poisoning the action gate cannot make permit cleanup admit unsafe work.
     #[test]
     fn poisoned_action_gate_stays_fail_closed_during_permit_cleanup() {
         let gate = ActionGate::default();
@@ -1167,6 +1204,7 @@ mod tests {
         assert!(matches!(gate.acquire(false), Err(Error::Denied)));
     }
 
+    /// Runtime setup refuses untrusted locks and linked journal files.
     #[test]
     fn runtime_rejects_untrusted_service_lock_and_linked_journal_files() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1193,6 +1231,7 @@ mod tests {
         assert!(journal_link.is_file());
     }
 
+    /// A socket remains in place when runtime teardown is not permitted to unlink it.
     #[test]
     fn runtime_teardown_leaves_socket_in_place_when_unlink_is_denied() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1215,6 +1254,7 @@ mod tests {
         std::fs::remove_file(socket).unwrap();
     }
 
+    /// Simulation enforces policy and rejects replayed mutation requests.
     #[test]
     fn simulated_dispatch_denies_policy_violations_and_never_replays_mutations() {
         let directory = tempfile::tempdir_in("target").unwrap();

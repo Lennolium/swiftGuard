@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-146.2%20MiB-yellow?style=flat-square" alt="App size: 146.2 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-136.4%20MiB-yellow?style=flat-square" alt="App size: 136.4 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -244,14 +244,13 @@ creates a `.pkg` installer in the `dist/` directory.
 | --- | --- | --- |
 | Add Linux support | Add more translations | Independent professional security review |
 | Expand regression coverage and improve fuzzing| Auto update/guided upgrading (currently: notifying)  | Apple Developer ID signing and notarization |
-| Improve Code Quality| Add user defined local (counter) actions   | CI/CD|
+| Improve Code Quality| Add user defined local (counter) actions   | Performance benchmarks|
 
 &nbsp;
 
 ## Security and code quality
 
-<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a> <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a> <!-- ci:coverage-quality --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46468023427"><img src="https://img.shields.io/badge/Coverage-91.9%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 91.9 percent"></a><!-- /ci:coverage-quality --> <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard?utm_source=gh&amp;utm_medium=referral&amp;utm_content=&amp;utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/bf661c0886f84827a19e198e617f2206" alt="Codacy code quality grade"></a>
 
 <!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->

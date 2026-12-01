@@ -1,3 +1,5 @@
+//! Validate and operate on selected filesystem trees through file descriptors.
+
 use crate::policy::{MAX_SELECTED_PATHS, Policy, normal_absolute};
 use crate::{Error, Result, logging};
 use serde::{Deserialize, Serialize};
@@ -16,12 +18,14 @@ use std::time::{Duration, Instant};
 mod quarantine;
 use quarantine::Quarantine;
 
+/// Bound filesystem verification to a deadline and service stop signal.
 pub(crate) struct Verification<'a> {
     pub(crate) deadline: Instant,
     pub(crate) stop: &'a AtomicBool,
 }
 
 impl Verification<'_> {
+    /// Fail closed when verification is cancelled or expires.
     pub(crate) fn check(&self) -> Result<()> {
         if self.stop.load(Ordering::Acquire) || Instant::now() >= self.deadline {
             return Err(Error::Denied);
@@ -30,10 +34,12 @@ impl Verification<'_> {
     }
 }
 
+/// Reject embedded NUL bytes before passing a filename to libc.
 fn c_name(name: &OsStr) -> Result<CString> {
     CString::new(name.as_bytes()).map_err(|_| Error::Invalid)
 }
 
+/// Open relative to a live directory without following the final symlink.
 pub(crate) fn open_at(parent: &File, name: &OsStr, flags: i32, mode: u32) -> Result<File> {
     let name = c_name(name)?;
     // SAFETY: CString and parent descriptor remain valid; openat returns an owned descriptor.
@@ -52,6 +58,7 @@ pub(crate) fn open_at(parent: &File, name: &OsStr, flags: i32, mode: u32) -> Res
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
+/// Open an absolute path component by component, optionally verifying ownership.
 pub(crate) fn open_absolute(
     path: &Path,
     directory: bool,
@@ -60,6 +67,7 @@ pub(crate) fn open_absolute(
     open_absolute_checked(path, directory, trusted_owner, None)
 }
 
+/// Traverse without following symlinks and honor an optional verification deadline.
 fn open_absolute_checked(
     path: &Path,
     directory: bool,
@@ -98,6 +106,7 @@ fn open_absolute_checked(
     Ok(parent)
 }
 
+/// Require trusted ownership and reject group, world and ACL write access.
 fn trusted(file: &File, owner: u32, verification: Option<&Verification<'_>>) -> Result<()> {
     let metadata = file.metadata()?;
     if metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
@@ -106,18 +115,27 @@ fn trusted(file: &File, owner: u32, verification: Option<&Verification<'_>>) -> 
     no_write_acl(file, verification)
 }
 
+/// Reject ACL allow entries granting write-like permissions to any principal.
 pub(crate) fn no_write_acl(file: &File, verification: Option<&Verification<'_>>) -> Result<()> {
     use std::ffi::c_void;
     unsafe extern "C" {
+        /// Obtain the extended ACL associated with a file descriptor.
         fn acl_get_fd_np(fd: i32, kind: u32) -> *mut c_void;
+        /// Iterate the entries in an open ACL.
         fn acl_get_entry(acl: *mut c_void, id: i32, entry: *mut *mut c_void) -> i32;
+        /// Read the allow or deny tag of an ACL entry.
         fn acl_get_tag_type(entry: *mut c_void, tag: *mut u32) -> i32;
+        /// Borrow the permission set of an ACL entry.
         fn acl_get_permset(entry: *mut c_void, set: *mut *mut c_void) -> i32;
+        /// Test a permission bit in a borrowed ACL permission set.
         fn acl_get_perm_np(set: *mut c_void, permission: u32) -> i32;
+        /// Release an ACL returned by the native ACL API.
         fn acl_free(acl: *mut c_void) -> i32;
     }
+    /// Own the extended ACL returned for an open file descriptor.
     struct Acl(*mut c_void);
     impl Drop for Acl {
+        /// Release the ACL obtained from the file descriptor.
         fn drop(&mut self) {
             // SAFETY: This ACL is owned by a successful acl_get_fd_np.
             unsafe {
@@ -183,6 +201,7 @@ pub(crate) fn no_write_acl(file: &File, verification: Option<&Verification<'_>>)
     Ok(())
 }
 
+/// Remove a named file or directory relative to the validated parent descriptor.
 pub(crate) fn unlink_at(parent: &File, name: &OsStr, directory: bool) -> Result<()> {
     let name = c_name(name)?;
     // SAFETY: Parent descriptor and NUL-terminated name are valid throughout unlinkat.
@@ -199,10 +218,12 @@ pub(crate) fn unlink_at(parent: &File, name: &OsStr, directory: bool) -> Result<
     Ok(())
 }
 
+/// Enumerate at most the specified number of entries from an open directory.
 fn names(directory: &File, limit: usize) -> Result<Vec<OsString>> {
     names_checked(directory, limit, None)
 }
 
+/// Enumerate bounded directory entries while honoring optional cancellation.
 fn names_checked(
     directory: &File,
     limit: usize,
@@ -215,8 +236,10 @@ fn names_checked(
         return Err(std::io::Error::last_os_error().into());
     }
     std::mem::forget(duplicate);
+    /// Own the directory stream created from a duplicated descriptor.
     struct Directory(*mut libc::DIR);
     impl Drop for Directory {
+        /// Close the directory stream and its owned descriptor.
         fn drop(&mut self) {
             // SAFETY: This unique DIR pointer came from a successful fdopendir.
             unsafe {
@@ -270,6 +293,7 @@ pub fn immutable_installation(path: &Path) -> Result<()> {
     )
 }
 
+/// Validate the root-owned installation tree within the caller's deadline.
 pub(crate) fn immutable_installation_checked(
     path: &Path,
     verification: &Verification<'_>,
@@ -277,6 +301,7 @@ pub(crate) fn immutable_installation_checked(
     verification.check()?;
     let file = open_absolute_checked(path, false, Some(0), Some(verification))?;
     let mut remaining = 100_000;
+    /// Recursively validate ownership, permissions, ACLs, types and link counts.
     fn check(
         file: File,
         remaining: &mut usize,
@@ -310,6 +335,7 @@ pub(crate) fn immutable_installation_checked(
     check(file, &mut remaining, 0, verification)
 }
 
+/// Keep open descriptors and original identity for one preflighted filesystem entry.
 struct Node {
     file: File,
     parent: File,
@@ -317,6 +343,7 @@ struct Node {
     original: Metadata,
 }
 
+/// Enforce aggregate entry and byte limits across one filesystem operation.
 #[derive(Clone, Copy)]
 struct ResourceBudget {
     entries: usize,
@@ -324,6 +351,7 @@ struct ResourceBudget {
 }
 
 impl From<&Policy> for ResourceBudget {
+    /// Initialize the shared resource budget from policy ceilings.
     fn from(policy: &Policy) -> Self {
         Self {
             entries: policy.max_entries,
@@ -332,10 +360,12 @@ impl From<&Policy> for ResourceBudget {
     }
 }
 
+/// Compare filesystem identity by device and inode.
 fn same(left: &Metadata, right: &Metadata) -> bool {
     left.dev() == right.dev() && left.ino() == right.ino()
 }
 
+/// Require user ownership and reject nonregular or multiply linked files.
 fn check_owner(metadata: &Metadata, uid: u32) -> Result<()> {
     if metadata.uid() != uid
         || (!metadata.is_dir() && (!metadata.is_file() || metadata.nlink() != 1))
@@ -345,6 +375,7 @@ fn check_owner(metadata: &Metadata, uid: u32) -> Result<()> {
     Ok(())
 }
 
+/// Hold bounded, descriptor-backed preflight state for a selected batch.
 struct Plan<'a> {
     policy: &'a Policy,
     budget: ResourceBudget,
@@ -359,6 +390,7 @@ struct Plan<'a> {
 }
 
 impl Plan<'_> {
+    /// Validate and record a subtree, subject to identity, scope and resource limits.
     fn visit(
         &mut self,
         parent: File,
@@ -458,6 +490,7 @@ impl Plan<'_> {
     }
 }
 
+/// Check effective write and search access, including ACL enforcement.
 fn writable_directory(directory: &File) -> Result<()> {
     // SAFETY: faccessat checks the live directory with the worker's effective credentials, including ACLs.
     if unsafe {
@@ -474,6 +507,7 @@ fn writable_directory(directory: &File) -> Result<()> {
     Ok(())
 }
 
+/// Detect identity, size or timestamp changes since the expected snapshot.
 fn stable(expected: &Metadata, current: &Metadata) -> bool {
     same(expected, current)
         && expected.len() == current.len()
@@ -483,6 +517,7 @@ fn stable(expected: &Metadata, current: &Metadata) -> bool {
         && expected.ctime_nsec() == current.ctime_nsec()
 }
 
+/// Recheck ownership, open-descriptor identity and expected file metadata.
 fn verify(node: &Node, uid: u32, expected: &Metadata) -> Result<()> {
     let metadata = node.file.metadata()?;
     check_owner(&metadata, uid)?;
@@ -502,6 +537,7 @@ fn verify(node: &Node, uid: u32, expected: &Metadata) -> Result<()> {
     Ok(())
 }
 
+/// Preflight a complete selection with locks and the policy deadline.
 fn preflight<'a>(policy: &'a Policy, paths: &[String]) -> Result<Plan<'a>> {
     preflight_until(
         policy,
@@ -513,6 +549,7 @@ fn preflight<'a>(policy: &'a Policy, paths: &[String]) -> Result<Plan<'a>> {
     )
 }
 
+/// Preflight a selection using the supplied resource budget and deadline.
 fn preflight_until<'a>(
     policy: &'a Policy,
     paths: &[String],
@@ -524,6 +561,7 @@ fn preflight_until<'a>(
     preflight_until_scoped(policy, paths, budget, lock, best_effort, deadline, None)
 }
 
+/// Bind selected paths to optional mount identities and validate all planned nodes.
 fn preflight_until_scoped<'a>(
     policy: &'a Policy,
     paths: &[String],
@@ -586,6 +624,7 @@ fn preflight_until_scoped<'a>(
     Ok(plan)
 }
 
+/// Overwrite the validated file and verify the final pass without changing its size.
 fn overwrite(
     node: &Node,
     uid: u32,
@@ -646,6 +685,7 @@ pub fn shred(policy: &Policy, paths: &[String]) -> Result<()> {
     execute_plan(preflight(policy, paths)?)
 }
 
+/// Treat an expired mutation deadline as an uncertain outcome.
 fn check_deadline(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
         return Err(Error::Unknown);
@@ -653,6 +693,7 @@ fn check_deadline(deadline: Instant) -> Result<()> {
     Ok(())
 }
 
+/// Execute a preflighted plan and attempt quarantine recovery after failure.
 fn execute_plan(mut plan: Plan<'_>) -> Result<()> {
     let mut quarantines = Vec::new();
     let result = execute_claimed_plan(&mut plan, &mut quarantines);
@@ -671,6 +712,7 @@ fn execute_plan(mut plan: Plan<'_>) -> Result<()> {
     result
 }
 
+/// Claim selected roots before overwriting and removing their validated contents.
 fn execute_claimed_plan(plan: &mut Plan<'_>, quarantines: &mut Vec<Quarantine>) -> Result<()> {
     let policy = plan.policy;
     for index in &plan.roots {
@@ -760,6 +802,7 @@ pub struct ShredReport {
     pub failure_reasons: Vec<String>,
 }
 
+/// Reduce detailed errors to a sanitized per-target failure category.
 fn shred_failure_reason(error: &Error) -> &'static str {
     match error {
         Error::Context { source, .. } => shred_failure_reason(source),
@@ -773,17 +816,18 @@ fn shred_failure_reason(error: &Error) -> &'static str {
     }
 }
 
+/// Derive a node's current parent path from its open descriptor.
 fn node_path(node: &Node) -> Result<std::path::PathBuf> {
-    let mut bytes = [0i8; 1024];
+    let mut bytes = [0u8; 1024];
     // SAFETY: F_GETPATH fills a MAXPATHLEN-sized buffer for the live directory descriptor.
     if unsafe { libc::fcntl(node.parent.as_raw_fd(), libc::F_GETPATH, bytes.as_mut_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    // SAFETY: Successful F_GETPATH returns a NUL-terminated path.
-    let bytes = unsafe { CStr::from_ptr(bytes.as_ptr()) }.to_bytes();
+    let bytes = crate::bounded_c_string(&bytes)?.to_bytes();
     Ok(Path::new(OsStr::from_bytes(bytes)).join(&node.name))
 }
 
+/// Reserve part of the action budget for reporting the worker outcome.
 fn shred_deadline(start: Instant, policy: &Policy) -> Instant {
     start + Duration::from_secs(policy.action_timeout_seconds.saturating_sub(1))
 }
@@ -922,6 +966,7 @@ pub fn permissions(policy: &Policy, paths: &[String]) -> Result<()> {
     permissions_scoped(policy, paths, None)
 }
 
+/// Probe fixed protected directories without reading or enumerating their contents.
 pub(crate) fn privacy_access(home: &Path) -> &'static str {
     // Fixed protected directories only; never enumerate or read their data.
     for (index, relative) in ["Library/Safari", "Library/Mail", "Library/Messages"]
@@ -979,6 +1024,7 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// Privacy probing opens the designated directory without reading its contents.
     #[test]
     fn privacy_probe_opens_only_fixed_directory_without_reading_contents() {
         let home = tempfile::tempdir().unwrap();
@@ -995,6 +1041,7 @@ mod tests {
         assert_eq!(privacy_access(&root), "unavailable");
     }
 
+    /// Fixed fallback locations can be probed without reading protected data.
     #[test]
     fn privacy_probe_uses_fixed_protected_fallbacks_without_reading_data() {
         for relative in ["Library/Mail", "Library/Messages"] {
@@ -1012,6 +1059,7 @@ mod tests {
         }
     }
 
+    /// A denied protected location is not masked by an accessible fallback.
     #[test]
     fn privacy_probe_does_not_bypass_denial_using_an_accessible_fallback() {
         use std::os::unix::fs::PermissionsExt;
@@ -1026,6 +1074,7 @@ mod tests {
         assert_eq!(result, "denied");
     }
 
+    /// Shredding leaves time within the policy budget for reporting its result.
     #[test]
     fn shred_work_deadline_reserves_reporting_time_from_policy_budget() {
         let mut policy: Policy = serde_json::from_str(include_str!(
@@ -1042,6 +1091,7 @@ mod tests {
         }
     }
 
+    /// Installation verification stops when work expires or is cancelled.
     #[test]
     fn installation_verification_rejects_expired_or_cancelled_work() {
         let directory = tempfile::tempdir_in("target").unwrap();
@@ -1061,6 +1111,7 @@ mod tests {
         assert!(names_checked(&file, 100, Some(&cancelled)).is_err());
     }
 
+    /// Recovery reports a name conflict without replacing either file.
     #[test]
     fn explicit_quarantine_recovery_reports_conflicts_without_replacement() {
         let (_directory, policy, path) = fixture();
@@ -1072,6 +1123,7 @@ mod tests {
         assert!(open_at(&quarantine.directory, OsStr::new("item"), libc::O_RDONLY, 0).is_ok());
     }
 
+    /// Create a non-root scoped policy and a populated synthetic target file.
     fn fixture() -> (tempfile::TempDir, Policy, String) {
         let directory =
             tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
@@ -1088,6 +1140,7 @@ mod tests {
         (directory, policy, path.to_str().unwrap().to_owned())
     }
 
+    /// File mutations after preflight are detected before the file is claimed.
     #[test]
     fn append_or_same_size_mutation_after_preflight_fails_before_claiming() {
         for append in [true, false] {
@@ -1105,6 +1158,7 @@ mod tests {
         }
     }
 
+    /// Older modification dates do not cause a destructive permission probe.
     #[test]
     fn permission_preflight_accepts_old_dated_files_without_changing_content() {
         let (_directory, policy, path) = fixture();
@@ -1123,6 +1177,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
+    /// A later content change does not retroactively invalidate a completed check.
     #[test]
     fn later_content_changes_do_not_invalidate_an_earlier_permission_check() {
         let (_directory, policy, path) = fixture();
@@ -1134,6 +1189,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"edited after GUI selection");
     }
 
+    /// A replacement at the original path is neither overwritten nor unlinked.
     #[test]
     fn replacement_at_the_original_name_is_not_overwritten_or_unlinked() {
         let (directory, policy, path) = fixture();
@@ -1156,6 +1212,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
+    /// Random source that modifies the target while overwrite is in progress.
     struct MutatingRandom {
         writer: File,
         calls: usize,
@@ -1163,6 +1220,7 @@ mod tests {
     }
 
     impl Read for MutatingRandom {
+        /// Supply fixture bytes and inject a concurrent target mutation.
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             self.calls += 1;
             if self.append && self.calls == 1 {
@@ -1175,6 +1233,7 @@ mod tests {
         }
     }
 
+    /// Concurrent growth or modification during overwrite is reported as uncertain.
     #[test]
     fn growth_and_same_size_modification_during_overwrite_are_unknown_not_completed() {
         for append in [true, false] {
@@ -1201,6 +1260,7 @@ mod tests {
         }
     }
 
+    /// Rollback restores the original name only when no replacement would be lost.
     #[test]
     fn rollback_restores_the_original_name_but_never_replaces_new_data() {
         for conflict in [true, false] {
@@ -1222,6 +1282,7 @@ mod tests {
         }
     }
 
+    /// An existing cooperative lock causes a bounded failure rather than a wait.
     #[test]
     fn cooperative_locks_fail_closed_instead_of_waiting() {
         let (_directory, policy, path) = fixture();
@@ -1229,6 +1290,7 @@ mod tests {
         assert!(matches!(preflight(&policy, &[path]), Err(Error::Busy)));
     }
 
+    /// Extended ACLs are considered when checking installation write access.
     #[test]
     fn extended_acls_cannot_bypass_installation_write_checks() {
         let (_directory, _policy, path) = fixture();
@@ -1252,6 +1314,7 @@ mod tests {
         assert!(matches!(no_write_acl(&file, None), Err(Error::Denied)));
     }
 
+    /// A system executable satisfies ancestor ownership and ACL safety checks.
     #[test]
     fn system_executable_satisfies_root_ancestor_and_acl_checks() {
         open_absolute(Path::new("/usr/bin/true"), false, Some(0)).unwrap();

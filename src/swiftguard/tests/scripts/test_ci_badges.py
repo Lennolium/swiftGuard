@@ -8,8 +8,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-30"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 import json
@@ -39,6 +39,7 @@ class CIBadgeTests(unittest.TestCase):
         self.readme = root / "README.md"
         self.readme.write_text(
             "<!-- ci:coverage -->old<!-- /ci:coverage -->\n"
+            "<!-- ci:coverage-quality -->old<!-- /ci:coverage-quality -->\n"
             "<!-- ci:analysis -->old<!-- /ci:analysis -->\n"
             "<!-- ci:date -->old<!-- /ci:date -->\n"
         )
@@ -93,6 +94,7 @@ class CIBadgeTests(unittest.TestCase):
         self.assertTrue(self.refresh())
         text = self.readme.read_text()
         self.assertIn("Coverage-86.7%25", text)
+        self.assertEqual(text.count("Coverage-86.7%25"), 2)
         self.assertIn("Trivy-2%20findings-yellow", text)
         self.assertIn("Semgrep-passing-brightgreen", text)
         self.assertIn("Ruff%20sec-passing-brightgreen", text)
@@ -128,6 +130,34 @@ class CIBadgeTests(unittest.TestCase):
         self.scans.write_text('{"Semgrep": 0, "Semgrep": 1}')
         with self.assertRaisesRegex(ValueError, "Duplicate report key"):
             self.refresh()
+
+    def test_quality_badges_share_a_line_and_coverage_snapshot(self) -> None:
+        """
+        Keep both README coverage badges synchronized in the badge row.
+
+        :return: None.
+        :rtype: None
+        """
+
+        root = Path(__file__).resolve().parents[4]
+        for name in ("README.md", "README.de.md"):
+            with self.subTest(readme=name):
+                text = (root / name).read_text(encoding="utf-8")
+                row = next(
+                    line
+                    for line in text.splitlines()
+                    if "ci:coverage-quality" in line
+                )
+                self.assertIn("CI%20checks", row)
+                self.assertIn("label=CodeQL", row)
+                self.assertIn("app.codacy.com/project/badge/Grade/", row)
+                top = text.split("<!-- ci:coverage -->", 1)[1].split(
+                    "<!-- /ci:coverage -->", 1
+                )[0]
+                quality = row.split("<!-- ci:coverage-quality -->", 1)[
+                    1
+                ].split("<!-- /ci:coverage-quality -->", 1)[0]
+                self.assertEqual(top, quality)
 
     def test_validate_both_readmes_before_writing(self) -> None:
         """

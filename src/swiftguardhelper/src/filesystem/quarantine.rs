@@ -1,3 +1,5 @@
+//! Claim selected entries in a private quarantine before destructive operations.
+
 use super::{Node, c_name, open_at, same, unlink_at, verify};
 use crate::{Error, Result, logging};
 use std::ffi::{OsStr, OsString};
@@ -6,6 +8,7 @@ use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 
+/// Generate an unpredictable single-component quarantine directory name.
 fn random_name() -> Result<OsString> {
     let mut random = [0; 16];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
@@ -13,6 +16,7 @@ fn random_name() -> Result<OsString> {
     Ok(OsString::from(format!(".swiftguard-quarantine-{suffix}")))
 }
 
+/// Move an entry relative to open directories without replacing a destination.
 fn rename_exclusive(from: &File, name: &OsStr, to: &File, destination: &OsStr) -> Result<()> {
     let name = c_name(name)?;
     let destination = c_name(destination)?;
@@ -32,6 +36,7 @@ fn rename_exclusive(from: &File, name: &OsStr, to: &File, destination: &OsStr) -
     Ok(())
 }
 
+/// Own a claimed entry and retain the information needed for safe recovery.
 pub(super) struct Quarantine {
     parent: File,
     original_name: OsString,
@@ -42,6 +47,7 @@ pub(super) struct Quarantine {
 }
 
 impl Quarantine {
+    /// Revalidate and claim the selected entry without replacing other files.
     pub(super) fn claim(node: &mut Node, uid: u32) -> Result<Self> {
         verify(node, uid, &node.original)?;
         let name = random_name()?;
@@ -104,6 +110,7 @@ impl Quarantine {
         Ok(quarantine)
     }
 
+    /// Remove the verified empty quarantine directory and sync its parent.
     pub(super) fn finish(&mut self) -> Result<()> {
         let entry = open_at(
             &self.parent,
@@ -120,6 +127,7 @@ impl Quarantine {
         Ok(())
     }
 
+    /// Restore the original entry only if its identity and destination are safe.
     pub(super) fn recover(&mut self) -> Result<()> {
         if !self.active {
             return Ok(());
@@ -151,6 +159,7 @@ impl Quarantine {
 }
 
 impl Drop for Quarantine {
+    /// Attempt recovery on scope exit and log conflicts requiring intervention.
     fn drop(&mut self) {
         if self.active && self.recover().is_err() {
             logging::event("quarantine_recovery_failed_recovery_required");
@@ -163,6 +172,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    /// Create a descriptor-bound synthetic file and return its owning UID.
     fn fixture() -> (tempfile::TempDir, Node, u32) {
         let directory =
             tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
@@ -181,6 +191,7 @@ mod tests {
         (directory, node, uid)
     }
 
+    /// Repeating recovery preserves the original name and bytes.
     #[test]
     fn successful_recovery_is_idempotent_and_preserves_bytes() {
         let (directory, mut node, uid) = fixture();
@@ -196,6 +207,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
+    /// A substituted quarantine item cannot be restored as the original file.
     #[test]
     fn replacement_item_is_never_restored_as_the_original() {
         let (directory, mut node, uid) = fixture();
@@ -212,6 +224,7 @@ mod tests {
         );
     }
 
+    /// Recovery rejects a symlink without following its target.
     #[test]
     fn symlink_recovery_failure_does_not_follow_the_target() {
         let (directory, mut node, uid) = fixture();
@@ -224,6 +237,7 @@ mod tests {
         assert!(!directory.path().join("selected").exists());
     }
 
+    /// Finalization refuses a quarantine directory replaced after claiming.
     #[test]
     fn finish_refuses_a_replaced_quarantine_directory() {
         let (directory, mut node, uid) = fixture();
@@ -241,6 +255,7 @@ mod tests {
         );
     }
 
+    /// Exclusive rename cannot overwrite an existing destination or use invalid names.
     #[test]
     fn exclusive_rename_refuses_invalid_names_and_existing_destinations() {
         let (directory, node, uid) = fixture();

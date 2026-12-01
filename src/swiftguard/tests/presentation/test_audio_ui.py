@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication, QVBoxLayout
 
 from core.exceptions import (
@@ -109,7 +109,7 @@ class AudioInterfaceTests(unittest.TestCase):
         self.assertIsNone(decode_preferences(document).countdown_volume)
         document["Redesign"].pop("countdown_volume")
         self.assertIsNone(decode_preferences(document).countdown_volume)
-        for value in (0, 1, 50, 100):
+        for value in range(10, 101, 10):
             document["Redesign"]["countdown_volume"] = value
             self.assertEqual(
                 decode_preferences(document).countdown_volume, value
@@ -118,6 +118,9 @@ class AudioInterfaceTests(unittest.TestCase):
                 replace(Preferences(), countdown_volume=value)
             )
             self.assertEqual(encoded["countdown_volume"], value)
+        for value in (0, 1, 57, 99):
+            document["Redesign"]["countdown_volume"] = value
+            self.assertIsNone(decode_preferences(document).countdown_volume)
         for invalid in (-1, 101, True, 50.0, "50", [], {}):
             document["Redesign"]["countdown_volume"] = invalid
             with self.subTest(value=invalid), self.assertRaises(ValueError):
@@ -575,9 +578,9 @@ class AudioInterfaceTests(unittest.TestCase):
             window.close()
             window.deleteLater()
 
-    def test_countdown_sound_checkbox_is_left_aligned(self) -> None:
+    def test_countdown_sound_and_volume_alignment(self) -> None:
         """
-        Keep the sound setting aligned to the left of its timing column.
+        Center the sound group and align its two controls on the left.
 
         :return: None.
         :rtype: None
@@ -589,14 +592,51 @@ class AudioInterfaceTests(unittest.TestCase):
             parent = checkbox.parentWidget()
             self.assertIsNotNone(parent)
             assert parent is not None
-            layouts = parent.findChildren(QVBoxLayout)
-            rows = [
-                layout.itemAt(layout.indexOf(checkbox))
-                for layout in layouts
-                if layout.indexOf(checkbox) >= 0
-            ]
-            self.assertEqual(len(rows), 1)
-            self.assertTrue(rows[0].alignment() & Qt.AlignmentFlag.AlignLeft)
+            layout = parent.layout()
+            self.assertIsInstance(layout, QVBoxLayout)
+            assert isinstance(layout, QVBoxLayout)
+            self.assertTrue(
+                layout.itemAt(layout.indexOf(checkbox)).alignment()
+                & Qt.AlignmentFlag.AlignLeft
+            )
+            self.assertTrue(
+                layout.itemAt(
+                    layout.indexOf(window.countdown_volume)
+                ).alignment()
+                & Qt.AlignmentFlag.AlignLeft
+            )
+            outer = next(
+                item
+                for item in parent.parentWidget().findChildren(QVBoxLayout)
+                if item.indexOf(parent) >= 0
+            )
+            self.assertTrue(
+                outer.itemAt(outer.indexOf(parent)).alignment()
+                & Qt.AlignmentFlag.AlignHCenter
+            )
+            window.show()
+            window.reveal_box("responses")
+            checkbox.setChecked(True)
+            for language in ("en", "de"):
+                with self.subTest(language=language):
+                    window.languages.set_language(language)
+                    self.app.processEvents()
+                    ring = window.grace_ring
+                    ring_x = ring.mapToGlobal(QPoint(0, 0)).x()
+                    checkbox_x = checkbox.mapToGlobal(QPoint(0, 0)).x()
+                    volume_x = window.countdown_volume.mapToGlobal(
+                        QPoint(0, 0)
+                    ).x()
+                    self.assertLessEqual(
+                        abs(
+                            2 * ring_x
+                            + ring.width()
+                            - 2 * checkbox_x
+                            - checkbox.width()
+                        ),
+                        2,
+                    )
+                    self.assertEqual(checkbox_x, volume_x)
         finally:
             window.close()
             window.model.history_writer.worker_thread.join(timeout=2)
@@ -618,11 +658,18 @@ class AudioInterfaceTests(unittest.TestCase):
             self.assertTrue(window.countdown_volume.isHidden())
             window.countdown_sound.setChecked(True)
             self.assertFalse(window.countdown_volume.isHidden())
+            self.assertEqual(
+                [
+                    window.countdown_volume.itemData(i)
+                    for i in range(window.countdown_volume.count())
+                ],
+                [-1, *range(10, 101, 10)],
+            )
             window.countdown_volume.setCurrentIndex(
-                window.countdown_volume.findData(75)
+                window.countdown_volume.findData(70)
             )
             self.assertEqual(
-                window.session.preferences.preferences.countdown_volume, 75
+                window.session.preferences.preferences.countdown_volume, 70
             )
             window.countdown_volume.setCurrentIndex(
                 window.countdown_volume.findData(-1)

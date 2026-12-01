@@ -26,6 +26,11 @@ mod trust;
 
 use std::io;
 
+/// Read a NUL-terminated native string without searching beyond its buffer.
+pub(crate) fn bounded_c_string(bytes: &[u8]) -> Result<&std::ffi::CStr> {
+    std::ffi::CStr::from_bytes_until_nul(bytes).map_err(|_| Error::Denied)
+}
+
 #[derive(Debug, thiserror::Error)]
 /// Internal failures with sanitized protocol classifications.
 pub enum Error {
@@ -220,8 +225,22 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bounded native strings accept arbitrary bytes but require a terminator.
+    #[test]
+    fn bounded_c_string_requires_a_terminator_within_the_buffer() {
+        assert_eq!(
+            bounded_c_string(b"hello\0ignored").unwrap().to_bytes(),
+            b"hello"
+        );
+        assert_eq!(bounded_c_string(b"\xff\0").unwrap().to_bytes(), b"\xff");
+        assert_eq!(bounded_c_string(b"\0").unwrap().to_bytes(), b"");
+        assert!(bounded_c_string(b"unterminated").is_err());
+        assert!(bounded_c_string(b"").is_err());
+    }
     use std::error::Error as _;
 
+    /// Diagnostic context retains both failure classification and underlying cause.
     #[test]
     fn diagnostic_context_preserves_failure_classification_and_cause() {
         let error = Error::Denied.context("peer_runtime_flags");
@@ -244,6 +263,7 @@ mod tests {
         assert!(error.diagnostic().contains("errno=13"));
     }
 
+    /// Contextual errors retain causes without exposing sensitive details.
     #[test]
     fn contextual_errors_preserve_causes_without_exposing_sensitive_details() {
         let error = Error::ContextIo {
@@ -259,6 +279,7 @@ mod tests {
         assert_eq!(error.phase(), Some("worker_report_read"));
     }
 
+    /// JSON errors preserve their source and pre-mutation certainty.
     #[test]
     fn json_errors_keep_source_and_pre_mutation_classification() {
         let source = serde_json::from_slice::<serde_json::Value>(b"{").unwrap_err();
@@ -272,6 +293,7 @@ mod tests {
         assert!(!error.uncertain());
     }
 
+    /// Uncertain worker failures retain sanitized diagnostic information.
     #[test]
     fn uncertain_worker_failures_preserve_sanitized_diagnostics() {
         for (error, expected) in [

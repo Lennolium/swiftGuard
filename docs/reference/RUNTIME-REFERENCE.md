@@ -233,8 +233,11 @@ Countdown playback prefers a separately addressable built-in speaker without
 changing the system's default output. If it cannot identify one, it uses the
 default output; wired headphones may therefore still receive the sound.
 The default **Keep system volume** setting does not change volume or mute.
-An explicitly selected level temporarily changes the chosen output's master
-volume and mute, affecting other audio on that output as well. The setting is
+The other choices are 10% through 100% in ten-percent steps. Previously saved
+levels outside those choices are read as **Keep system volume** and normalized
+when settings are next saved. An explicitly selected level temporarily changes
+the chosen output's master volume and mute, affecting other audio on that output
+as well. The setting is
 applied at the next countdown. Controls unavailable on a device are logged and
 playback continues without the override.
 

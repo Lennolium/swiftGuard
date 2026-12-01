@@ -18,6 +18,7 @@ const MAX_CONFIG_BYTES: u64 = 4096;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Administrator-approved identity pins and the authorized service account.
 pub(crate) struct Trust {
     version: u32,
     app_profile: String,
@@ -28,10 +29,12 @@ pub(crate) struct Trust {
 }
 
 impl Trust {
+    /// Load trust only from the fixed production configuration path.
     pub(crate) fn load() -> Result<Self> {
         Self::load_path(Path::new(CONFIG))
     }
 
+    /// Open a protected trust file without following links and validate its contents.
     fn load_path(path: &Path) -> Result<Self> {
         // Includes no-follow traversal, protected ancestors and write-ACL checks.
         let mut file = crate::filesystem::open_absolute(path, false, Some(0))?;
@@ -46,6 +49,7 @@ impl Trust {
         Self::decode(&Self::read_config(&mut file)?)
     }
 
+    /// Reject malformed records and pins outside the fixed production profile.
     fn decode(bytes: &[u8]) -> Result<Self> {
         if bytes.len() as u64 > MAX_CONFIG_BYTES {
             return Err(Error::Capacity);
@@ -67,6 +71,7 @@ impl Trust {
         Ok(trust)
     }
 
+    /// Require a bounded root-owned regular file with one link and no write access.
     fn validate_metadata(
         is_file: bool,
         uid: u32,
@@ -80,12 +85,14 @@ impl Trust {
         Ok(())
     }
 
+    /// Read at most one byte beyond the limit so oversized records can be rejected.
     fn read_config(reader: &mut impl Read) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         reader.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes)?;
         Ok(bytes)
     }
 
+    /// Construct the app identity pinned by the administrator's trust record.
     pub(crate) fn identity(&self) -> Identity {
         Identity::PinnedCode {
             cdhash: self.app_cdhash.clone(),
@@ -93,10 +100,12 @@ impl Trust {
         }
     }
 
+    /// Return the console user authorized to connect to the production service.
     pub(crate) fn service_uid(&self) -> u32 {
         self.service_uid
     }
 
+    /// Verify the running helper path, protected installation and pinned app.
     pub(crate) fn verify_installation(&self) -> Result<()> {
         if std::env::current_exe()? != self.helper_binary {
             return Err(Error::Denied);
@@ -105,6 +114,7 @@ impl Trust {
         crate::identity::validate_installation(&self.app_bundle, &self.app_cdhash)
     }
 
+    /// Require production policy identity and UID to match the trusted pins.
     pub(crate) fn verify_policy(&self, policy: &Policy) -> Result<()> {
         policy.require_production()?;
         match &policy.identity {
@@ -126,10 +136,12 @@ mod tests {
     use serde_json::json;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
+    /// Produce a valid pinned trust configuration for mutation-based tests.
     fn config() -> serde_json::Value {
         json!({"version":2,"app_profile":"certificate_pinned_v1","app_bundle":APP,"app_cdhash":"a".repeat(40),"helper_binary":HELPER,"service_uid":501})
     }
 
+    /// Trust pins cannot redirect executable paths or expand production policy.
     #[test]
     fn strict_pins_cannot_select_paths_or_widen_policy() {
         assert!(Trust::decode(&serde_json::to_vec(&config()).unwrap()).is_ok());
@@ -183,6 +195,7 @@ mod tests {
         assert!(Trust::decode(&serde_json::to_vec(&old).unwrap()).is_err());
     }
 
+    /// The approved service UID must agree with the production policy.
     #[test]
     fn approved_service_uid_must_match_production_policy() {
         let trust = Trust::decode(&serde_json::to_vec(&config()).unwrap()).unwrap();
@@ -213,6 +226,7 @@ mod tests {
         assert!(trust.verify_policy(&policy).is_err());
     }
 
+    /// Configuration metadata must identify a root-owned single-link regular file.
     #[test]
     fn config_metadata_require_root_owned_single_link_regular_file() {
         assert!(Trust::validate_metadata(true, 0, 0o600, 1, 128).is_ok());
@@ -233,6 +247,7 @@ mod tests {
         }
     }
 
+    /// Bounded configuration reads propagate errors from the underlying reader.
     #[test]
     fn bounded_config_reads_propagate_io_failures() {
         let input = serde_json::to_vec(&config()).unwrap();
@@ -244,8 +259,10 @@ mod tests {
         assert_eq!(bytes.len(), MAX_CONFIG_BYTES as usize + 1);
         assert!(matches!(Trust::decode(&bytes), Err(Error::Capacity)));
 
+        /// Simulate an input source that fails before yielding configuration bytes.
         struct FailedReader;
         impl Read for FailedReader {
+            /// Propagate a synthetic I/O failure to the configuration loader.
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
                 Err(std::io::ErrorKind::PermissionDenied.into())
             }
@@ -253,6 +270,7 @@ mod tests {
         assert!(Trust::read_config(&mut FailedReader).is_err());
     }
 
+    /// User-owned, read-only and symlink configurations are not trusted.
     #[test]
     fn user_owned_read_only_and_symlink_configs_are_not_trusted() {
         // A non-root owner never becomes trusted just by removing write permissions.

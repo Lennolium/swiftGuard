@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.34"
-__date__ = "2026-11-29"
+__build__ = "2026.36"
+__date__ = "2026-12-01"
 __status__ = "Development"
 
 
@@ -202,12 +202,18 @@ def build_responses(window: SwiftGuardWindow) -> None:
     window.countdown_sound.setChecked(
         window.session.preferences.preferences.countdown_sound
     )
-    timing.addWidget(window.countdown_sound, 0, Qt.AlignmentFlag.AlignLeft)
+    sound_group = QWidget()
+    sound_layout = QVBoxLayout(sound_group)
+    sound_layout.setContentsMargins(0, 0, 0, 0)
+    sound_layout.setSpacing(6)
+    sound_layout.addWidget(
+        window.countdown_sound, 0, Qt.AlignmentFlag.AlignLeft
+    )
     window.countdown_volume = DesignComboBox(window)
     window.countdown_volume.addItem(
         QT_TRANSLATE_NOOP("swiftGuard", "Keep system volume"), -1
     )
-    for level in range(101):
+    for level in range(10, 101, 10):
         window.countdown_volume.addItem(f"{level}%", level)
     selected = window.session.preferences.preferences.countdown_volume
     window.countdown_volume.setCurrentIndex(
@@ -229,7 +235,10 @@ def build_responses(window: SwiftGuardWindow) -> None:
     )
     window.countdown_volume.setVisible(window.countdown_sound.isChecked())
     window.countdown_sound.toggled.connect(window.countdown_volume.setVisible)
-    timing.addWidget(window.countdown_volume, 0, Qt.AlignmentFlag.AlignLeft)
+    sound_layout.addWidget(
+        window.countdown_volume, 0, Qt.AlignmentFlag.AlignLeft
+    )
+    timing.addWidget(sound_group, 0, Qt.AlignmentFlag.AlignHCenter)
     window.instant_note = caption("", 12, True)
     window.instant_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
     timing.addWidget(window.instant_note)
