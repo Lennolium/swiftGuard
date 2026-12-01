@@ -28,6 +28,7 @@ from core.protection.model import (
     DeviceIdentity,
     Rule,
     current_response_action,
+    default_sensors,
 )
 
 SMTP_FIELDS = (
@@ -124,11 +125,7 @@ class Preferences:
     :type setup_completed: bool
     """
 
-    sensors: dict[str, bool] = field(
-        default_factory=lambda: dict.fromkeys(
-            ("USB", "Bluetooth", "Wi-Fi", "Power"), True
-        )
-    )
+    sensors: dict[str, bool] = field(default_factory=default_sensors)
     rule: Rule = field(default_factory=Rule)
     approvals: tuple[Device, ...] = ()
     dead_man_switches: tuple[Device, ...] = ()

@@ -214,6 +214,7 @@ class AuthenticationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.sensors["Power"] = True
         self.model.defuse()
         token = self.request.call_args.args[0]
         for _ in range(self.model.countdown - 1):
@@ -439,6 +440,7 @@ class AuthenticationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.sensors["Power"] = True
         for _ in range(self.model.countdown - 1):
             advance_countdown(self.model)
         advance_countdown(self.model)

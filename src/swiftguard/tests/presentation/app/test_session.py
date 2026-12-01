@@ -289,6 +289,7 @@ class SessionTests(unittest.TestCase):
 
         session = self.session
         model = session.model
+        model.sensors["Power"] = True
         adapter = FakeAdapter()
         session.responses.adapter = adapter
         event = Event(

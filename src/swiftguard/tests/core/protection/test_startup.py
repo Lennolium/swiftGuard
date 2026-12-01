@@ -90,6 +90,8 @@ class StartupTests(unittest.TestCase):
             unified_reactions=True,
             configuration_store=self.store if persisted else None,
         )
+        if not persisted:
+            model.sensors.update(dict.fromkeys(model.sensors, True))
         model.require_auth = False
         model.save_rule(email=False, grace_seconds=15)
         self.addCleanup(model.close)
@@ -194,6 +196,7 @@ class StartupTests(unittest.TestCase):
                     preferences=replace(
                         Preferences(),
                         require_auth=False,
+                        sensors=dict.fromkeys(Preferences().sensors, True),
                         approvals=(replace(devices[0], connected=False),),
                     )
                 )

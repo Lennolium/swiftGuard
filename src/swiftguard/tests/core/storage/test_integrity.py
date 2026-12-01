@@ -246,7 +246,11 @@ class IntegrityTests(unittest.TestCase):
             passwords = MemoryPasswords()
             store = ConfigurationStore(path, passwords)
             store.update(
-                sensors={**store.preferences.sensors, "USB": False},
+                sensors={
+                    **store.preferences.sensors,
+                    "USB": False,
+                    "Power": True,
+                },
                 armed=True,
                 setup_completed=True,
             )

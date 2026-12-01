@@ -601,6 +601,7 @@ class IncidentTests(unittest.TestCase):
             unified_reactions=True, simulation_enabled=True
         )
         self.addCleanup(model.close)
+        model.sensors["Power"] = True
         model.save_rule(grace_seconds=2, action="Hibernate", email=True)
         model.simulate("usb")
         current = model.incidents.current

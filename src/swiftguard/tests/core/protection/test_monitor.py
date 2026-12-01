@@ -126,7 +126,7 @@ class USBMonitorTests(unittest.TestCase):
 
     def test_default_and_developer_sensor_tiles_control_polling(self) -> None:
         """
-        Start all sensors without flags and stop them through the UI.
+        Start only USB by default and control monitoring through the UI.
 
         :return: None.
         :rtype: None
@@ -142,18 +142,18 @@ class USBMonitorTests(unittest.TestCase):
             ):
                 window = SwiftGuardWindow(developer_mode=developer_mode)
                 try:
-                    self.assertEqual(window.model.ready_count, 4)
+                    self.assertEqual(window.model.ready_count, 1)
                     self.assertEqual(window.model.events, [])
                     self.assertEqual(window.model.devices, {})
-                    for monitor in (
-                        window.session.observations.usb,
-                        window.session.observations.bluetooth,
-                        window.session.observations.wifi,
-                        window.session.observations.power,
+                    for monitor, enabled in (
+                        (window.session.observations.usb, True),
+                        (window.session.observations.bluetooth, False),
+                        (window.session.observations.wifi, False),
+                        (window.session.observations.power, False),
                     ):
                         assert monitor is not None
-                        self.assertTrue(monitor.running)
-                        self.assertTrue(monitor.poll.isActive())
+                        self.assertEqual(monitor.running, enabled)
+                        self.assertEqual(monitor.poll.isActive(), enabled)
                     monitor = window.session.observations.usb
                     assert monitor is not None
                     monitor.updated.emit(usb_devices(snapshot()))
@@ -219,6 +219,7 @@ class USBMonitorTests(unittest.TestCase):
         self.assertFalse(off[0].enabled)
         model = ProtectionModel()
         try:
+            model.sensors["Wi-Fi"] = True
             model.enable_observation("Wi-Fi")
             model.apply_wifi_snapshot(hidden)
             self.assertEqual(model.devices, {})
@@ -335,6 +336,7 @@ class USBMonitorTests(unittest.TestCase):
                 with self.subTest(source=source, title=title):
                     model = ProtectionModel(unified_reactions=True)
                     try:
+                        model.set_sensor("Power", True)
                         model.save_rule(grace_seconds=30, email=False)
                         model.enable_observation("Power")
                         previous_events = list(model.events)
@@ -368,6 +370,8 @@ class USBMonitorTests(unittest.TestCase):
         ):
             window = SwiftGuardWindow()
         try:
+            with patch("core.protection.monitor.ProfilerMonitor.start"):
+                window.model.set_sensor("Power", True)
             window.model.enable_observation("Power")
             window.model.save_rule(grace_seconds=30, email=False)
             for language, connected, disconnected in (
@@ -407,6 +411,12 @@ class USBMonitorTests(unittest.TestCase):
             window = SwiftGuardWindow()
         try:
             window.languages.set_language("en")
+            with (
+                patch("core.protection.monitor.ProfilerMonitor.start"),
+                patch("core.protection.monitor.WiFiMonitor.start"),
+            ):
+                for sensor in ("Bluetooth", "Wi-Fi", "Power"):
+                    window.model.set_sensor(sensor, True)
             self.assertEqual(window.model.ready_count, 4)
             self.assertEqual(window.model.status, "Loading sensor data")
             wifi = window.session.observations.wifi
@@ -573,6 +583,12 @@ class USBMonitorTests(unittest.TestCase):
             window = SwiftGuardWindow()
         try:
             window.languages.set_language("en")
+            with (
+                patch("core.protection.monitor.ProfilerMonitor.start"),
+                patch("core.protection.monitor.WiFiMonitor.start"),
+            ):
+                for sensor in ("Bluetooth", "Wi-Fi", "Power"):
+                    window.model.set_sensor(sensor, True)
             monitor = window.session.observations.bluetooth
             self.assertIsInstance(monitor, BluetoothMonitor)
             assert monitor is not None

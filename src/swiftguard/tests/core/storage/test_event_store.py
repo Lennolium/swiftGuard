@@ -330,6 +330,7 @@ class EventStoreTests(unittest.TestCase):
         """
 
         original = self.model(seed_demo=True)
+        original.sensors["Bluetooth"] = True
         original.save_rule(grace_seconds=37, webcam=True, action="Power off")
         original.simulate("bluetooth")
         original.timer.stop()

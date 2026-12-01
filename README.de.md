@@ -187,7 +187,9 @@ Nutzung an:
    Identitäten frei. Vertrauenswürdige USB- und Bluetooth-Geräte oder
    WLAN-Netzwerke kannst du auch als Dead-Man-Switches einrichten.
 2. **Sensoren:** Wähle aus, welche USB-, Bluetooth-, WLAN- und Stromänderungen
-   überwacht werden sollen.
+   überwacht werden sollen. Bei neuen Konfigurationen ist nur USB aktiviert;
+   bestehende Einstellungen bleiben erhalten. Für die WLAN-Überwachung wird
+   die macOS-Standortfreigabe zum Lesen der SSID benötigt.
 3. **Reaktionen:** Stelle einen Countdown ein und wähle eine lokale Reaktion,
    etwa Herunterfahren oder Ruhezustand. E-Mail-Benachrichtigungen,
    Dateischreddern und ein Webcam-Foto sind optional.

@@ -172,6 +172,7 @@ class NotificationTests(unittest.TestCase):
         :rtype: None
         """
 
+        self.model.set_sensor("Power", True)
         self.model.enable_observation("Power")
         self.model.save_rule(grace_seconds=1, email=True, webcam=False)
         for language, connected, disconnected in (
