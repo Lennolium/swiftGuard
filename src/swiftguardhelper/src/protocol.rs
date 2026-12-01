@@ -259,19 +259,25 @@ pub fn write_frame(stream: &mut UnixStream, data: &[u8]) -> Result<()> {
     }
     stream.set_nonblocking(true)?;
     let deadline = Instant::now() + FRAME_TIMEOUT;
-    for mut bytes in [&(data.len() as u32).to_be_bytes()[..], data] {
-        while !bytes.is_empty() {
-            wait_ready(stream, libc::POLLOUT, deadline)?;
-            match stream.write(bytes) {
-                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
-                Ok(size) => bytes = &bytes[size..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
-                Err(error) => return Err(error.into()),
-            }
-        }
+    for bytes in [&(data.len() as u32).to_be_bytes()[..], data] {
+        write_until(stream, bytes, deadline)?;
     }
     remaining(deadline)?;
+    Ok(())
+}
+
+/// Write an entire buffer without extending the shared frame deadline.
+fn write_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant) -> Result<()> {
+    while !bytes.is_empty() {
+        wait_ready(stream, libc::POLLOUT, deadline)?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+            Ok(size) => bytes = &bytes[size..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
     Ok(())
 }
 
@@ -303,6 +309,23 @@ fn wait_ready(stream: &UnixStream, events: i16, deadline: Instant) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fragmented writes preserve all bytes and expired waits do not extend their budget.
+    #[test]
+    fn bounded_writes_preserve_payload_and_deadline() {
+        let (mut client, mut peer) = UnixStream::pair().unwrap();
+        client.set_nonblocking(true).unwrap();
+        let payload = vec![b'x'; MAX_FRAME];
+        let expected = payload.clone();
+        let reader = std::thread::spawn(move || {
+            let mut received = vec![0; expected.len()];
+            peer.read_exact(&mut received).unwrap();
+            assert_eq!(received, expected);
+        });
+        write_until(&mut client, &payload, Instant::now() + FRAME_TIMEOUT).unwrap();
+        reader.join().unwrap();
+        assert!(write_until(&mut client, b"x", Instant::now()).is_err());
+    }
 
     /// Expired deadlines reject both empty reads and already-ready sockets.
     #[test]
