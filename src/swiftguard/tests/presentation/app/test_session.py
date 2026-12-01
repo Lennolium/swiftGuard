@@ -364,6 +364,96 @@ class SessionTests(unittest.TestCase):
                 "Simulation · no local action executed",
             )
 
+    def test_event_storm_and_denied_quit_preserve_committed_response(
+        self,
+    ) -> None:
+        """
+        Keep instant and delayed responses through every exit policy.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from datetime import datetime
+
+        session = self.session
+        model = session.model
+        model.sensors["Power"] = True
+        for grace in (0, 3):
+            for require_defuse, require_access in (
+                (False, False),
+                (True, False),
+                (False, True),
+                (True, True),
+            ):
+                with (
+                    self.subTest(
+                        grace=grace,
+                        defuse=require_defuse,
+                        access=require_access,
+                    ),
+                    patch.object(model.authentication, "request") as challenge,
+                    patch.object(model.history_writer, "submit"),
+                ):
+                    model.require_auth = require_defuse
+                    model.require_access_auth = require_access
+                    adapter = FakeAdapter()
+                    session.responses.adapter = adapter
+                    event = Event(
+                        datetime.now(),
+                        "USB change",
+                        "Original device",
+                        "USB",
+                        "Pending",
+                        rule=Rule(grace_seconds=grace, email=False),
+                    )
+                    authorized = QSignalSpy(model.shutdown_authorized)
+                    blocked = QSignalSpy(model.incidents.shutdown_blocked)
+                    model.incidents.start(event)
+                    for _ in range(grace):
+                        advance_countdown(model)
+                    original = model.incidents.current
+                    self.assertTrue(session.responses.in_progress)
+                    for index in range(16):
+                        model.incidents.start(
+                            replace(event, device=f"Later device {index}")
+                        )
+                        model.handle_change(
+                            "Charger plugged in", "Power", "Power"
+                        )
+                        model.request_shutdown()
+                        if require_defuse or require_access:
+                            token = challenge.call_args.args[0]
+                            model.authentication.completed.emit(token, False)
+                            model.authentication.completed.emit(token, True)
+                        self.app.processEvents()
+                        self.assertIs(model.incidents.current, original)
+                        self.assertTrue(session.responses.in_progress)
+                        self.assertEqual(authorized.count(), 0)
+                        self.assertEqual(adapter.cancelled, 0)
+                        self.assertEqual(len(adapter.requests), 1)
+                    self.assertIs(adapter.requests[0].incident, original)
+                    if require_defuse or require_access:
+                        self.assertEqual(challenge.call_count, 16)
+                        self.assertEqual(blocked.count(), 0)
+                    else:
+                        challenge.assert_not_called()
+                        self.assertEqual(blocked.count(), 16)
+                    adapter.callbacks[0]("submitted", "accepted")
+                    self.app.processEvents()
+                    self.assertFalse(session.responses.in_progress)
+                    self.assertEqual(model.local_response.status, "submitted")
+                    self.assertEqual(adapter.cancelled, 1)
+                    challenge.reset_mock()
+                    model.request_shutdown()
+                    if require_access:
+                        challenge.assert_called_once()
+                        token = challenge.call_args.args[0]
+                        model.authentication.completed.emit(token, True)
+                    else:
+                        challenge.assert_not_called()
+                    self.assertEqual(authorized.count(), 1)
+
     def test_live_developer_mail_preserves_dispatch_context_during_capture(
         self,
     ) -> None:

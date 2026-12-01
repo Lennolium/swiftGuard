@@ -14,6 +14,7 @@ __build__ = "2026.39"
 __date__ = "2026-12-01"
 __status__ = "Development"
 
+import ast
 import unittest
 
 from pip._vendor.packaging.requirements import Requirement
@@ -25,6 +26,41 @@ class DependencyRequirementsTests(unittest.TestCase):
     """
     Verify the architecture-specific cryptography constraints.
     """
+
+    def test_explicit_cryptography_imports_remain_fernet_only(self) -> None:
+        """
+        Require CVE reassessment before adding another cryptography API.
+
+        This checks explicit imports, not dynamic or transitive usage.
+
+        :return: None.
+        :rtype: None
+        """
+
+        sources = [PROJECT_ROOT / name for name in ("main.py", "ui.py")]
+        for directory in ("core", "presentation", "development", "scripts"):
+            sources.extend((PROJECT_ROOT / directory).rglob("*.py"))
+        imported: set[str] = set()
+        for source in sources:
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    modules = [node.module or ""]
+                else:
+                    continue
+                for module in modules:
+                    if module.split(".")[0] == "cryptography":
+                        with self.subTest(source=source, line=node.lineno):
+                            self.assertEqual(
+                                module,
+                                "cryptography.fernet",
+                                "Reassess Intel dependency CVEs before "
+                                "introducing another cryptography API",
+                            )
+                        imported.add(module)
+        self.assertEqual(imported, {"cryptography.fernet"})
 
     def test_cryptography_markers_and_versions(self) -> None:
         """
