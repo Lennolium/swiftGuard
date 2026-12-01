@@ -31,7 +31,7 @@ from core.notifications.camera import CameraService
 from core.notifications.mail import deliver, render_templates
 from presentation.window import SwiftGuardWindow
 from tests.core.notifications.test_mail import FIELDS
-from tests.support.timing import advance_countdown
+from tests.support.timing import Clock, advance_countdown
 
 
 class CameraTests(unittest.TestCase):
@@ -295,13 +295,16 @@ class CameraTests(unittest.TestCase):
                 if name != "smtp_security":
                     getattr(window, name).setText(value)
             window.model.save_rule(webcam=True, email=True, grace_seconds=1)
+            window.model.incidents._clock = Clock()
             with (
                 patch.object(window.session.camera, "take_photo") as capture,
                 patch.object(window.session.mail, "submit") as submit,
             ):
                 window.model.simulate("usb")
+                window.model.incidents.tick()
                 capture.assert_not_called()
                 window.model.defuse()
+                advance_countdown(window.model)
                 capture.assert_not_called()
                 window.model.simulate("usb")
                 advance_countdown(window.model)
