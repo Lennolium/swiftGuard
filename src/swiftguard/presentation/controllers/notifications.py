@@ -396,7 +396,7 @@ class Notifications(QObject):
 
     def _permission_changed(self, granted: bool) -> None:
         """
-        Report camera consent without silently changing the preference.
+        Report camera consent to the settings presentation.
 
         :param granted: Whether macOS granted access.
         :type granted: bool

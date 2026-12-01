@@ -871,8 +871,11 @@ standard CID MIME part. The template separates the selected local response from
 its execution status and identifies simulations.
 
 The Qt camera session uses asynchronous signals without nested event loops,
-file polling or permission resets. Enabling the webcam
-option explicitly requests macOS consent; an alarm never prompts for permission.
+file polling or permission resets. At startup, a saved webcam opt-in checks
+camera permission; denied access disables the saved webcam option and displays
+guidance. A previous macOS denial must be changed in System Settings. Enabling
+the webcam option explicitly requests macOS consent; an alarm never prompts for
+permission.
 Capture prefers the built-in FaceTime/iSight camera, otherwise the OS default,
 warms up for 800 ms once ready, and has a six-second absolute deadline.
 Capture uses the camera's native resolution/aspect ratio, not a forced 16:9
