@@ -92,6 +92,22 @@ def decode_manifest(data):
     if len(data) > 4096:
         fail("Manifest too large")
     manifest = json.loads(data, object_pairs_hook=strict_object)
+    validate_manifest_structure(manifest)
+    validate_manifest_identity(manifest)
+    validate_manifest_digests(manifest)
+    return manifest
+
+
+def validate_manifest_structure(manifest):
+    """
+    Validate the manifest fields and version.
+
+    :param manifest: Decoded manifest.
+    :type manifest: object
+    :return: None.
+    :rtype: None
+    """
+
     if not isinstance(manifest, dict) or set(manifest) != {
         "version",
         "app_profile",
@@ -104,6 +120,18 @@ def decode_manifest(data):
         fail("Unexpected manifest fields")
     if type(manifest["version"]) is not int or manifest["version"] != 1:
         fail("Unsupported manifest version")
+
+
+def validate_manifest_identity(manifest):
+    """
+    Validate the fixed manifest profile and artifact names.
+
+    :param manifest: Structurally validated manifest.
+    :type manifest: dict[str, object]
+    :return: None.
+    :rtype: None
+    """
+
     if manifest["app_profile"] != "certificate_pinned_v1":
         fail("Unsupported app identity profile")
     if (
@@ -111,6 +139,18 @@ def decode_manifest(data):
         or manifest["helper_binary"] != "swiftguardhelper"
     ):
         fail("Unexpected artifact names")
+
+
+def validate_manifest_digests(manifest):
+    """
+    Validate the manifest identity digests.
+
+    :param manifest: Structurally validated manifest.
+    :type manifest: dict[str, object]
+    :return: None.
+    :rtype: None
+    """
+
     for field, length in (
         ("app_cdhash", 40),
         ("helper_cdhash", 40),
@@ -120,7 +160,31 @@ def decode_manifest(data):
             "[0-9a-f]{" + str(length) + "}", manifest[field]
         ):
             fail("Invalid identity digest")
-    return manifest
+
+
+def check_acl_entry(lib, entry):
+    """
+    Reject write-permitting or unverifiable ACL entries.
+
+    :param lib: Configured macOS ACL library.
+    :type lib: ctypes.CDLL
+    :param entry: ACL entry pointer.
+    :type entry: ctypes.c_void_p
+    :return: None.
+    :rtype: None
+    """
+
+    tag = ctypes.c_uint()
+    permissions = ctypes.c_void_p()
+    if (
+        lib.acl_get_tag_type(entry, ctypes.byref(tag)) != 0
+        or lib.acl_get_permset(entry, ctypes.byref(permissions)) != 0
+    ):
+        fail("Cannot read ACL permissions")
+    if tag.value == 1:
+        for bit in (2, 4, 5, 6, 8, 10, 12, 13):
+            if lib.acl_get_perm_np(permissions, 1 << bit) != 0:
+                fail("Write-permitting or unverifiable ACL")
 
 
 def no_write_acl(fd):
@@ -160,17 +224,7 @@ def no_write_acl(fd):
                     break
                 fail("Cannot read extended ACL")
             index = -1
-            tag = ctypes.c_uint()
-            permissions = pointer()
-            if (
-                lib.acl_get_tag_type(entry, ctypes.byref(tag)) != 0
-                or lib.acl_get_permset(entry, ctypes.byref(permissions)) != 0
-            ):
-                fail("Cannot read ACL permissions")
-            if tag.value == 1:
-                for bit in (2, 4, 5, 6, 8, 10, 12, 13):
-                    if lib.acl_get_perm_np(permissions, 1 << bit) != 0:
-                        fail("Write-permitting or unverifiable ACL")
+            check_acl_entry(lib, entry)
     finally:
         lib.acl_free(acl)
 
@@ -270,6 +324,51 @@ def read_bounded(fd, limit):
     return data
 
 
+def copy_regular_file(fd, metadata, destination, budget):
+    """
+    Copy one regular artifact with bounded size and fixed permissions.
+
+    :param fd: Open source descriptor.
+    :type fd: int
+    :param metadata: Source metadata captured before copying.
+    :type metadata: os.stat_result
+    :param destination: Destination path.
+    :type destination: pathlib.Path
+    :param budget: Remaining entry and byte limits.
+    :type budget: list[int]
+    :return: None.
+    :rtype: None
+    """
+
+    budget[1] -= metadata.st_size
+    if budget[1] < 0:
+        fail("Bundle byte limit exceeded")
+    mode = 0o555 if metadata.st_mode & 0o111 else 0o444
+    target = os.open(
+        destination,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        mode,
+    )
+    try:
+        with (
+            os.fdopen(os.dup(fd), "rb") as source,
+            os.fdopen(os.dup(target), "wb") as output,
+        ):
+            remaining = metadata.st_size
+            while remaining:
+                chunk = source.read(min(1 << 20, remaining))
+                if not chunk:
+                    fail("Artifact changed during copy")
+                output.write(chunk)
+                remaining -= len(chunk)
+            if source.read(1):
+                fail("Artifact grew during copy")
+        os.fsync(target)
+        trusted_fd(target)
+    finally:
+        os.close(target)
+
+
 def copy_entry(source_parent, name, destination, budget, depth=0):
     """
     Copy a bounded artifact tree without following or accepting links.
@@ -302,33 +401,7 @@ def copy_entry(source_parent, name, destination, budget, depth=0):
                 copy_entry(fd, child, destination / child, budget, depth + 1)
             check_path(destination, directory=True)
         elif stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1:
-            budget[1] -= metadata.st_size
-            if budget[1] < 0:
-                fail("Bundle byte limit exceeded")
-            mode = 0o555 if metadata.st_mode & 0o111 else 0o444
-            target = os.open(
-                destination,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                mode,
-            )
-            try:
-                with (
-                    os.fdopen(os.dup(fd), "rb") as source,
-                    os.fdopen(os.dup(target), "wb") as output,
-                ):
-                    remaining = metadata.st_size
-                    while remaining:
-                        chunk = source.read(min(1 << 20, remaining))
-                        if not chunk:
-                            fail("Artifact changed during copy")
-                        output.write(chunk)
-                        remaining -= len(chunk)
-                    if source.read(1):
-                        fail("Artifact grew during copy")
-                os.fsync(target)
-                trusted_fd(target)
-            finally:
-                os.close(target)
+            copy_regular_file(fd, metadata, destination, budget)
         else:
             fail(
                 "Bundle symlinks, hardlinks and special entries are prohibited"
@@ -446,6 +519,83 @@ def console_uid():
     return uid.value
 
 
+def validate_enrollment_record(record, kind, uid):
+    """
+    Validate one decoded enrollment record.
+
+    :param record: Decoded enrollment record.
+    :type record: object
+    :param kind: Enrollment record kind.
+    :type kind: str
+    :param uid: Authorized console UID.
+    :type uid: int
+    :return: None.
+    :rtype: None
+    """
+
+    fields = (
+        {"version", "uid", "public_key"}
+        if kind == "request-key"
+        else {"version", "uid"}
+    )
+    if (
+        not isinstance(record, dict)
+        or set(record) != fields
+        or (
+            type(record["version"]) is not int
+            or record["version"] != 1
+            or type(record["uid"]) is not int
+            or record["uid"] != uid
+        )
+    ):
+        fail("Malformed enrollment record")
+    if kind == "request-key":
+        validate_enrollment_public_key(record["public_key"])
+
+
+def validate_enrollment_public_key(public_key):
+    """
+    Validate the encoded enrollment public key.
+
+    :param public_key: Decoded public key value.
+    :type public_key: object
+    :return: None.
+    :rtype: None
+    """
+
+    if not isinstance(public_key, str) or not re.fullmatch(
+        "04[0-9a-f]{128}", public_key
+    ):
+        fail("Malformed enrollment public key")
+
+
+def enrollment_record_snapshot(path, kind, uid):
+    """
+    Validate and snapshot one existing enrollment record.
+
+    :param path: Enrollment record path.
+    :type path: pathlib.Path
+    :param kind: Enrollment record kind.
+    :type kind: str
+    :param uid: Authorized console UID.
+    :type uid: int
+    :return: Record kind, file identity, and original bytes.
+    :rtype: tuple
+    """
+
+    fd = open_path(path, protected=True)
+    try:
+        metadata = os.fstat(fd)
+        if metadata.st_mode & 0o077:
+            fail("Unsafe enrollment record permissions")
+        data = read_bounded(fd, 512)
+        record = json.loads(data, object_pairs_hook=strict_object)
+        validate_enrollment_record(record, kind, uid)
+        return (kind, metadata.st_dev, metadata.st_ino, data)
+    finally:
+        os.close(fd)
+
+
 def enrollment_snapshot(uid):
     """
     Check enrollment records without repairing interrupted state.
@@ -475,37 +625,7 @@ def enrollment_snapshot(uid):
         path = STATE / f"{kind}-{uid}.json"
         if not os.path.lexists(path):
             continue
-        fd = open_path(path, protected=True)
-        try:
-            metadata = os.fstat(fd)
-            if metadata.st_mode & 0o077:
-                fail("Unsafe enrollment record permissions")
-            data = read_bounded(fd, 512)
-            record = json.loads(data, object_pairs_hook=strict_object)
-            fields = (
-                {"version", "uid", "public_key"}
-                if kind == "request-key"
-                else {"version", "uid"}
-            )
-            if (
-                not isinstance(record, dict)
-                or set(record) != fields
-                or (
-                    type(record["version"]) is not int
-                    or record["version"] != 1
-                    or type(record["uid"]) is not int
-                    or record["uid"] != uid
-                )
-            ):
-                fail("Malformed enrollment record")
-            if kind == "request-key" and (
-                not isinstance(record["public_key"], str)
-                or not re.fullmatch("04[0-9a-f]{128}", record["public_key"])
-            ):
-                fail("Malformed enrollment public key")
-            result.append((kind, metadata.st_dev, metadata.st_ino, data))
-        finally:
-            os.close(fd)
+        result.append(enrollment_record_snapshot(path, kind, uid))
     if len(result) > 1:
         fail("Conflicting enrollment key and permit")
     return tuple(result)
@@ -773,6 +893,251 @@ def install_development(source, approved_sha256):
             os.close(lock)
 
 
+def read_approved_manifest(source, approved_manifest_sha256):
+    """
+    Read and validate the approved release manifest.
+
+    :param source: Open release directory descriptor.
+    :type source: int
+    :param approved_manifest_sha256: Approved manifest digest.
+    :type approved_manifest_sha256: str
+    :return: Validated manifest.
+    :rtype: dict[str, object]
+    """
+
+    manifest_fd = os.open(
+        "production-manifest.json",
+        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        dir_fd=source,
+    )
+    try:
+        if not stat.S_ISREG(os.fstat(manifest_fd).st_mode):
+            fail("Manifest must be a regular file")
+        manifest_bytes = read_bounded(manifest_fd, 4096)
+        if (
+            hashlib.sha256(manifest_bytes).hexdigest()
+            != approved_manifest_sha256
+        ):
+            fail("Manifest changed after administrator approval")
+        manifest = decode_manifest(manifest_bytes)
+    finally:
+        os.close(manifest_fd)
+    return manifest
+
+
+def check_install_targets():
+    """
+    Validate existing installation targets before staging.
+
+    :return: None.
+    :rtype: None
+    """
+
+    for target in (APP, HELPER, LEGACY_HELPER, PLIST, TRUST):
+        if os.path.lexists(target):
+            check_path(target, directory=(target == APP))
+    if os.path.lexists(RUNTIME):
+        check_path(RUNTIME, directory=True)
+        if os.path.lexists(RUNTIME / "service.lock"):
+            check_path(RUNTIME / "service.lock")
+
+
+def stage_production_artifacts(source, manifest, stages):
+    """
+    Create staging directories and copy the approved artifacts.
+
+    :param source: Open release directory descriptor.
+    :type source: int
+    :param manifest: Validated manifest.
+    :type manifest: dict[str, object]
+    :param stages: Staging directories to clean up.
+    :type stages: list[pathlib.Path]
+    :return: Staged app and helper paths.
+    :rtype: tuple[pathlib.Path, pathlib.Path]
+    """
+
+    for parent in (BASE, HELPER.parent, PLIST.parent):
+        stage = parent / (".swiftguard-stage-" + uuid.uuid4().hex)
+        stage.mkdir(mode=0o700)
+        check_path(stage, directory=True)
+        stages.append(stage)
+    app_stage, helper_stage, _plist_stage = stages
+    staged_app = app_stage / "swiftGuard.app"
+    staged_helper = helper_stage / "swiftguardhelper"
+    budget = [MAX_ENTRIES, MAX_BYTES]
+    copy_entry(source, manifest["app_bundle"], staged_app, budget)
+    copy_entry(source, manifest["helper_binary"], staged_helper, budget)
+    return staged_app, staged_helper
+
+
+def validate_staged_production(
+    manifest, stages, staged_app, staged_helper, uid
+):
+    """
+    Validate staged artifacts and prepare service configuration.
+
+    :param manifest: Validated manifest.
+    :type manifest: dict[str, object]
+    :param stages: Staging directories.
+    :type stages: list[pathlib.Path]
+    :param staged_app: Staged application path.
+    :type staged_app: pathlib.Path
+    :param staged_helper: Staged helper path.
+    :type staged_helper: pathlib.Path
+    :param uid: Authorized console UID.
+    :type uid: int
+    :return: None.
+    :rtype: None
+    """
+
+    app_stage, _helper_stage, plist_stage = stages
+    if sha256(staged_helper) != manifest["helper_sha256"]:
+        fail("Transferred helper digest differs from approved manifest")
+    if not os.stat(staged_helper).st_mode & 0o111:
+        fail("Helper is not executable")
+    for artifact, pin, verifier in (
+        (
+            staged_helper,
+            manifest["helper_cdhash"],
+            "--verify-production-helper",
+        ),
+        (
+            staged_app,
+            manifest["app_cdhash"],
+            "--verify-production-install",
+        ),
+    ):
+        run(
+            "/usr/bin/codesign",
+            "--verify",
+            "--deep",
+            "--strict",
+            "-R",
+            '=cdhash H"' + pin + '"',
+            str(artifact),
+        )
+        # The digest authorizes this exact helper to run as root.
+        # Reuse the daemon's tree, flags and entitlement checks.
+        run(str(staged_helper), verifier, str(artifact), pin)
+    info = staged_app / "Contents/Info.plist"
+    fd = open_path(info, protected=True)
+    try:
+        properties = plistlib.loads(read_bounded(fd, 1 << 20))
+    finally:
+        os.close(fd)
+    if (
+        properties.get("CFBundleIdentifier") != "dev.lennolium.swiftguard"
+        or properties.get("CFBundleExecutable") != "swiftGuard"
+    ):
+        fail("Unexpected app bundle identity")
+    write_new(
+        app_stage / "production-trust.json",
+        json.dumps(
+            {
+                "version": 2,
+                "app_profile": "certificate_pinned_v1",
+                "app_bundle": str(APP),
+                "app_cdhash": manifest["app_cdhash"],
+                "helper_binary": str(HELPER),
+                "service_uid": uid,
+            },
+            sort_keys=True,
+        ).encode()
+        + b"\n",
+        0o644,
+    )
+    write_new(plist_stage / "daemon.plist", daemon_plist(), 0o644)
+
+
+def stop_production_service(service_lock):
+    """
+    Stop the service and retain its lock until publication.
+
+    :param service_lock: Mutable slot for the service descriptor.
+    :type service_lock: list[int or None]
+    :return: None.
+    :rtype: None
+    """
+
+    active = subprocess.run(
+        ["/bin/launchctl", "print", "system/" + LABEL],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=ENV,
+        check=False,
+    )
+    if active.returncode == 0:
+        run("/bin/launchctl", "bootout", "system/" + LABEL)
+    if os.path.lexists(RUNTIME):
+        check_path(RUNTIME, directory=True)
+        lock_file = RUNTIME / "service.lock"
+        if os.path.lexists(lock_file):
+            service_lock[0] = open_path(lock_file, protected=True)
+            deadline = time.monotonic() + 45
+            while True:
+                try:
+                    fcntl.flock(
+                        service_lock[0], fcntl.LOCK_EX | fcntl.LOCK_NB
+                    )
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        fail("Service has not stopped; deployment aborted")
+                    time.sleep(0.1)
+
+
+def publish_production(stages, authorized_uid, service_lock):
+    """
+    Publish staged artifacts without rollback and preserve state.
+
+    :param stages: Staging directories.
+    :type stages: list[pathlib.Path]
+    :param authorized_uid: Authorized console UID.
+    :type authorized_uid: int
+    :param service_lock: Mutable slot for the service descriptor.
+    :type service_lock: list[int or None]
+    :return: None.
+    :rtype: None
+    """
+
+    app_stage, helper_stage, plist_stage = stages
+    staged_app = app_stage / "swiftGuard.app"
+    staged_helper = helper_stage / "swiftguardhelper"
+    before = journal_snapshot()
+    enrollment_before = all_enrollment_snapshot()
+    # Each rename is atomic on its volume. Cross-artifact failure
+    # stops launchd; trust is committed last without rollback.
+    if os.path.lexists(APP):
+        os.rename(APP, app_stage / "previous.app")
+    os.rename(staged_app, APP)
+    os.replace(staged_helper, HELPER)
+    os.replace(plist_stage / "daemon.plist", PLIST)
+    os.replace(app_stage / "production-trust.json", TRUST)
+    if os.path.lexists(LEGACY_HELPER):
+        check_path(LEGACY_HELPER)
+        os.rename(LEGACY_HELPER, helper_stage / "previous-helper")
+    for parent in (BASE, HELPER.parent, PLIST.parent):
+        fd = open_path(parent, protected=True, directory=True)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    if journal_snapshot() != before:
+        fail("Journal changed unexpectedly; service remains stopped")
+    if (
+        console_uid() != authorized_uid
+        or all_enrollment_snapshot() != enrollment_before
+    ):
+        fail(
+            "Console account or enrollment changed; "
+            "service remains stopped"
+        )
+    authorize_enrollment(authorized_uid)
+    if service_lock[0] is not None:
+        os.close(service_lock[0])
+        service_lock[0] = None
+
+
 def install(release, approved_manifest_sha256):
     """
     Install approved artifacts while preserving service state.
@@ -793,25 +1158,9 @@ def install(release, approved_manifest_sha256):
     source = open_path(release, directory=True)
     stages = []
     lock = None
-    service_lock = None
+    service_lock = [None]
     try:
-        manifest_fd = os.open(
-            "production-manifest.json",
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-            dir_fd=source,
-        )
-        try:
-            if not stat.S_ISREG(os.fstat(manifest_fd).st_mode):
-                fail("Manifest must be a regular file")
-            manifest_bytes = read_bounded(manifest_fd, 4096)
-            if (
-                hashlib.sha256(manifest_bytes).hexdigest()
-                != approved_manifest_sha256
-            ):
-                fail("Manifest changed after administrator approval")
-            manifest = decode_manifest(manifest_bytes)
-        finally:
-            os.close(manifest_fd)
+        manifest = read_approved_manifest(source, approved_manifest_sha256)
         for parent in (BASE.parent, HELPER.parent, PLIST.parent):
             check_path(parent, directory=True)
         if not os.path.lexists(BASE):
@@ -825,151 +1174,28 @@ def install(release, approved_manifest_sha256):
         )
         trusted_fd(lock)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for target in (APP, HELPER, LEGACY_HELPER, PLIST, TRUST):
-            if os.path.lexists(target):
-                check_path(target, directory=(target == APP))
-        if os.path.lexists(RUNTIME):
-            check_path(RUNTIME, directory=True)
-            if os.path.lexists(RUNTIME / "service.lock"):
-                check_path(RUNTIME / "service.lock")
+        check_install_targets()
         # Validate metadata now; snapshot after the daemon stops.
         journal_snapshot()
         authorized_uid = console_uid()
         all_enrollment_snapshot()
-        for parent in (BASE, HELPER.parent, PLIST.parent):
-            stage = parent / (".swiftguard-stage-" + uuid.uuid4().hex)
-            stage.mkdir(mode=0o700)
-            check_path(stage, directory=True)
-            stages.append(stage)
-        app_stage, helper_stage, plist_stage = stages
-        staged_app = app_stage / "swiftGuard.app"
-        staged_helper = helper_stage / "swiftguardhelper"
-        budget = [MAX_ENTRIES, MAX_BYTES]
-        copy_entry(source, manifest["app_bundle"], staged_app, budget)
-        copy_entry(source, manifest["helper_binary"], staged_helper, budget)
-        if sha256(staged_helper) != manifest["helper_sha256"]:
-            fail("Transferred helper digest differs from approved manifest")
-        if not os.stat(staged_helper).st_mode & 0o111:
-            fail("Helper is not executable")
-        for artifact, pin, verifier in (
-            (
-                staged_helper,
-                manifest["helper_cdhash"],
-                "--verify-production-helper",
-            ),
-            (
-                staged_app,
-                manifest["app_cdhash"],
-                "--verify-production-install",
-            ),
-        ):
-            run(
-                "/usr/bin/codesign",
-                "--verify",
-                "--deep",
-                "--strict",
-                "-R",
-                '=cdhash H"' + pin + '"',
-                str(artifact),
-            )
-            # The digest authorizes this exact helper to run as root.
-            # Reuse the daemon's tree, flags and entitlement checks.
-            run(str(staged_helper), verifier, str(artifact), pin)
-        info = staged_app / "Contents/Info.plist"
-        fd = open_path(info, protected=True)
-        try:
-            properties = plistlib.loads(read_bounded(fd, 1 << 20))
-        finally:
-            os.close(fd)
-        if (
-            properties.get("CFBundleIdentifier") != "dev.lennolium.swiftguard"
-            or properties.get("CFBundleExecutable") != "swiftGuard"
-        ):
-            fail("Unexpected app bundle identity")
-        write_new(
-            app_stage / "production-trust.json",
-            json.dumps(
-                {
-                    "version": 2,
-                    "app_profile": "certificate_pinned_v1",
-                    "app_bundle": str(APP),
-                    "app_cdhash": manifest["app_cdhash"],
-                    "helper_binary": str(HELPER),
-                    "service_uid": authorized_uid,
-                },
-                sort_keys=True,
-            ).encode()
-            + b"\n",
-            0o644,
+        staged_app, staged_helper = stage_production_artifacts(
+            source, manifest, stages
         )
-        write_new(plist_stage / "daemon.plist", daemon_plist(), 0o644)
+        validate_staged_production(
+            manifest, stages, staged_app, staged_helper, authorized_uid
+        )
         # Validate every artifact and target before stopping service.
-        active = subprocess.run(
-            ["/bin/launchctl", "print", "system/" + LABEL],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=ENV,
-            check=False,
-        )
-        if active.returncode == 0:
-            run("/bin/launchctl", "bootout", "system/" + LABEL)
-        if os.path.lexists(RUNTIME):
-            check_path(RUNTIME, directory=True)
-            lock_file = RUNTIME / "service.lock"
-            if os.path.lexists(lock_file):
-                service_lock = open_path(lock_file, protected=True)
-                deadline = time.monotonic() + 45
-                while True:
-                    try:
-                        fcntl.flock(
-                            service_lock, fcntl.LOCK_EX | fcntl.LOCK_NB
-                        )
-                        break
-                    except BlockingIOError:
-                        if time.monotonic() >= deadline:
-                            fail("Service has not stopped; deployment aborted")
-                        time.sleep(0.1)
-        before = journal_snapshot()
-        enrollment_before = all_enrollment_snapshot()
-        # Each rename is atomic on its volume. Cross-artifact failure
-        # stops launchd; trust is committed last without rollback.
-        if os.path.lexists(APP):
-            os.rename(APP, app_stage / "previous.app")
-        os.rename(staged_app, APP)
-        os.replace(staged_helper, HELPER)
-        os.replace(plist_stage / "daemon.plist", PLIST)
-        os.replace(app_stage / "production-trust.json", TRUST)
-        if os.path.lexists(LEGACY_HELPER):
-            check_path(LEGACY_HELPER)
-            os.rename(LEGACY_HELPER, helper_stage / "previous-helper")
-        for parent in (BASE, HELPER.parent, PLIST.parent):
-            fd = open_path(parent, protected=True, directory=True)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        if journal_snapshot() != before:
-            fail("Journal changed unexpectedly; service remains stopped")
-        if (
-            console_uid() != authorized_uid
-            or all_enrollment_snapshot() != enrollment_before
-        ):
-            fail(
-                "Console account or enrollment changed; "
-                "service remains stopped"
-            )
-        authorize_enrollment(authorized_uid)
-        if service_lock is not None:
-            os.close(service_lock)
-            service_lock = None
+        stop_production_service(service_lock)
+        publish_production(stages, authorized_uid, service_lock)
         run("/bin/launchctl", "enable", "system/" + LABEL)
         run("/bin/launchctl", "bootstrap", "system", str(PLIST))
         run("/bin/launchctl", "print", "system/" + LABEL)
         print("Installed exact locally pinned build. Open: " + str(APP))
     finally:
         os.close(source)
-        if service_lock is not None:
-            os.close(service_lock)
+        if service_lock[0] is not None:
+            os.close(service_lock[0])
         for stage in reversed(stages):
             shutil.rmtree(stage)
         if lock is not None:
