@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import recipe from "./swiftguard-sheen-animation.mjs";
 
+// The fixture URL is fixed relative to this test module.
+// eslint-disable-next-line security/detect-non-literal-fs-filename
 const sourceSvg = readFileSync(
   new URL("./swiftguard-logo.svg", import.meta.url),
   "utf8",
@@ -18,6 +20,7 @@ test("renders the expected animated overlay", () => {
 
 test("rejects foreign SVG and nonnumeric frame times", () => {
   assert.throws(() => recipe.renderFrame({
+    // eslint-disable-next-line xss/no-mixed-html -- Deliberately hostile test input, never rendered.
     sourceSvg: sourceSvg.replace("</svg>", "<script>unsafe</script></svg>"),
     timeSeconds: 1,
   }));

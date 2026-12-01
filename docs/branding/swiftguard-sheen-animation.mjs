@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+// The URL is fixed relative to this module, not supplied by the caller.
+// eslint-disable-next-line security/detect-non-literal-fs-filename
 const trustedSourceSvg = readFileSync(
   new URL("./swiftguard-logo.svg", import.meta.url),
   "utf8",
