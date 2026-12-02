@@ -49,8 +49,8 @@ def tool(name: str) -> str:
     found = str(local) if local.is_file() else shutil.which(name)
     if found is None:
         raise FileNotFoundError(
-                f"{name} not found; run with the project's PySide6 environment"
-                )
+            f"{name} not found; run with the project's PySide6 environment"
+        )
     return found
 
 
@@ -72,17 +72,17 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-            "--documents-dir",
-            type=Path,
-            default=ROOT.parent.parent.parent,
-            help="Directory containing LICENSE and ACKNOWLEDGEMENTS.md",
-            )
+        "--documents-dir",
+        type=Path,
+        default=ROOT.parent.parent.parent,
+        help="Directory containing LICENSE and ACKNOWLEDGEMENTS.md",
+    )
     documents = parser.parse_args().documents_dir
     catalogs = sorted((ROOT / "translations").glob("swiftguard_*.ts"))
     subprocess.run(  # noqa: S603 -- Resolved Qt tool; local catalog paths.
-            [tool("pyside6-lrelease"), "-nounfinished", *map(str, catalogs)],
-            check=True,
-            )
+        [tool("pyside6-lrelease"), "-nounfinished", *map(str, catalogs)],
+        check=True,
+    )
     # nosemgrep: python.lang.security.use-defused-xml-parse.use-
     # defused-xml-parse
     tree = ET.parse(ROOT / "resources.qrc")  # noqa: S314 -- Project XML only.
@@ -96,40 +96,40 @@ def main() -> None:
         entry.set("alias", relative)
         entry.text = str(ROOT / relative)
     for name, alias in (
-                ("ACKNOWLEDGEMENTS.md", "ACKNOWLEDGEMENTS.md"),
-                ("LICENSE", "LICENSE.md"),
-            ):
+        ("ACKNOWLEDGEMENTS.md", "ACKNOWLEDGEMENTS.md"),
+        ("LICENSE", "LICENSE.md"),
+    ):
         document = documents / name
         if not document.is_file():
             raise FileNotFoundError(f"{name} is missing")
         ET.SubElement(collection, "file", alias=alias).text = str(document)
     qt_translations = Path(
-            QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-            )
+        QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    )
     for catalog in catalogs:
         code = catalog.stem.removeprefix("swiftguard_")
         source = qt_translations / f"qtbase_{code}.qm"
         if not source.is_file():
             raise FileNotFoundError(
-                    f"Qt translation catalog not found: {source}"
-                    )
+                f"Qt translation catalog not found: {source}"
+            )
         ET.SubElement(
-                collection, "file", alias=f"translations/qtbase_{code}.qm"
-                ).text = str(source)
+            collection, "file", alias=f"translations/qtbase_{code}.qm"
+        ).text = str(source)
     with tempfile.TemporaryDirectory(
-            prefix="swiftguard-resources-"
-            ) as directory:
+        prefix="swiftguard-resources-"
+    ) as directory:
         manifest = Path(directory) / "resources.qrc"
         tree.write(manifest, encoding="utf-8", xml_declaration=True)
         subprocess.run(  # noqa: S603 -- Resolved Qt tool; generated manifest.
-                [
-                        tool("pyside6-rcc"),
-                        str(manifest),
-                        "-o",
-                        str(ROOT / "resources_rc.py"),
-                        ],
-                check=True,
-                )
+            [
+                tool("pyside6-rcc"),
+                str(manifest),
+                "-o",
+                str(ROOT / "resources_rc.py"),
+            ],
+            check=True,
+        )
 
 
 if __name__ == "__main__":
