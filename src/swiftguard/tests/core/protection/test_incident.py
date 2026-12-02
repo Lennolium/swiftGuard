@@ -99,6 +99,22 @@ class IncidentTests(unittest.TestCase):
             device="Example device",
         )
 
+    def test_start_signal_closure_does_not_restart_the_countdown(self) -> None:
+        """
+        Respect shutdown during the persisted-trigger notification.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.lifecycle.started.connect(lambda _: self.lifecycle.close())
+        with patch.object(self.lifecycle, "tick") as tick:
+            self.lifecycle.start(self.event)
+        tick.assert_not_called()
+        self.assertFalse(self.lifecycle.timer.isActive())
+        self.assertEqual(len(self.records), 1)
+        self.assertEqual(self.records[0][1], "started")
+
     def policy(self, access: bool) -> bool:
         """
         Read the currently accepted authentication policy.

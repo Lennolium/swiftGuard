@@ -16,6 +16,38 @@ fn login() -> Vec<u8> {
     .unwrap()
 }
 
+/// Every command name matches its serialized protocol discriminator.
+#[test]
+fn command_names_match_wire_discriminators() {
+    for (command, name) in [
+        (Command::Login { health_only: false }, "LOGIN"),
+        (Command::Logout {}, "LOGOUT"),
+        (Command::Exit {}, "EXIT"),
+        (Command::Status {}, "STATUS"),
+        (Command::Version {}, "VERSION"),
+        (Command::Help {}, "HELP"),
+        (Command::Shutdown {}, "SHUTDOWN"),
+        (Command::Hibernate {}, "HIBERNATE"),
+        (
+            Command::Shred {
+                paths: vec!["/Users/fixture/file".into()],
+                force: false,
+            },
+            "SHRED",
+        ),
+        (
+            Command::Permissions {
+                paths: vec!["/Users/fixture/file".into()],
+            },
+            "PERMISSIONS",
+        ),
+        (Command::PrivacyAccess {}, "PRIVACY_ACCESS"),
+    ] {
+        assert_eq!(command.name(), name);
+        assert_eq!(serde_json::to_value(&command).unwrap()["name"], name);
+    }
+}
+
 /// Unsupported commands, duplicate keys and fields of the wrong type fail decoding.
 #[test]
 fn strict_schema_and_supported_commands() {

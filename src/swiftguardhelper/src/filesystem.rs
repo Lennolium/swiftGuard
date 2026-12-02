@@ -70,32 +70,47 @@ fn open_absolute_checked(
         return Err(Error::Invalid);
     }
     let mut parent = File::open("/")?;
-    let components: Vec<_> = path
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(n) => Some(n),
-            _ => None,
-        })
-        .collect();
+    let components = absolute_components(path);
     for (index, name) in components.iter().enumerate() {
-        if let Some(verification) = verification {
-            verification.check()?;
-        }
-        if let Some(owner) = trusted_owner {
-            trusted(&parent, owner, verification)?;
-        }
         let is_directory = directory || index + 1 < components.len();
-        parent = open_at(
-            &parent,
-            name,
-            libc::O_RDONLY | libc::O_NONBLOCK | if is_directory { libc::O_DIRECTORY } else { 0 },
-            0,
-        )?;
+        parent = open_absolute_component(&parent, name, is_directory, trusted_owner, verification)?;
     }
     if let Some(owner) = trusted_owner {
         trusted(&parent, owner, verification)?;
     }
     Ok(parent)
+}
+
+/// Return only normal path components after the caller validates absoluteness.
+fn absolute_components(path: &Path) -> Vec<&OsStr> {
+    path.components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Check the live parent before opening one no-follow path component.
+fn open_absolute_component(
+    parent: &File,
+    name: &OsStr,
+    directory: bool,
+    trusted_owner: Option<u32>,
+    verification: Option<&Verification<'_>>,
+) -> Result<File> {
+    if let Some(verification) = verification {
+        verification.check()?;
+    }
+    if let Some(owner) = trusted_owner {
+        trusted(parent, owner, verification)?;
+    }
+    open_at(
+        parent,
+        name,
+        libc::O_RDONLY | libc::O_NONBLOCK | if directory { libc::O_DIRECTORY } else { 0 },
+        0,
+    )
 }
 
 /// Require trusted ownership and reject group, world and ACL write access.
@@ -216,6 +231,25 @@ fn names_checked(
     limit: usize,
     verification: Option<&Verification<'_>>,
 ) -> Result<Vec<OsString>> {
+    let directory = open_directory_stream(directory)?;
+    read_directory_entries(&directory, limit, verification)
+}
+
+/// Own a directory stream and its descriptor after successful `fdopendir`.
+struct DirectoryStream(*mut libc::DIR);
+
+impl Drop for DirectoryStream {
+    /// Close the directory stream and its owned descriptor.
+    fn drop(&mut self) {
+        // SAFETY: This unique DIR pointer came from a successful fdopendir.
+        unsafe {
+            libc::closedir(self.0);
+        }
+    }
+}
+
+/// Duplicate a directory descriptor and transfer that duplicate to `fdopendir`.
+fn open_directory_stream(directory: &File) -> Result<DirectoryStream> {
     let duplicate = directory.try_clone()?;
     // SAFETY: fdopendir takes ownership only on success; forget is used only then.
     let raw = unsafe { libc::fdopendir(duplicate.as_raw_fd()) };
@@ -223,18 +257,15 @@ fn names_checked(
         return Err(std::io::Error::last_os_error().into());
     }
     std::mem::forget(duplicate);
-    /// Own the directory stream created from a duplicated descriptor.
-    struct Directory(*mut libc::DIR);
-    impl Drop for Directory {
-        /// Close the directory stream and its owned descriptor.
-        fn drop(&mut self) {
-            // SAFETY: This unique DIR pointer came from a successful fdopendir.
-            unsafe {
-                libc::closedir(self.0);
-            }
-        }
-    }
-    let directory = Directory(raw);
+    Ok(DirectoryStream(raw))
+}
+
+/// Consume directory entries until EOF, cancellation, error or the supplied bound.
+fn read_directory_entries(
+    directory: &DirectoryStream,
+    limit: usize,
+    verification: Option<&Verification<'_>>,
+) -> Result<Vec<OsString>> {
     let mut entries = Vec::new();
     loop {
         if let Some(verification) = verification {
@@ -619,12 +650,7 @@ fn preflight_until_scoped<'a>(
     deadline: Instant,
     scope: Option<&'a crate::session::FilesystemScope>,
 ) -> Result<Plan<'a>> {
-    if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
-        return Err(Error::Invalid);
-    }
-    if let Some(scope) = scope {
-        scope.validate(policy)?;
-    }
+    validate_preflight_selection(policy, paths, scope)?;
     let mut plan = Plan {
         policy,
         budget,
@@ -638,38 +664,69 @@ fn preflight_until_scoped<'a>(
         incomplete: false,
     };
     for path in paths {
-        let path = Path::new(path);
-        if !policy.permits_path(path) {
-            return Err(Error::Denied);
-        }
-        let parent = open_absolute(path.parent().ok_or(Error::Invalid)?, true, None)?;
-        if let Some(scope) = scope {
-            scope.verify_target_parent(path, &parent)?;
-        }
-        let device = parent.metadata()?.dev();
-        plan.roots.push(plan.nodes.len());
-        plan.visit(
-            parent,
-            path.file_name().ok_or(Error::Invalid)?.to_owned(),
-            path.to_owned(),
-            device,
-            0,
-        )?;
+        preflight_path(&mut plan, policy, path, scope)?;
     }
+    verify_preflight_nodes(&plan, deadline)?;
+    Ok(plan)
+}
+
+/// Reject invalid selection bounds before validating any optional filesystem scope.
+fn validate_preflight_selection(
+    policy: &Policy,
+    paths: &[String],
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
+    if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
+        return Err(Error::Invalid);
+    }
+    if let Some(scope) = scope {
+        scope.validate(policy)?;
+    }
+    Ok(())
+}
+
+/// Open and bind one selected root before adding it to the shared preflight plan.
+fn preflight_path(
+    plan: &mut Plan<'_>,
+    policy: &Policy,
+    selected: &str,
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
+    let path = Path::new(selected);
+    if !policy.permits_path(path) {
+        return Err(Error::Denied);
+    }
+    let parent = open_absolute(path.parent().ok_or(Error::Invalid)?, true, None)?;
+    if let Some(scope) = scope {
+        scope.verify_target_parent(path, &parent)?;
+    }
+    let device = parent.metadata()?.dev();
+    plan.roots.push(plan.nodes.len());
+    plan.visit(
+        parent,
+        path.file_name().ok_or(Error::Invalid)?.to_owned(),
+        path.to_owned(),
+        device,
+        0,
+    )
+}
+
+/// Recheck every recorded node against its original identity within the deadline.
+fn verify_preflight_nodes(plan: &Plan<'_>, deadline: Instant) -> Result<()> {
     for node in &plan.nodes {
         if Instant::now() >= deadline {
             return Err(Error::Deadline {
                 phase: "filesystem_preflight",
             });
         }
-        verify(node, policy.uid, &node.original)?;
+        verify(node, plan.policy.uid, &node.original)?;
     }
     if Instant::now() >= deadline {
         return Err(Error::Deadline {
             phase: "filesystem_preflight",
         });
     }
-    Ok(plan)
+    Ok(())
 }
 
 /// Overwrite the validated file and verify the final pass without changing its size.
@@ -681,47 +738,95 @@ fn overwrite(
     deadline: Instant,
 ) -> Result<Metadata> {
     let mut expected = node.original.clone();
-    let passes = if expected.len() >= 100 * 1024 * 1024 {
-        1
-    } else {
-        3
-    };
+    let passes = overwrite_pass_count(expected.len());
     for pass in 0..passes {
-        let mut written = Sha256::new();
-        let mut position = 0;
-        while position < node.original.len() {
-            check_deadline(deadline)?;
-            verify(node, uid, &expected)?;
-            let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
-            random.read_exact(&mut buffer[..size])?;
-            node.file.write_all_at(&buffer[..size], position)?;
-            written.update(&buffer[..size]);
-            expected = node.file.metadata()?;
-            check_owner(&expected, uid)?;
-            if expected.len() != node.original.len() {
-                return Err(Error::Unknown);
-            }
-            position += size as u64;
-        }
-        node.file.sync_all()?;
-        verify(node, uid, &expected)?;
+        let written = overwrite_pass(node, uid, random, buffer, deadline, &mut expected)?;
         if pass + 1 == passes {
-            let mut observed = Sha256::new();
-            let mut position = 0;
-            while position < node.original.len() {
-                check_deadline(deadline)?;
-                let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
-                node.file.read_exact_at(&mut buffer[..size], position)?;
-                observed.update(&buffer[..size]);
-                position += size as u64;
-            }
-            if written.finalize() != observed.finalize() {
-                return Err(Error::Unknown);
-            }
-            verify(node, uid, &expected)?;
+            verify_overwrite_contents(node, uid, buffer, deadline, &expected, written)?;
         }
     }
     Ok(expected)
+}
+
+/// Preserve the established one-pass threshold for large files.
+fn overwrite_pass_count(size: u64) -> usize {
+    if size >= 100 * 1024 * 1024 { 1 } else { 3 }
+}
+
+/// Write and revalidate one overwrite pass, returning its digest for final comparison.
+fn overwrite_pass(
+    node: &Node,
+    uid: u32,
+    random: &mut impl Read,
+    buffer: &mut [u8],
+    deadline: Instant,
+    expected: &mut Metadata,
+) -> Result<Sha256> {
+    let mut written = Sha256::new();
+    let mut position = 0;
+    while position < node.original.len() {
+        position = overwrite_chunk(
+            node,
+            uid,
+            random,
+            (buffer, &mut written),
+            deadline,
+            expected,
+            position,
+        )?;
+    }
+    node.file.sync_all()?;
+    verify(node, uid, expected)?;
+    Ok(written)
+}
+
+/// Write one bounded chunk only after checking its deadline and current identity.
+fn overwrite_chunk(
+    node: &Node,
+    uid: u32,
+    random: &mut impl Read,
+    output: (&mut [u8], &mut Sha256),
+    deadline: Instant,
+    expected: &mut Metadata,
+    position: u64,
+) -> Result<u64> {
+    let (buffer, written) = output;
+    check_deadline(deadline)?;
+    verify(node, uid, expected)?;
+    let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
+    random.read_exact(&mut buffer[..size])?;
+    node.file.write_all_at(&buffer[..size], position)?;
+    written.update(&buffer[..size]);
+    *expected = node.file.metadata()?;
+    check_owner(expected, uid)?;
+    if expected.len() != node.original.len() {
+        return Err(Error::Unknown);
+    }
+    Ok(position + size as u64)
+}
+
+/// Compare the final pass with the bytes read back from the same open descriptor.
+fn verify_overwrite_contents(
+    node: &Node,
+    uid: u32,
+    buffer: &mut [u8],
+    deadline: Instant,
+    expected: &Metadata,
+    written: Sha256,
+) -> Result<()> {
+    let mut observed = Sha256::new();
+    let mut position = 0;
+    while position < node.original.len() {
+        check_deadline(deadline)?;
+        let size = (node.original.len() - position).min(buffer.len() as u64) as usize;
+        node.file.read_exact_at(&mut buffer[..size], position)?;
+        observed.update(&buffer[..size]);
+        position += size as u64;
+    }
+    if written.finalize() != observed.finalize() {
+        return Err(Error::Unknown);
+    }
+    verify(node, uid, expected)
 }
 
 /// Overwrites and removes a validated selection with all-or-error preflight.
@@ -933,6 +1038,38 @@ pub fn shred_batch_scoped(
     client_pid: u32,
     scope: Option<&crate::session::FilesystemScope>,
 ) -> Result<ShredReport> {
+    validate_shred_batch(policy, paths, scope)?;
+    let start = Instant::now();
+    // Leave room for serialization and the parent's kill/reap margin.
+    let deadline = shred_deadline(start, policy);
+    let kill_deadline = start + Duration::from_millis(1500);
+    let excluded = force_exclusions(force, client_pid);
+    let mut report = ShredReport::default();
+    let mut remaining = ResourceBudget::from(policy);
+    for (index, path) in paths.iter().enumerate() {
+        let left = paths.len() - index;
+        let budget = deadline.saturating_duration_since(Instant::now()) / left as u32;
+        let target_deadline = Instant::now() + budget;
+        let result = shred_batch_target(
+            policy,
+            path,
+            &mut remaining,
+            excluded.as_ref(),
+            target_deadline,
+            kill_deadline,
+            scope,
+        );
+        record_shred_target(&mut report, index, result);
+    }
+    Ok(report)
+}
+
+/// Validate batch policy, scope and nonoverlapping selected paths before work begins.
+fn validate_shred_batch(
+    policy: &Policy,
+    paths: &[String],
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
     policy.validate()?;
     if let Some(scope) = scope {
         scope.validate(policy)?;
@@ -942,20 +1079,32 @@ pub fn shred_batch_scoped(
     }
     let mut unique = HashSet::new();
     for path in paths {
-        if !policy.permits_path(Path::new(path))
-            || !unique.insert(path)
-            || paths
-                .iter()
-                .any(|other| other != path && Path::new(path).starts_with(other))
-        {
-            return Err(Error::Denied);
-        }
+        validate_shred_path(policy, paths, &mut unique, path)?;
     }
-    let start = Instant::now();
-    // Leave room for serialization and the parent's kill/reap margin.
-    let deadline = shred_deadline(start, policy);
-    let kill_deadline = start + Duration::from_millis(1500);
-    let excluded = if force {
+    Ok(())
+}
+
+/// Reject an unauthorized, repeated or ancestor-overlapping target in original order.
+fn validate_shred_path<'a>(
+    policy: &Policy,
+    paths: &'a [String],
+    unique: &mut HashSet<&'a String>,
+    path: &'a String,
+) -> Result<()> {
+    if !policy.permits_path(Path::new(path))
+        || !unique.insert(path)
+        || paths
+            .iter()
+            .any(|other| other != path && Path::new(path).starts_with(other))
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+/// Resolve protected processes once; lookup failure disables killing, not shredding.
+fn force_exclusions(force: bool, client_pid: u32) -> Option<HashSet<i32>> {
+    if force {
         match crate::holders::protected(client_pid) {
             Ok(excluded) => Some(excluded),
             Err(_) => {
@@ -965,73 +1114,91 @@ pub fn shred_batch_scoped(
         }
     } else {
         None
-    };
-    let mut report = ShredReport::default();
-    let mut remaining = ResourceBudget::from(policy);
-    for (index, path) in paths.iter().enumerate() {
-        let left = paths.len() - index;
-        let budget = deadline.saturating_duration_since(Instant::now()) / left as u32;
-        let target_deadline = Instant::now() + budget;
-        let result = (|| -> Result<()> {
-            check_deadline(target_deadline)?;
-            let selection = std::slice::from_ref(path);
-            if let Some(excluded) = &excluded {
-                let plan = preflight_until_scoped(
-                    policy,
-                    selection,
-                    remaining,
-                    false,
-                    true,
-                    target_deadline,
-                    scope,
-                )?;
-                for node in &plan.nodes {
-                    if Instant::now() >= kill_deadline {
-                        logging::event("force_shred_holder_budget_exhausted");
-                        break;
-                    }
-                    if crate::holders::terminate(
-                        &node_path(node)?,
-                        policy.uid,
-                        (node.original.dev(), node.original.ino()),
-                        excluded,
-                        kill_deadline.min(target_deadline),
-                    )
-                    .is_err()
-                    {
-                        logging::event("force_shred_holder_scan_failed");
-                    }
-                }
-            }
-            let plan = preflight_until_scoped(
-                policy,
-                selection,
-                remaining,
-                true,
-                true,
-                target_deadline,
-                scope,
-            )?;
-            remaining.bytes = remaining.bytes.saturating_sub(plan.bytes);
-            remaining.entries = remaining.entries.saturating_sub(plan.nodes.len());
-            execute_plan(plan)
-        })();
-        match result {
-            Ok(()) => report.completed_indices.push(index),
-            Err(error) => {
-                logging::event(&format!(
-                    "shred_target_not_completed index={index} code={} {}",
-                    error.code(),
-                    error.diagnostic()
-                ));
-                report.failed_indices.push(index);
-                report
-                    .failure_reasons
-                    .push(shred_failure_reason(&error).to_owned());
-            }
+    }
+}
+
+/// Preflight, optionally terminate eligible holders, then execute one target.
+fn shred_batch_target(
+    policy: &Policy,
+    path: &String,
+    remaining: &mut ResourceBudget,
+    excluded: Option<&HashSet<i32>>,
+    target_deadline: Instant,
+    kill_deadline: Instant,
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
+    check_deadline(target_deadline)?;
+    let selection = std::slice::from_ref(path);
+    if let Some(excluded) = excluded {
+        let plan = preflight_until_scoped(
+            policy,
+            selection,
+            *remaining,
+            false,
+            true,
+            target_deadline,
+            scope,
+        )?;
+        terminate_batch_holders(&plan, policy, excluded, kill_deadline, target_deadline)?;
+    }
+    let plan = preflight_until_scoped(
+        policy,
+        selection,
+        *remaining,
+        true,
+        true,
+        target_deadline,
+        scope,
+    )?;
+    remaining.bytes = remaining.bytes.saturating_sub(plan.bytes);
+    remaining.entries = remaining.entries.saturating_sub(plan.nodes.len());
+    execute_plan(plan)
+}
+
+/// Attempt force-holder handling under the shared kill deadline.
+fn terminate_batch_holders(
+    plan: &Plan<'_>,
+    policy: &Policy,
+    excluded: &HashSet<i32>,
+    kill_deadline: Instant,
+    target_deadline: Instant,
+) -> Result<()> {
+    for node in &plan.nodes {
+        if Instant::now() >= kill_deadline {
+            logging::event("force_shred_holder_budget_exhausted");
+            break;
+        }
+        if crate::holders::terminate(
+            &node_path(node)?,
+            policy.uid,
+            (node.original.dev(), node.original.ino()),
+            excluded,
+            kill_deadline.min(target_deadline),
+        )
+        .is_err()
+        {
+            logging::event("force_shred_holder_scan_failed");
         }
     }
-    Ok(report)
+    Ok(())
+}
+
+/// Append the target outcome and retain the established sanitized failure category.
+fn record_shred_target(report: &mut ShredReport, index: usize, result: Result<()>) {
+    match result {
+        Ok(()) => report.completed_indices.push(index),
+        Err(error) => {
+            logging::event(&format!(
+                "shred_target_not_completed index={index} code={} {}",
+                error.code(),
+                error.diagnostic()
+            ));
+            report.failed_indices.push(index);
+            report
+                .failure_reasons
+                .push(shred_failure_reason(&error).to_owned());
+        }
+    }
 }
 
 /// Checks whether a selection passes filesystem preflight without modifying it.
@@ -1099,6 +1266,26 @@ pub fn permissions_scoped(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// Absolute traversal opens regular components but never follows substituted symlinks.
+    #[test]
+    fn absolute_open_rejects_intermediate_and_final_symlinks() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let real = directory.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let file = real.join("selected");
+        std::fs::write(&file, b"inert fixture").unwrap();
+        let intermediate = directory.path().join("alias");
+        let final_link = directory.path().join("final-link");
+        std::os::unix::fs::symlink(&real, &intermediate).unwrap();
+        std::os::unix::fs::symlink(&file, &final_link).unwrap();
+
+        assert!(open_absolute_checked(&file, false, None, None).is_ok());
+        assert!(open_absolute_checked(&intermediate.join("selected"), false, None, None).is_err());
+        assert!(open_absolute_checked(&final_link, false, None, None).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"inert fixture");
+    }
 
     /// Descriptor-relative opens retain close-on-exec and refuse symlink targets.
     #[test]
@@ -1197,6 +1384,28 @@ mod tests {
         }
     }
 
+    /// Batch validation rejects duplicates and ancestor overlap without touching fixtures.
+    #[test]
+    fn batch_rejects_duplicate_and_overlapping_targets_before_mutation() {
+        let (directory, policy, path) = fixture();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let child = Path::new(&path).join("child");
+        std::fs::write(&child, b"preserve this").unwrap();
+        let duplicate = vec![path.clone(), path.clone()];
+        assert!(matches!(
+            shred_batch_scoped(&policy, &duplicate, false, std::process::id(), None),
+            Err(Error::Denied)
+        ));
+        let overlap = vec![path.clone(), child.to_str().unwrap().to_owned()];
+        assert!(matches!(
+            shred_batch_scoped(&policy, &overlap, false, std::process::id(), None),
+            Err(Error::Denied)
+        ));
+        assert_eq!(std::fs::read(child).unwrap(), b"preserve this");
+        assert!(directory.path().join("selected").is_dir());
+    }
+
     /// Installation verification stops when work expires or is cancelled.
     #[test]
     fn installation_verification_rejects_expired_or_cancelled_work() {
@@ -1215,6 +1424,20 @@ mod tests {
             stop: &stop,
         };
         assert!(names_checked(&file, 100, Some(&cancelled)).is_err());
+    }
+
+    /// Directory enumeration allows exactly the limit and rejects an excess entry.
+    #[test]
+    fn directory_enumeration_handles_zero_and_exact_entry_limits() {
+        let directory =
+            tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let descriptor = File::open(directory.path()).unwrap();
+        assert!(names(&descriptor, 0).unwrap().is_empty());
+        std::fs::write(directory.path().join("one"), b"fixture").unwrap();
+        let descriptor = File::open(directory.path()).unwrap();
+        assert!(matches!(names(&descriptor, 0), Err(Error::Capacity)));
+        let descriptor = File::open(directory.path()).unwrap();
+        assert_eq!(names(&descriptor, 1).unwrap(), vec![OsString::from("one")]);
     }
 
     /// Recovery reports a name conflict without replacing either file.
@@ -1324,6 +1547,23 @@ mod tests {
             ),
             Err(Error::SizeLimit)
         ));
+    }
+
+    /// An expired preflight deadline fails before any selected file is modified.
+    #[test]
+    fn preflight_rejects_an_expired_deadline_without_mutation() {
+        let (_directory, policy, path) = fixture();
+        let before = std::fs::read(&path).unwrap();
+        let result = preflight_until(
+            &policy,
+            std::slice::from_ref(&path),
+            ResourceBudget::from(&policy),
+            false,
+            false,
+            Instant::now(),
+        );
+        assert!(matches!(result, Err(Error::Deadline { .. })));
+        assert_eq!(std::fs::read(path).unwrap(), before);
     }
 
     /// A protected child leaves the restored target incomplete in best-effort execution.
@@ -1482,6 +1722,15 @@ mod tests {
             drop(quarantine);
             assert!(Path::new(&path).exists());
         }
+    }
+
+    /// Preserve the established pass-count boundary for large and smaller files.
+    #[test]
+    fn overwrite_pass_count_keeps_large_file_threshold() {
+        let threshold = 100 * 1024 * 1024;
+        assert_eq!(overwrite_pass_count(threshold - 1), 3);
+        assert_eq!(overwrite_pass_count(threshold), 1);
+        assert_eq!(overwrite_pass_count(threshold + 1), 1);
     }
 
     /// Rollback restores the original name only when no replacement would be lost.

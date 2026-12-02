@@ -32,6 +32,20 @@ jobs:
           import subprocess
           from pathlib import Path
 
+          documentation_files = {
+              b"README.md", b"README.de.md", b"CHANGELOG.md",
+              b"INSTALL.md", b"WHITEPAPER.md",
+              b"src/swiftguard/README.md",
+              b"src/swiftguardhelper/README.md",
+          }
+
+          def documentation_only(path: bytes) -> bool:
+              # ACKNOWLEDGEMENTS.md and source resources are app inputs.
+              return path in documentation_files or (
+                  path.endswith(b".md")
+                  and path.startswith((b"docs/", b".github/"))
+              )
+
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           event_name = os.environ["GITHUB_EVENT_NAME"]
           code_changed = True
@@ -51,8 +65,9 @@ jobs:
                   ]
               ).split(b"\0")
               code_changed = any(
-                  path not in {b"", b"README.md", b"README.de.md"}
+                  not documentation_only(path)
                   for path in changed
+                  if path
               )
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"code_changed={str(code_changed).lower()}\n")

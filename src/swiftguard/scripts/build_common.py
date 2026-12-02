@@ -17,7 +17,7 @@ __status__ = "Development"
 import os
 import platform
 import shlex
-import subprocess
+import subprocess  # nosec B404 - No user input.
 import sys
 import tempfile
 from pathlib import Path
@@ -121,7 +121,8 @@ def run(
             diagnostics, stream, capture_stderr, passthrough
         )
         try:
-            result = subprocess.run(  # noqa: S603 -- Build-owned argv; no shell.
+            result = subprocess.run(  # nosec B603  # noqa: S603
+                # Build-owned argv and a sanitized child environment.
                 command,
                 cwd=cwd,
                 env=environment,

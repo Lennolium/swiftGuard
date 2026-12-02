@@ -63,10 +63,6 @@ impl PermissionReport {
                 match error {
                     Error::Busy => Self::FileBusy,
                     Error::Deadline { .. } => Self::Timeout,
-                    Error::Capacity => Self::Capacity,
-                    Error::SizeLimit => Self::SizeLimit,
-                    Error::EntryLimit => Self::EntryLimit,
-                    Error::DepthLimit => Self::DepthLimit,
                     Error::Invalid | Error::ContextJson { .. } => Self::Invalid,
                     Error::Io(source) | Error::ContextIo { source, .. }
                         if source.kind() == std::io::ErrorKind::PermissionDenied =>
@@ -74,9 +70,20 @@ impl PermissionReport {
                         Self::Denied
                     }
                     Error::Io(_) | Error::ContextIo { .. } => Self::IoError,
-                    _ => Self::Denied,
+                    other => Self::from_limit(other),
                 }
             }
+        }
+    }
+
+    /// Keep resource-limit reports distinct from denied permission probes.
+    fn from_limit(error: Error) -> Self {
+        match error {
+            Error::Capacity => Self::Capacity,
+            Error::SizeLimit => Self::SizeLimit,
+            Error::EntryLimit => Self::EntryLimit,
+            Error::DepthLimit => Self::DepthLimit,
+            _ => Self::Denied,
         }
     }
 
@@ -343,25 +350,30 @@ fn decode_worker_result(command: &Command, output: &[u8]) -> Result<ActionResult
         return report.into_result();
     }
     if let Command::Shred { paths, .. } = command {
-        let report: filesystem::ShredReport =
-            serde_json::from_slice(output).map_err(|source| Error::ContextJson {
-                phase: "worker_report_decode",
-                source,
-                uncertain: true,
-            })?;
-        let mut indices = std::collections::HashSet::new();
-        if report
-            .completed_indices
-            .iter()
-            .chain(&report.failed_indices)
-            .any(|index| *index >= paths.len() || !indices.insert(*index))
-            || indices.len() != paths.len()
-        {
-            return Err(Error::Unknown);
-        }
-        return Ok(ActionResult::Shred(report));
+        return decode_shred_report(paths, output).map(ActionResult::Shred);
     }
     Ok(ActionResult::Completed)
+}
+
+/// Require a complete, disjoint report for the original selected paths.
+fn decode_shred_report(paths: &[String], output: &[u8]) -> Result<filesystem::ShredReport> {
+    let report: filesystem::ShredReport =
+        serde_json::from_slice(output).map_err(|source| Error::ContextJson {
+            phase: "worker_report_decode",
+            source,
+            uncertain: true,
+        })?;
+    let mut indices = std::collections::HashSet::new();
+    if report
+        .completed_indices
+        .iter()
+        .chain(&report.failed_indices)
+        .any(|index| *index >= paths.len() || !indices.insert(*index))
+        || indices.len() != paths.len()
+    {
+        return Err(Error::Unknown);
+    }
+    Ok(report)
 }
 
 /// Launch the installed worker with privileges dropped to the policy user.

@@ -22,6 +22,7 @@ __status__ = "Development"
 # Imports.
 from PySide6.QtCore import QFile, QIODevice
 
+# Registers Qt resources, even if the module is not used directly.
 from . import resources_rc as resources_rc
 
 PREFIX = ":/swiftguard"

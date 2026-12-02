@@ -768,6 +768,14 @@ pub fn serve_production() -> Result<()> {
     }
     let trust = crate::trust::Trust::load()?;
     trust.verify_installation()?;
+    let (policy, session) = production_session(&trust)?;
+    run(policy, None, true, Some(session))
+}
+
+/// Wait for the approved user and validate a production session snapshot.
+fn production_session(
+    trust: &crate::trust::Trust,
+) -> Result<(Policy, crate::session::RuntimeIdentity)> {
     wait_for_approved_console(
         trust.service_uid(),
         crate::session::optional_console_user,
@@ -776,11 +784,11 @@ pub fn serve_production() -> Result<()> {
     let session = crate::session::runtime_identity()?.with_production_identity(trust.identity())?;
     let snapshot = session.snapshot()?;
     trust.verify_policy(&snapshot.policy)?;
-    if crate::session::optional_console_user()? != Some((snapshot.policy.uid, snapshot.policy.gid))
-    {
+    let console = crate::session::optional_console_user()?;
+    if console != Some((snapshot.policy.uid, snapshot.policy.gid)) {
         return Err(Error::Denied);
     }
-    run(snapshot.policy, None, true, Some(session))
+    Ok((snapshot.policy, session))
 }
 
 /// Wait for the approved console UID without treating query errors as absence.

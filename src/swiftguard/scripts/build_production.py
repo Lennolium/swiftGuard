@@ -31,7 +31,7 @@ import plistlib
 import re
 import shlex
 import shutil
-import subprocess
+import subprocess  # nosec B404 - No user input.
 import sys
 import tempfile
 import uuid
@@ -259,7 +259,7 @@ def code_hash(path: Path) -> str:
     :rtype: str
     """
 
-    result = subprocess.run(  # noqa: S603 -- Fixed codesign; artifact path.
+    result = subprocess.run(  # nosec B603  # noqa: S603
         ["/usr/bin/codesign", "-d", "--verbose=4", str(path)],
         check=True,
         capture_output=True,
@@ -330,7 +330,8 @@ def prepare_bundle(
         CFBundleDisplayName="swiftGuard",
         NSHumanReadableCopyright=(
             "Copyright (c) Lennart Haack. "
-            "Licensed under the GNU General Public License v3.0 (GPLv3)."
+            "Licensed under the GNU General Public License v3.0 ("
+            "GPLv3)."
         ),
         CFBundleVersion=metadata.build,
         CFBundleShortVersionString=metadata.version,
@@ -343,7 +344,8 @@ def prepare_bundle(
             "after the defuse countdown expires."
         ),
         NSLocationUsageDescription=(
-            "swiftGuard needs location permission to identify the connected "
+            "swiftGuard needs location permission to identify the "
+            "connected "
             "Wi-Fi network. No geographic location is recorded."
         ),
     )
@@ -360,12 +362,15 @@ def prepare_bundle(
         (
             "de",
             (
-                "swiftGuard nimmt nach Ablauf der Entschaerfungsfrist "
+                "swiftGuard nimmt nach Ablauf der "
+                "Entschaerfungsfrist "
                 "optional ein Alarmfoto auf."
             ),
             (
-                "swiftGuard benoetigt Standortzugriff, um das verbundene WLAN "
-                "zu erkennen. Geografische Standortdaten werden nicht erfasst."
+                "swiftGuard benoetigt Standortzugriff, "
+                "um das verbundene WLAN "
+                "zu erkennen. Geografische Standortdaten "
+                "werden nicht erfasst."
             ),
         ),
     ):
@@ -483,7 +488,8 @@ def release_checksums(package: Path, key: str) -> None:
             "Check gpg-agent and its pinentry-program path. For terminal "
             "pinentry, run from a terminal; GPG_TTY is set automatically. "
             "For Finder/IDE builds, configure a graphical pinentry-mac. "
-            "See docs/reference/BUILD-REFERENCE.md: GPG passphrase prompts."
+            "See docs/reference/BUILD-REFERENCE.md: GPG passphrase "
+            "prompts."
         ) from error
     run(
         ["gpg", "--verify", str(signature), str(checksums)],
@@ -672,8 +678,10 @@ def _is_intel_python(candidate: Path) -> bool:
                     str(candidate),
                     "-c",
                     (
-                        "import json,platform,sys; print(json.dumps("
-                        "[platform.machine(),list(sys.version_info[:2])]))"
+                        "import json,platform,sys; print("
+                        "json.dumps("
+                        "[platform.machine(),"
+                        "list(sys.version_info[:2])]))"
                     ),
                 ],
                 ROOT,
@@ -1282,8 +1290,8 @@ def run_duplication_analysis(
             machine,
             f"PMD CPD {language}",
             [
-                f"{row[0]} lines, {row[1]} tokens, {row[2]} occurrences: "
-                + ", ".join(row[3:])
+                f"{row[0]} lines, {row[1]} tokens, {row[2]} "
+                f"occurrences: " + ", ".join(row[3:])
                 for row in rows[1:]
                 if row
             ],
@@ -1342,7 +1350,8 @@ def run_dependency_analysis(
             details = [
                 f"{result['Target']}: {item['PkgName']} "
                 f"{item['InstalledVersion']} [{item['VulnerabilityID']}, "
-                f"{item['Severity']}] fixed: {item.get('FixedVersion', 'n/a')}"
+                f"{item['Severity']}] fixed: "
+                f"{item.get('FixedVersion', 'n/a')}"
                 for result in results
                 for item in finding_array(result.get("Vulnerabilities") or [])
             ]

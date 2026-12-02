@@ -153,8 +153,10 @@ class IncidentLifecycle(QObject):
         self._authentication = authentication
         self._authentication_required = authentication_required
         self._touch_id = touch_id
-        self._record_transition = record_transition
-        self._clock = clock
+        self._record_transition: Callable[[Incident, Transition], None] = (
+            record_transition
+        )
+        self._clock: Callable[[], float] = clock
         self.response_in_progress: Callable[[], bool] = lambda: False
         self._dispatching_response = False
         self._closed = False
@@ -163,7 +165,7 @@ class IncidentLifecycle(QObject):
         self.current: Incident | None = None
         self.phase: Phase = "idle"
         self.remaining = 0
-        self._deadline = 0.0
+        self._deadline: float = 0.0
         self.completed_at: datetime | None = None
         self.acknowledged_at: datetime | None = None
         self.response: ResponseRequest | None = None
@@ -245,7 +247,9 @@ class IncidentLifecycle(QObject):
         self._cancel_authentication()
         if self._closed:
             return
-        incident = Incident(str(uuid4()), event, event.rule, simulation)
+        incident: Incident = Incident(
+            str(uuid4()), event, event.rule, simulation
+        )
         self.current = incident
         self.phase = "countdown"
         self.remaining = incident.rule.grace_seconds
@@ -254,6 +258,18 @@ class IncidentLifecycle(QObject):
         self.acknowledged_at = None
         self.response = None
         self._record_transition(incident, "started")
+        self._start_countdown(incident)
+
+    def _start_countdown(self, incident: Incident) -> None:
+        """
+        Publish a persisted trigger before starting its countdown.
+
+        :param incident: Incident whose transition was just recorded.
+        :type incident: Incident
+        :return: None.
+        :rtype: None
+        """
+
         if self._closed:
             return
         self.started.emit(incident)
@@ -291,7 +307,9 @@ class IncidentLifecycle(QObject):
             self.phase = "expired"
             self.completed_at = datetime.now()
             self.response_unacknowledged = True
-            request = ResponseRequest(self.current, self.completed_at)
+            request: ResponseRequest = ResponseRequest(
+                self.current, self.completed_at
+            )
             self.response = request
             self._cancel_authentication()
             if self._closed:
@@ -324,37 +342,11 @@ class IncidentLifecycle(QObject):
         self.tick()
         if self._closed:
             return
-        if operation == "defuse" and not self.active:
+        if not self._operation_available(operation, notice_pending):
             return
-        if operation == "acknowledge" and (
-            self.active
-            or (
-                self.outcome is None
-                and not self.response_unacknowledged
-                and not notice_pending
-            )
-        ):
+        if self._reject_unprotected_quit(operation):
             return
-        if (
-            operation == "quit"
-            and self.response_committed
-            and not self._authentication_required(True)
-            and not self._authentication_required(False)
-        ):
-            LOGGER.warning("Exit rejected: response in progress")
-            self.shutdown_blocked.emit()
-            return
-        if operation in ("defuse", "acknowledge"):
-            required = (
-                operation == "defuse" or self.outcome == "critical"
-            ) and self._authentication_required(False)
-        else:
-            required = self._authentication_required(True) or (
-                operation in ("quit", "toggle_protection")
-                and (self.active or self.response_committed)
-                and self._authentication_required(False)
-            )
-        if not required:
+        if not self._operation_requires_authentication(operation):
             self._authorize(operation)
             return
         self._serial += 1
@@ -366,21 +358,102 @@ class IncidentLifecycle(QObject):
         self._authentication.request(
             self._serial,
             self._touch_id(),
-            QCoreApplication.translate(
-                "swiftGuard",
-                QT_TRANSLATE_NOOP("swiftGuard", "Authenticate to defuse.")
-                if operation == "defuse"
-                else QT_TRANSLATE_NOOP(
-                    "swiftGuard", "Authenticate to acknowledge this alarm."
+            self._authentication_message(operation),
+        )
+
+    def _operation_available(
+        self, operation: Operation, notice_pending: bool
+    ) -> bool:
+        """
+        Check incident-state prerequisites after reconciling the clock.
+
+        :param operation: Requested incident or access operation.
+        :type operation: Operation
+        :param notice_pending: Whether an integrity notice is clearable.
+        :type notice_pending: bool
+        :return: Whether the operation applies to the current state.
+        :rtype: bool
+        """
+
+        if operation == "defuse":
+            return self.active
+        if operation == "acknowledge":
+            return not (
+                self.active
+                or (
+                    self.outcome is None
+                    and not self.response_unacknowledged
+                    and not notice_pending
                 )
-                if operation == "acknowledge"
-                else QT_TRANSLATE_NOOP(
-                    "swiftGuard", "Authenticate to change protection."
-                )
-                if operation == "toggle_protection"
-                else QT_TRANSLATE_NOOP(
-                    "swiftGuard", "Authenticate to open or quit swiftGuard."
-                ),
+            )
+        return True
+
+    def _operation_requires_authentication(self, operation: Operation) -> bool:
+        """
+        Apply the existing incident and access authentication policy.
+
+        :param operation: Validated requested operation.
+        :type operation: Operation
+        :return: Whether a native challenge is required.
+        :rtype: bool
+        """
+
+        if operation in ("defuse", "acknowledge"):
+            return (
+                operation == "defuse" or self.outcome == "critical"
+            ) and self._authentication_required(False)
+        return self._authentication_required(True) or (
+            operation in ("quit", "toggle_protection")
+            and (self.active or self.response_committed)
+            and self._authentication_required(False)
+        )
+
+    def _reject_unprotected_quit(self, operation: Operation) -> bool:
+        """
+        Block an unauthenticated exit while a response is committed.
+
+        :param operation: Requested access or incident operation.
+        :type operation: Operation
+        :return: Whether exit was rejected and its signal emitted.
+        :rtype: bool
+        """
+
+        if (
+            operation == "quit"
+            and self.response_committed
+            and not self._authentication_required(True)
+            and not self._authentication_required(False)
+        ):
+            LOGGER.warning("Exit rejected: response in progress")
+            self.shutdown_blocked.emit()
+            return True
+        return False
+
+    @staticmethod
+    def _authentication_message(operation: Operation) -> str:
+        """
+        Translate the prompt for the selected authentication operation.
+
+        :param operation: Operation captured by the pending challenge.
+        :type operation: Operation
+        :return: Localized authentication prompt.
+        :rtype: str
+        """
+
+        return QCoreApplication.translate(
+            "swiftGuard",
+            QT_TRANSLATE_NOOP("swiftGuard", "Authenticate to defuse.")
+            if operation == "defuse"
+            else QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authenticate to acknowledge this alarm."
+            )
+            if operation == "acknowledge"
+            else QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authenticate to change protection."
+            )
+            if operation == "toggle_protection"
+            else QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authenticate to open or quit swiftGuard."
             ),
         )
 
@@ -434,8 +507,10 @@ class IncidentLifecycle(QObject):
         """
 
         self.tick()
-        pending = self._pending
-        identity = self.current.identifier if self.current else None
+        pending: tuple[int, str | None, Operation] | None = self._pending
+        identity: str | None = (
+            self.current.identifier if self.current else None
+        )
         if (
             self._closed
             or pending is None

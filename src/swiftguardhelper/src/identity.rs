@@ -280,6 +280,12 @@ mod code {
         }
     }
 
+    /// Borrowed entitlement dictionary tied to its owning signing-information object.
+    struct BorrowedDictionary<'a> {
+        value: CF,
+        _owner: &'a Owned<Dictionary>,
+    }
+
     /// Require the signed code flags to satisfy the selected hardened profile.
     fn hardened_flags(code: &Owned<StaticCode>, profile: Profile) -> Result<()> {
         let mut raw = ptr::null();
@@ -310,40 +316,75 @@ mod code {
         hash: &str,
         profile: Profile,
     ) -> Result<()> {
-        use std::os::unix::ffi::OsStrExt;
+        let text = static_requirement_text(hash)?;
+        // SAFETY: Live path/text buffers and correctly sized outputs; all Copy/Create results owned.
+        unsafe {
+            let code = static_code(bundle)?;
+            let (string, requirement) = static_requirement(&text)?;
+            let _string = string;
+            validate_static_profile(&code, &requirement, profile)?;
+        }
+        Ok(())
+    }
+
+    /// Validate the CDHash text before performing native path or signing work.
+    fn static_requirement_text(hash: &str) -> Result<CString> {
         if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::Denied);
         }
+        CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)
+    }
+
+    /// Create an owned static-code reference for the exact filesystem path.
+    unsafe fn static_code(bundle: &std::path::Path) -> Result<Owned<StaticCode>> {
+        use std::os::unix::ffi::OsStrExt;
         let bytes = bundle.as_os_str().as_bytes();
-        let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
-        // SAFETY: Live path/text buffers and correctly sized outputs; all Copy/Create results owned.
-        unsafe {
-            let url = Owned::<Url>::new(CFURLCreateFromFileSystemRepresentation(
+        // SAFETY: The path bytes remain live for the call and the returned URL is +1 owned.
+        let url = Owned::<Url>::new(unsafe {
+            CFURLCreateFromFileSystemRepresentation(
                 ptr::null(),
                 bytes.as_ptr(),
                 bytes.len() as isize,
                 true,
-            ))?;
-            let mut raw = ptr::null();
-            if SecStaticCodeCreateWithPath(url.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied);
-            }
-            let code = Owned::<StaticCode>::new(raw)?;
-            let string = Owned::<StringObject>::new(CFStringCreateWithCString(
-                ptr::null(),
-                text.as_ptr(),
-                UTF8_ENCODING,
-            ))?;
-            raw = ptr::null();
-            if SecRequirementCreateWithString(string.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied);
-            }
-            let requirement = Owned::<Requirement>::new(raw)?;
-            hardened_flags(&code, profile)?;
-            hardened_entitlements(&code, None, profile)?;
-            if SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) != 0 {
-                return Err(Error::Denied);
-            }
+            )
+        })?;
+        let mut raw = ptr::null();
+        // SAFETY: The URL is live and raw is a correctly sized output pointer.
+        if unsafe { SecStaticCodeCreateWithPath(url.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied);
+        }
+        Owned::<StaticCode>::new(raw)
+    }
+
+    /// Keep the requirement's source string owned alongside its compiled object.
+    unsafe fn static_requirement(
+        text: &CString,
+    ) -> Result<(Owned<StringObject>, Owned<Requirement>)> {
+        // SAFETY: The NUL-terminated UTF-8 input is live and the Create result is +1 owned.
+        let string = Owned::<StringObject>::new(unsafe {
+            CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8_ENCODING)
+        })?;
+        let mut raw = ptr::null();
+        // SAFETY: The created string is live and raw is a correctly sized output pointer.
+        if unsafe { SecRequirementCreateWithString(string.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied);
+        }
+        Ok((string, Owned::<Requirement>::new(raw)?))
+    }
+
+    /// Preserve the required order of static flags, entitlements and signature checks.
+    unsafe fn validate_static_profile(
+        code: &Owned<StaticCode>,
+        requirement: &Owned<Requirement>,
+        profile: Profile,
+    ) -> Result<()> {
+        hardened_flags(code, profile)?;
+        hardened_entitlements(code, None, profile)?;
+        // SAFETY: The code and requirement remain live through static validation.
+        if unsafe { SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) }
+            != 0
+        {
+            return Err(Error::Denied);
         }
         Ok(())
     }
@@ -354,26 +395,54 @@ mod code {
         verification: Option<&crate::filesystem::Verification<'_>>,
         profile: Profile,
     ) -> Result<()> {
+        let information = signing_information(code)?;
+        let entitlements = entitlement_dictionary(&information, profile)?;
+        if let Some(entitlements) = entitlements {
+            verify_entitlements(&entitlements, verification, profile)?;
+        }
+        Ok(())
+    }
+
+    /// Copy the signing metadata dictionary while retaining native ownership.
+    fn signing_information(code: &Owned<StaticCode>) -> Result<Owned<Dictionary>> {
         let mut raw = ptr::null();
         // SAFETY: The caller owns a live static code object; the Copy result is RAII-owned.
         if unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, &mut raw) } != 0 {
             return Err(Error::Denied);
         }
-        let information = Owned::<Dictionary>::new(raw)?;
+        Owned::<Dictionary>::new(raw)
+    }
+
+    /// Require entitlement metadata to be a dictionary, with the helper's absent case allowed.
+    fn entitlement_dictionary(
+        information: &Owned<Dictionary>,
+        profile: Profile,
+    ) -> Result<Option<BorrowedDictionary<'_>>> {
         // SAFETY: Signing information is a CFDictionary; the static key is provided by Security.
         let entitlements =
             unsafe { CFDictionaryGetValue(information.0, kSecCodeInfoEntitlementsDict) };
         if entitlements.is_null() {
-            return if profile == Profile::CertificateApp {
-                Err(Error::Denied)
-            } else {
-                Ok(())
+            return match profile {
+                Profile::CertificateApp => Err(Error::Denied),
+                Profile::Helper => Ok(None),
             };
         }
         // SAFETY: The non-null value remains owned by information.
         if unsafe { CFGetTypeID(entitlements) != CFDictionaryGetTypeID() } {
             return Err(Error::Denied);
         }
+        Ok(Some(BorrowedDictionary {
+            value: entitlements,
+            _owner: information,
+        }))
+    }
+
+    /// Check every forbidden entitlement, preserving the profile-specific exception.
+    fn verify_entitlements(
+        entitlements: &BorrowedDictionary<'_>,
+        verification: Option<&crate::filesystem::Verification<'_>>,
+        profile: Profile,
+    ) -> Result<()> {
         for entitlement in [
             c"com.apple.security.cs.disable-library-validation",
             c"com.apple.security.cs.allow-dyld-environment-variables",
@@ -384,28 +453,39 @@ mod code {
             c"com.apple.security.get-task-allow",
             c"get-task-allow",
         ] {
-            if let Some(verification) = verification {
-                verification.check()?;
-            }
-            // SAFETY: The entitlement name is static UTF-8 and the created key is RAII-owned.
-            let key = Owned::<StringObject>::new(unsafe {
-                CFStringCreateWithCString(ptr::null(), entitlement.as_ptr(), UTF8_ENCODING)
-            })?;
-            // SAFETY: The live entitlement dictionary and key are valid.
-            let value = unsafe { CFDictionaryGetValue(entitlements, key.0) };
-            if profile == Profile::CertificateApp
-                && entitlement == c"com.apple.security.cs.disable-library-validation"
-            {
-                // SAFETY: kCFBooleanTrue is the exact CoreFoundation boolean singleton.
-                if value != unsafe { kCFBooleanTrue } {
-                    return Err(Error::Denied);
-                }
-                continue;
-            }
-            // SAFETY: kCFBooleanFalse is a CoreFoundation singleton.
-            if !value.is_null() && value != unsafe { kCFBooleanFalse } {
+            verify_entitlement(entitlements, entitlement, verification, profile)?;
+        }
+        Ok(())
+    }
+
+    /// Validate one entitlement after the deadline check and native key creation.
+    fn verify_entitlement(
+        entitlements: &BorrowedDictionary<'_>,
+        entitlement: &std::ffi::CStr,
+        verification: Option<&crate::filesystem::Verification<'_>>,
+        profile: Profile,
+    ) -> Result<()> {
+        if let Some(verification) = verification {
+            verification.check()?;
+        }
+        // SAFETY: The entitlement name is static UTF-8 and the created key is RAII-owned.
+        let key = Owned::<StringObject>::new(unsafe {
+            CFStringCreateWithCString(ptr::null(), entitlement.as_ptr(), UTF8_ENCODING)
+        })?;
+        // SAFETY: The live entitlement dictionary and key are valid.
+        let value = unsafe { CFDictionaryGetValue(entitlements.value, key.0) };
+        if profile == Profile::CertificateApp
+            && entitlement == c"com.apple.security.cs.disable-library-validation"
+        {
+            // SAFETY: kCFBooleanTrue is the exact CoreFoundation boolean singleton.
+            if value != unsafe { kCFBooleanTrue } {
                 return Err(Error::Denied);
             }
+            return Ok(());
+        }
+        // SAFETY: kCFBooleanFalse is a CoreFoundation singleton.
+        if !value.is_null() && value != unsafe { kCFBooleanFalse } {
+            return Err(Error::Denied);
         }
         Ok(())
     }

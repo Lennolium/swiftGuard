@@ -57,6 +57,18 @@ Reason = Literal[
     "busy",
     "capacity",
 ]
+_TERMINAL_REPLIES: dict[tuple[str, str], tuple[Status, Reason]] = {
+    ("unavailable", "not_connected"): ("unavailable", "not_connected"),
+    ("failed", "adapter_error"): ("failed", "adapter_error"),
+    ("failed", "io_error"): ("failed", "io_error"),
+    ("failed", "busy"): ("failed", "busy"),
+    ("failed", "capacity"): ("failed", "capacity"),
+    ("submitted", "accepted"): ("submitted", "accepted"),
+    ("unknown", "uncertain"): ("unknown", "uncertain"),
+    ("unavailable", "denied"): ("unavailable", "denied"),
+    ("unavailable", "unsupported"): ("unavailable", "unsupported"),
+    ("skipped", "log_only"): ("skipped", "log_only"),
+}
 
 
 @dataclass(frozen=True)
@@ -216,14 +228,14 @@ class ResponseCoordinator(QObject):
         super().__init__(parent)
         if timeout_ms <= 0:
             raise ValueError("Response timeout must be positive")
-        self.adapter = adapter or PreviewResponseAdapter(self)
+        self.adapter: ResponseAdapter = adapter or PreviewResponseAdapter(self)
         self.preview = PreviewResponseAdapter(self)
         self._current: Incident | None = None
         self._accepted = False
         self._pending: ResponseRequest | None = None
         self._active_adapter: ResponseAdapter | None = None
-        self._serial = 0
-        self._deadline = 0.0
+        self._serial: int = 0
+        self._deadline: float = 0.0
         self._closed = False
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -284,8 +296,8 @@ class ResponseCoordinator(QObject):
         self._accepted = True
         self._pending = request
         self._serial += 1
-        serial = self._serial
-        active = (
+        serial: int = self._serial
+        active: ResponseAdapter = (
             self.preview
             if request.incident.simulation and not request.live_test
             else self.adapter
@@ -342,43 +354,40 @@ class ResponseCoordinator(QObject):
         if monotonic() >= self._deadline:
             self._finish("failed", "timeout")
             return
+        self._finish(*self._reply_result(self._pending, status, reason))
+
+    @staticmethod
+    def _reply_result(
+        request: ResponseRequest, status: str, reason: str
+    ) -> tuple[Status, Reason]:
+        """
+        Accept exact terminal evidence for the original execution mode.
+
+        :param request: Pending response with captured simulation mode.
+        :type request: ResponseRequest
+        :param status: Adapter-reported status.
+        :type status: str
+        :param reason: Adapter-reported result category.
+        :type reason: str
+        :return: Validated pair, or an explicit invalid result.
+        :rtype: tuple[Status, Reason]
+        """
+
         if (
             status == "executed"
             and reason == "confirmed"
-            and (
-                not self._pending.incident.simulation
-                or self._pending.live_test
-            )
+            and (not request.incident.simulation or request.live_test)
         ):
-            self._finish("executed", "confirmed")
-        elif status == "unavailable" and reason == "not_connected":
-            self._finish("unavailable", "not_connected")
-        elif (
+            return "executed", "confirmed"
+        if (
             status == "simulated"
             and reason == "simulation"
-            and (self._pending.incident.simulation)
+            and request.incident.simulation
         ):
-            self._finish("simulated", "simulation")
-        elif status == "failed" and reason == "adapter_error":
-            self._finish("failed", "adapter_error")
-        elif status == "failed" and reason == "io_error":
-            self._finish("failed", "io_error")
-        elif status == "failed" and reason == "busy":
-            self._finish("failed", "busy")
-        elif status == "failed" and reason == "capacity":
-            self._finish("failed", "capacity")
-        elif status == "submitted" and reason == "accepted":
-            self._finish("submitted", "accepted")
-        elif status == "unknown" and reason == "uncertain":
-            self._finish("unknown", "uncertain")
-        elif status == "unavailable" and reason == "denied":
-            self._finish("unavailable", "denied")
-        elif status == "unavailable" and reason == "unsupported":
-            self._finish("unavailable", "unsupported")
-        elif status == "skipped" and reason == "log_only":
-            self._finish("skipped", "log_only")
-        else:
-            self._finish("failed", "invalid_result")
+            return "simulated", "simulation"
+        return _TERMINAL_REPLIES.get(
+            (status, reason), ("failed", "invalid_result")
+        )
 
     def _timeout(self) -> None:
         """

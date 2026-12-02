@@ -15,7 +15,7 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 import re
-import subprocess
+import subprocess  # nosec B404 - No user input.
 
 SIGNING_NAME = "Lennart Haack (swiftGuard Code Signing)"
 SIGNING_SHA1 = "C41DC4BFFC8BBF82286BAD901F5692E654623660"
@@ -31,7 +31,7 @@ def signing_identity() -> str:
     :raises RuntimeError: If the identity is missing or ambiguous.
     """
 
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603  # noqa: S603
         ["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
         capture_output=True,
         text=True,

@@ -127,6 +127,29 @@ class NativeSigningKey:
         tag = (
             f"dev.lennolium.swiftguard.helper-signing.v1.{os.geteuid()}"
         ).encode("ascii")
+        reference = cls._load_reference(tag)
+        cls._validate_reference(reference, tag)
+        public = native.SecKeyCopyPublicKey(reference)
+        if public is None:
+            raise SigningError("Cannot obtain helper signing public key")
+        exported, error = native.SecKeyCopyExternalRepresentation(public, None)
+        if exported is None or error is not None:
+            raise SigningError("Cannot export helper signing public key")
+        return cls(reference, bytes(exported))
+
+    @staticmethod
+    def _load_reference(tag: bytes) -> object:
+        """
+        Create a private key only when the tagged item is absent.
+
+        :param tag: Dedicated user-specific application tag.
+        :type tag: bytes
+        :return: Existing or newly created native private-key reference.
+        :rtype: object
+        """
+
+        import Security as native
+
         query = {
             native.kSecClass: native.kSecClassKey,
             native.kSecAttrApplicationTag: tag,
@@ -159,6 +182,23 @@ class NativeSigningKey:
                 raise SigningError("Cannot create helper signing key")
         elif status != native.errSecSuccess or reference is None:
             raise SigningError("Cannot access helper signing key")
+        return reference
+
+    @staticmethod
+    def _validate_reference(reference: object, tag: bytes) -> None:
+        """
+        Verify private-key properties before updating its display label.
+
+        :param reference: Native private key returned by the Keychain.
+        :type reference: object
+        :param tag: Dedicated user-specific application tag.
+        :type tag: bytes
+        :return: None.
+        :rtype: None
+        """
+
+        import Security as native
+
         attributes = native.SecKeyCopyAttributes(reference)
         if (
             attributes is None
@@ -187,13 +227,6 @@ class NativeSigningKey:
                     "Cannot update helper signing key display label: "
                     f"status={status}"
                 )
-        public = native.SecKeyCopyPublicKey(reference)
-        if public is None:
-            raise SigningError("Cannot obtain helper signing public key")
-        exported, error = native.SecKeyCopyExternalRepresentation(public, None)
-        if exported is None or error is not None:
-            raise SigningError("Cannot export helper signing public key")
-        return cls(reference, bytes(exported))
 
     def sign(self, message: bytes) -> bytes:
         """

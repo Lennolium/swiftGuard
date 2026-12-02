@@ -44,7 +44,7 @@ jobs:
             echo "Results are for an older revision of main."
             echo "current=false" >> "$GITHUB_OUTPUT"
           elif [ "$analysis" = "skipped" ]; then
-            echo "README-only CI run; no new badge metrics were produced."
+            echo "Documentation-only CI run; no new badge metrics were produced."
             echo "current=false" >> "$GITHUB_OUTPUT"
           else
             test "$analysis" = "success"

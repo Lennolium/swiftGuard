@@ -130,9 +130,14 @@ A separate ARM job runs the existing advisory source and dependency analysis.
 Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
-Pushes and pull requests changing only the root `README.md` and
-`README.de.md` files, including automated badge updates, skip the expensive
-CI, CodeQL and Codacy jobs. A shared Linux scope job compares the actual
+Pushes and pull requests changing only documentation skip the expensive
+CI, CodeQL and Codacy jobs. This includes Markdown under `docs/` and `.github/`,
+the root READMEs, `CHANGELOG.md`, `INSTALL.md`, `WHITEPAPER.md`, and the two
+source-directory READMEs. `ACKNOWLEDGEMENTS.md` is embedded and rendered by
+the app, so it still requires full checks. Other Markdown in source or resource
+paths also requires full checks; add documentation-only paths to the shared
+allowlist only after checking that no code consumes them.
+A shared Linux scope job compares the actual
 changed paths, not the branch name or author. Matrix jobs report each required
 check through a lightweight Linux job without installing tools or running
 tests; non-matrix analysis jobs are skipped. This preserves all required check
@@ -750,3 +755,7 @@ private-stage or cleanup checks on isolated user-owned directories only.
 These are diagnostics, not installation commands.
 The isolated packaging tests compile and run those inert modes only; no live
 installation, bootstrap, protection or Keychain test is performed.
+Source-order regressions cover the installer validation/staging/publication
+handoffs and maintenance authorization, service-lock ownership and restart
+ordering. These phase boundaries retain the outer transaction locks and the
+existing recovery behavior; they do not authorize independent entry points.

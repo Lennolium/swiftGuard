@@ -83,6 +83,8 @@ def main() -> None:
         [tool("pyside6-lrelease"), "-nounfinished", *map(str, catalogs)],
         check=True,
     )
+    # nosemgrep: python.lang.security.use-defused-xml-parse.use-
+    # defused-xml-parse
     tree = ET.parse(ROOT / "resources.qrc")  # noqa: S314 -- Project XML only.
     collection = tree.getroot().find("qresource")
     if collection is None:
