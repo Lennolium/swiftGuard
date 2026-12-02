@@ -23,7 +23,7 @@ __status__ = "Development"
 from PySide6.QtCore import QFile, QIODevice
 
 # Registers Qt resources, even if the module is not used directly.
-from . import resources_rc as resources_rc  # noqa: F401
+from . import resources_rc as resources_rc
 
 PREFIX = ":/swiftguard"
 
@@ -45,8 +45,8 @@ def read_text(path: str) -> str:
     source = QFile(path)
     if not source.open(QIODevice.OpenModeFlag.ReadOnly):
         raise FileNotFoundError(
-                f"Could not open resource {path}: {source.errorString()}"
-                )
+            f"Could not open resource {path}: {source.errorString()}"
+        )
     try:
         return bytes(source.readAll().data()).decode("utf-8")
     finally:
