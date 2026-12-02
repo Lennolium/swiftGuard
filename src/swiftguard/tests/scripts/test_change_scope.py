@@ -80,11 +80,7 @@ class ChangeScopeTests(unittest.TestCase):
                     diff.side_effect = paths
                 else:
                     diff.return_value = paths
-                try:
-                    runpy.run_path(str(script), run_name="__main__")
-                except subprocess.CalledProcessError:
-                    self.assertEqual(output.read_text(), "")
-                    raise
+                runpy.run_path(str(script), run_name="__main__")
                 if event_name in ("pull_request", "push"):
                     revisions = (
                         ["base...head"]
@@ -178,13 +174,28 @@ class ChangeScopeTests(unittest.TestCase):
                     "code_changed=true\n",
                 )
 
-    def test_failed_diff_does_not_publish_a_skip(self) -> None:
+    def test_failed_diff_requires_full_checks(self) -> None:
         """
-        Propagate Git failures without writing a success-shaped output.
+        Warn about unavailable revisions and require full checks.
 
         :return: None.
         :rtype: None
         """
 
-        with self.assertRaises(subprocess.CalledProcessError):
-            self._classify(subprocess.CalledProcessError(128, "git"))
+        for event_name in ("pull_request", "push"):
+            with (
+                self.subTest(event_name=event_name),
+                patch("builtins.print") as log,
+            ):
+                self.assertEqual(
+                    self._classify(
+                        subprocess.CalledProcessError(128, "git"), event_name
+                    ),
+                    "code_changed=true\n",
+                )
+                self.assertTrue(
+                    any(
+                        str(call.args[0]).startswith("::warning::")
+                        for call in log.call_args_list
+                    )
+                )
