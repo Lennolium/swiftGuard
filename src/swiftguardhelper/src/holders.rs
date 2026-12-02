@@ -238,61 +238,81 @@ pub fn terminate(
     if uid == 0 || unsafe { libc::geteuid() } != uid {
         return Err(Error::Denied);
     }
-    let unchanged = || -> Result<()> {
-        let metadata = std::fs::symlink_metadata(path)?;
-        if (metadata.dev(), metadata.ino()) != identity || metadata.file_type().is_symlink() {
-            return Err(Error::Unknown);
-        }
-        Ok(())
-    };
-    if Instant::now() >= deadline {
-        return Err(Error::Unknown);
-    }
-    unchanged()?;
+    require_deadline(deadline)?;
+    unchanged_target(path, identity)?;
     for pid in holders(path, uid)? {
-        if Instant::now() >= deadline {
-            return Err(Error::Unknown);
-        }
-        let process = match user_app(pid, uid, excluded) {
-            Ok(process) => process,
-            Err(_) => {
-                logging::event("force_shred_holder_protected_or_unverifiable");
-                continue;
-            }
-        };
-        // Check the open reference again, then revalidate UID and process birth time.
-        if !holders(path, uid)?.contains(&pid) || Instant::now() >= deadline {
-            continue;
-        }
-        let current = user_app(pid, uid, excluded)?;
-        unchanged()?;
-        if !same_process_birth(&process, &current) {
-            logging::event("force_shred_holder_identity_changed");
-            continue;
-        }
-        if Instant::now() >= deadline {
-            return Err(Error::Unknown);
-        }
-
-        // SAFETY: Only a specific, revalidated same-user app PID is targeted. The caller has dropped root.
-        if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
-            logging::event("force_shred_holder_kill_failed");
-        } else {
-            logging::event("force_shred_holder_kill_sent");
-            let wait_until = (Instant::now() + std::time::Duration::from_millis(100)).min(deadline);
-            while Instant::now() < wait_until {
-                match info(pid) {
-                    Ok(current)
-                        if same_process_birth(&process, &current) && current.status != SZOMB =>
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                    }
-                    _ => break,
-                }
-            }
+        require_deadline(deadline)?;
+        if let Some(process) = revalidated_holder(path, uid, identity, excluded, deadline, pid)? {
+            signal_holder(pid, &process, deadline);
         }
     }
     Ok(())
+}
+
+/// Reject an exhausted force-shred deadline without assuming a reversible outcome.
+fn require_deadline(deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        return Err(Error::Unknown);
+    }
+    Ok(())
+}
+
+/// Bind the selected file to its original inode without following a substituted link.
+fn unchanged_target(path: &Path, identity: (u64, u64)) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if (metadata.dev(), metadata.ino()) != identity || metadata.file_type().is_symlink() {
+        return Err(Error::Unknown);
+    }
+    Ok(())
+}
+
+/// Recheck the holder, user, birth time and target before permitting a signal.
+fn revalidated_holder(
+    path: &Path,
+    uid: u32,
+    identity: (u64, u64),
+    excluded: &HashSet<i32>,
+    deadline: Instant,
+    pid: i32,
+) -> Result<Option<ProcessInfo>> {
+    let process = match user_app(pid, uid, excluded) {
+        Ok(process) => process,
+        Err(_) => {
+            logging::event("force_shred_holder_protected_or_unverifiable");
+            return Ok(None);
+        }
+    };
+    // Check the open reference again, then revalidate UID and process birth time.
+    if !holders(path, uid)?.contains(&pid) || Instant::now() >= deadline {
+        return Ok(None);
+    }
+    let current = user_app(pid, uid, excluded)?;
+    unchanged_target(path, identity)?;
+    if !same_process_birth(&process, &current) {
+        logging::event("force_shred_holder_identity_changed");
+        return Ok(None);
+    }
+    require_deadline(deadline)?;
+    Ok(Some(process))
+}
+
+/// Signal only a revalidated user app and briefly observe its original birth identity.
+fn signal_holder(pid: i32, process: &ProcessInfo, deadline: Instant) {
+    // SAFETY: Only a specific, revalidated same-user app PID is targeted. The caller has dropped root.
+    if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
+        logging::event("force_shred_holder_kill_failed");
+    } else {
+        logging::event("force_shred_holder_kill_sent");
+        let wait_until = (Instant::now() + std::time::Duration::from_millis(100)).min(deadline);
+        while Instant::now() < wait_until {
+            match info(pid) {
+                Ok(current) if same_process_birth(process, &current) && current.status != SZOMB => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                _ => break,
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -300,6 +320,34 @@ mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
+
+    /// Target identity and deadline checks reject replacements without signalling a process.
+    #[test]
+    fn signal_preconditions_reject_replaced_targets_and_expired_deadlines() {
+        use std::os::unix::fs::symlink;
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let path = directory.path().join("selected");
+        std::fs::write(&path, b"inert fixture").unwrap();
+        let metadata = std::fs::symlink_metadata(&path).unwrap();
+        let identity = (metadata.dev(), metadata.ino());
+        unchanged_target(&path, identity).unwrap();
+        assert!(matches!(
+            unchanged_target(&path, (identity.0, identity.1.wrapping_add(1))),
+            Err(Error::Unknown)
+        ));
+        let link = directory.path().join("link");
+        symlink(&path, &link).unwrap();
+        let metadata = std::fs::symlink_metadata(&link).unwrap();
+        assert!(matches!(
+            unchanged_target(&link, (metadata.dev(), metadata.ino())),
+            Err(Error::Unknown)
+        ));
+        assert!(matches!(
+            require_deadline(Instant::now()),
+            Err(Error::Unknown)
+        ));
+        require_deadline(Instant::now() + Duration::from_secs(1)).unwrap();
+    }
 
     /// A reused PID with a different birth time must not match the original.
     #[test]

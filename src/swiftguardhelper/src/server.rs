@@ -67,42 +67,76 @@ fn runtime(
 ) -> Result<(Runtime, UnixListener, Journal)> {
     // SAFETY: geteuid has no preconditions or side effects.
     let owner = unsafe { libc::geteuid() };
-    if privileged {
-        let parent = open_absolute(
-            Path::new(RUNTIME).parent().ok_or(Error::Invalid)?,
-            true,
-            Some(0),
-        )?;
-        let name = CString::new("helper-run").map_err(|_| Error::Invalid)?;
-        // SAFETY: Name and directory fd are valid; an existing entry is verified below.
-        if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o755) } != 0
-            && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
-        {
-            return Err(io::Error::last_os_error().into());
-        }
+    let directory = runtime_directory(path, privileged, owner)?;
+    let lock = runtime_lock(&directory, owner)?;
+    let state = runtime_state(&directory, privileged)?;
+    let (journal, _journal_file) = runtime_journal(&state, owner)?;
+    let (socket, listener, inode) = bind_runtime_socket(path, policy, &directory)?;
+    let (runtime, listener) =
+        runtime_listener(socket, listener, inode, policy, privileged, directory, lock)?;
+    Ok((runtime, listener, journal))
+}
+
+/// Create the fixed privileged runtime entry when needed.
+fn create_runtime_directory() -> Result<()> {
+    let parent = open_absolute(
+        Path::new(RUNTIME).parent().ok_or(Error::Invalid)?,
+        true,
+        Some(0),
+    )?;
+    let name = CString::new("helper-run").map_err(|_| Error::Invalid)?;
+    // SAFETY: Name and directory fd are valid; an existing entry is verified below.
+    if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o755) } != 0
+        && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(io::Error::last_os_error().into());
     }
-    let absolute_path = if path.is_absolute() {
-        path.to_owned()
-    } else if !privileged {
-        std::env::current_dir()?.join(path)
-    } else {
-        return Err(Error::Invalid);
-    };
+    Ok(())
+}
+
+/// Open and verify the service runtime directory.
+fn runtime_directory(path: &Path, privileged: bool, owner: u32) -> Result<File> {
+    if privileged {
+        create_runtime_directory()?;
+    }
+    let absolute_path = runtime_absolute_path(path, privileged)?;
     let directory = open_absolute(
         &absolute_path,
         true,
         if privileged { Some(0) } else { None },
     )?;
-    let metadata = directory.metadata()?;
-    if metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
-        return Err(Error::Denied);
-    }
+    validate_runtime_directory(&directory, owner)?;
     if privileged {
         // launchd's private umask must not prevent the authorized user reaching the socket.
         directory.set_permissions(Permissions::from_mode(0o755))?;
     }
+    Ok(directory)
+}
+
+/// Reject runtime directories not owned and protected by the service user.
+fn validate_runtime_directory(directory: &File, owner: u32) -> Result<()> {
+    let metadata = directory.metadata()?;
+    if metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+/// Resolve simulation paths without accepting relative privileged paths.
+fn runtime_absolute_path(path: &Path, privileged: bool) -> Result<std::path::PathBuf> {
+    if path.is_absolute() {
+        Ok(path.to_owned())
+    } else if !privileged {
+        Ok(std::env::current_dir()?.join(path))
+    } else {
+        Err(Error::Invalid)
+    }
+}
+
+/// Acquire the trusted exclusive service lock.
+fn runtime_lock(directory: &File, owner: u32) -> Result<File> {
     let lock = open_at(
-        &directory,
+        directory,
         OsStr::new("service.lock"),
         libc::O_RDWR | libc::O_CREAT,
         0o600,
@@ -111,31 +145,45 @@ fn runtime(
     if rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive).is_err() {
         return Err(Error::Busy);
     }
-    let state = if privileged {
-        let parent = open_absolute(
-            Path::new(STATE).parent().ok_or(Error::Invalid)?,
-            true,
-            Some(0),
-        )?;
-        let name = CString::new("helper-state").map_err(|_| Error::Invalid)?;
-        // SAFETY: The root-controlled parent and fixed entry name are valid.
-        if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
-            && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
-        {
-            return Err(io::Error::last_os_error().into());
-        }
-        let state = open_absolute(Path::new(STATE), true, Some(0))?;
-        let metadata = state.metadata()?;
-        if metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
-            return Err(Error::Denied);
-        }
-        parent.sync_all()?;
-        state
-    } else {
-        directory.try_clone()?
-    };
+    Ok(lock)
+}
+
+/// Open and validate the persistent state directory.
+fn runtime_state(directory: &File, privileged: bool) -> Result<File> {
+    if !privileged {
+        return Ok(directory.try_clone()?);
+    }
+    let parent = create_state_directory()?;
+    let state = open_absolute(Path::new(STATE), true, Some(0))?;
+    let metadata = state.metadata()?;
+    if metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
+        return Err(Error::Denied);
+    }
+    parent.sync_all()?;
+    Ok(state)
+}
+
+/// Create the fixed privileged state entry and retain its parent for syncing.
+fn create_state_directory() -> Result<File> {
+    let parent = open_absolute(
+        Path::new(STATE).parent().ok_or(Error::Invalid)?,
+        true,
+        Some(0),
+    )?;
+    let name = CString::new("helper-state").map_err(|_| Error::Invalid)?;
+    // SAFETY: The root-controlled parent and fixed entry name are valid.
+    if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
+        && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(parent)
+}
+
+/// Open and durably synchronize the replay journal.
+fn runtime_journal(state: &File, owner: u32) -> Result<(Journal, File)> {
     let file = open_at(
-        &state,
+        state,
         OsStr::new("requests.journal"),
         libc::O_RDWR | libc::O_CREAT,
         0o600,
@@ -143,19 +191,47 @@ fn runtime(
     trusted_file(&file, owner)?;
     let journal = Journal::open(file)?;
     state.sync_all()?;
-    let journal_file = open_at(&state, OsStr::new("requests.journal"), libc::O_RDONLY, 0)?;
+    let journal_file = open_at(state, OsStr::new("requests.journal"), libc::O_RDONLY, 0)?;
     full_sync(&journal_file)?;
-    let socket = path.join("helper.sock");
-    match std::fs::symlink_metadata(&socket) {
+    Ok((journal, journal_file))
+}
+
+/// Remove only a stale socket owned by the policy user.
+fn remove_stale_socket(socket: &Path, directory: &File, policy: &Policy) -> Result<()> {
+    match std::fs::symlink_metadata(socket) {
         Ok(metadata) if metadata.file_type().is_socket() && metadata.uid() == policy.uid => {
-            unlink_at(&directory, OsStr::new("helper.sock"), false)?;
+            unlink_at(directory, OsStr::new("helper.sock"), false)?;
         }
         Ok(_) => return Err(Error::Denied),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
+    Ok(())
+}
+
+/// Bind the socket before moving the service lock into its runtime guard.
+fn bind_runtime_socket(
+    path: &Path,
+    policy: &Policy,
+    directory: &File,
+) -> Result<(std::path::PathBuf, UnixListener, u64)> {
+    let socket = path.join("helper.sock");
+    remove_stale_socket(&socket, directory, policy)?;
     let listener = UnixListener::bind(&socket)?;
     let inode = std::fs::symlink_metadata(&socket)?.ino();
+    Ok((socket, listener, inode))
+}
+
+/// Retain the socket identity and finish configuring the listener.
+fn runtime_listener(
+    socket: std::path::PathBuf,
+    listener: UnixListener,
+    inode: u64,
+    policy: &Policy,
+    privileged: bool,
+    directory: File,
+    lock: File,
+) -> Result<(Runtime, UnixListener)> {
     let runtime = Runtime {
         directory,
         _lock: lock,
@@ -172,7 +248,7 @@ fn runtime(
         }
     }
     listener.set_nonblocking(true)?;
-    Ok((runtime, listener, journal))
+    Ok((runtime, listener))
 }
 
 /// Require a private, single-link regular file owned by the expected user.
@@ -308,39 +384,9 @@ impl Service {
             .map(|snapshot| ValidatedPolicy::try_from(snapshot.policy.clone()))
             .transpose()?;
         let action_policy = validated_snapshot.as_ref().unwrap_or(&self.policy);
-        let capabilities = json!({
-            "commands": protocol::COMMANDS,
-            "shutdown": self.policy.allow_shutdown,
-            "hibernate": self.policy.allow_hibernate,
-            "filesystem": !self.policy.filesystem_roots.is_empty(),
-            "exit": self.policy.allow_exit,
-            "filevault": false,
-            "force_shred": true,
-            "shred_report": true,
-            "permissions_preemption": true,
-            "privacy_access_probe": true,
-        });
+        let capabilities = self.capabilities();
         match &request.command {
-            Command::Login { .. } | Command::Status {} => {
-                let journal = self.journal.lock().map_err(|_| Error::Denied)?;
-                Ok((
-                    Outcome::Completed,
-                    json!({
-                        "version": env!("SWIFTGUARD_VERSION"),
-                        "build": env!("SWIFTGUARD_BUILD"), "simulation": self.simulation,
-                        "identity": &self.policy.identity, "capabilities": capabilities,
-                        "ready": !self.stop.load(Ordering::Acquire)
-                            && journal.available(),
-                        "journal": {
-                            "capacity": crate::journal::MAX_RECORDS,
-                            "used": journal.used(),
-                            "remaining": journal.remaining(),
-                            "warning": journal.warning(),
-                        },
-                        "hibernate_semantics": "pmset_sleepnow",
-                    }),
-                ))
-            }
+            Command::Login { .. } | Command::Status {} => self.status(capabilities),
             Command::Version {} => Ok((
                 Outcome::Completed,
                 json!({
@@ -351,201 +397,363 @@ impl Service {
             Command::Help {} => Ok((Outcome::Completed, capabilities)),
             Command::Logout {} => Ok((Outcome::Completed, json!({}))),
             command => {
-                match command {
-                    Command::Shutdown {} if self.policy.allow_shutdown => {}
-                    Command::Hibernate {} if self.policy.allow_hibernate => {}
-                    Command::Exit {} if self.policy.allow_exit => {}
-                    Command::PrivacyAccess {} => {}
-                    Command::Shred { paths, .. } | Command::Permissions { paths }
-                        if paths.iter().all(|p| policy.permits_path(Path::new(p))) => {}
-                    _ => return Err(Error::Denied),
-                }
-                let permit = self.action.acquire(matches!(
-                    command,
-                    Command::Permissions { .. } | Command::PrivacyAccess {}
-                ))?;
-                if self.stop.load(Ordering::Acquire) {
-                    return Err(Error::Denied);
-                }
-                if command.requires_journal() {
-                    self.journal
-                        .lock()
-                        .map_err(|_| Error::Denied)?
-                        .reserve(&request.id)?;
-                }
-                if matches!(command, Command::Exit {}) {
-                    return Ok((Outcome::Completed, json!({})));
-                }
-                if self.simulation {
-                    return Ok((Outcome::Simulated, json!({"execution": "not_attempted"})));
-                }
-                if self.stop.load(Ordering::Acquire) {
-                    return Err(Error::Unknown);
-                }
-                let result = actions::execute(
-                    action_policy,
-                    command,
-                    &self.stop,
+                self.authorize_action(command, policy)?;
+                self.dispatch_action(
+                    request,
                     client_pid,
+                    action_policy,
                     filesystem_snapshot.as_ref().map(|snapshot| &snapshot.scope),
-                    permit.cancel_check.as_deref(),
-                )?;
-                action_response(result)
+                )
             }
         }
+    }
+
+    /// Report supported operations without exposing mutable service state.
+    fn capabilities(&self) -> serde_json::Value {
+        json!({
+            "commands": protocol::COMMANDS,
+            "shutdown": self.policy.allow_shutdown,
+            "hibernate": self.policy.allow_hibernate,
+            "filesystem": !self.policy.filesystem_roots.is_empty(),
+            "exit": self.policy.allow_exit,
+            "filevault": false,
+            "force_shred": true,
+            "shred_report": true,
+            "permissions_preemption": true,
+            "privacy_access_probe": true,
+        })
+    }
+
+    /// Report readiness and journal capacity from one locked snapshot.
+    fn status(&self, capabilities: serde_json::Value) -> Result<(Outcome, serde_json::Value)> {
+        let journal = self.journal.lock().map_err(|_| Error::Denied)?;
+        Ok((
+            Outcome::Completed,
+            json!({
+                "version": env!("SWIFTGUARD_VERSION"),
+                "build": env!("SWIFTGUARD_BUILD"), "simulation": self.simulation,
+                "identity": &self.policy.identity, "capabilities": capabilities,
+                "ready": !self.stop.load(Ordering::Acquire) && journal.available(),
+                "journal": {
+                    "capacity": crate::journal::MAX_RECORDS,
+                    "used": journal.used(),
+                    "remaining": journal.remaining(),
+                    "warning": journal.warning(),
+                },
+                "hibernate_semantics": "pmset_sleepnow",
+            }),
+        ))
+    }
+
+    /// Enforce command and path policy before acquiring the action gate.
+    fn authorize_action(&self, command: &Command, policy: &Policy) -> Result<()> {
+        match command {
+            Command::Shutdown {} if self.policy.allow_shutdown => Ok(()),
+            Command::Hibernate {} if self.policy.allow_hibernate => Ok(()),
+            Command::Exit {} if self.policy.allow_exit => Ok(()),
+            Command::PrivacyAccess {} => Ok(()),
+            Command::Shred { paths, .. } | Command::Permissions { paths }
+                if paths.iter().all(|p| policy.permits_path(Path::new(p))) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::Denied),
+        }
+    }
+
+    /// Reserve exclusive work and its durable ID before executing it.
+    fn dispatch_action(
+        &self,
+        request: &Request,
+        client_pid: u32,
+        action_policy: &ValidatedPolicy,
+        scope: Option<&crate::session::FilesystemScope>,
+    ) -> Result<(Outcome, serde_json::Value)> {
+        let command = &request.command;
+        let permit = self.action.acquire(matches!(
+            command,
+            Command::Permissions { .. } | Command::PrivacyAccess {}
+        ))?;
+        if self.stop.load(Ordering::Acquire) {
+            return Err(Error::Denied);
+        }
+        if command.requires_journal() {
+            self.journal
+                .lock()
+                .map_err(|_| Error::Denied)?
+                .reserve(&request.id)?;
+        }
+        if matches!(command, Command::Exit {}) {
+            return Ok((Outcome::Completed, json!({})));
+        }
+        if self.simulation {
+            return Ok((Outcome::Simulated, json!({"execution": "not_attempted"})));
+        }
+        if self.stop.load(Ordering::Acquire) {
+            return Err(Error::Unknown);
+        }
+        let result = actions::execute(
+            action_policy,
+            command,
+            &self.stop,
+            client_pid,
+            scope,
+            permit.cancel_check.as_deref(),
+        )?;
+        action_response(result)
     }
 
     /// Authenticate and process bounded, correlated requests on one connection.
     fn connection(&self, mut stream: UnixStream) -> Result<()> {
         let peer = identity::authorize_with_stop(&stream, &self.policy, &self.stop)?;
-        let mut signing = if !self.simulation
-            && matches!(
-                self.policy.identity,
-                crate::policy::Identity::PinnedCode { .. }
-            ) {
-            let signing = crate::signing::Connection::new()
-                .map_err(|error| error.context("signing_challenge"))?;
-            protocol::write_frame(&mut stream, &signing.challenge()?)?;
-            Some(signing)
-        } else {
-            None
-        };
-        let mut logged_in = false;
-        let mut health_started: Option<Instant> = None;
-        let mut seen = HashSet::new();
+        let mut signing = self.connection_signing(&mut stream)?;
+        let mut state = ConnectionState::default();
         for _ in 0..256 {
             if self.stop.load(Ordering::Acquire) {
                 break;
             }
-            let frame = protocol::read_frame(
-                &mut stream,
-                connection_idle(logged_in, health_started.map(|start| start.elapsed()))?,
-            )?;
-            let signature_started = Instant::now();
-            let (request, request_key): (Request, _) = if let Some(signing) = &mut signing {
-                let (request, key) = signing
-                    .verify(&frame)
-                    .map_err(|error| error.context("request_signature"))?;
-                (request, Some(key))
-            } else {
-                (
-                    serde_json::from_slice(&frame).map_err(|source| Error::ContextJson {
-                        phase: "request_decode",
-                        source,
-                        uncertain: false,
-                    })?,
-                    None,
-                )
-            };
-            request.validate()?;
-            let timed = matches!(
-                request.command,
-                Command::Login { .. } | Command::Status {} | Command::PrivacyAccess {}
-            );
-            if timed {
-                logging::debug(&format!(
-                    "request_timing command={} phase=signature elapsed_ms={:.1}",
-                    request.command.name(),
-                    signature_started.elapsed().as_secs_f64() * 1000.0
-                ));
-            }
-            let identity_started = Instant::now();
-            let authorized = identity::authorize_with_stop(&stream, &self.policy, &self.stop);
-            if timed {
-                logging::debug(&format!(
-                    "request_timing command={} phase=client_identity elapsed_ms={:.1} success={}",
-                    request.command.name(),
-                    identity_started.elapsed().as_secs_f64() * 1000.0,
-                    authorized.is_ok()
-                ));
-            }
-            authorized?;
-            connection_idle(logged_in, health_started.map(|start| start.elapsed()))?;
-            if !logged_in && !matches!(request.command, Command::Login { .. }) {
-                return Err(Error::Denied);
-            }
-            if health_started.is_some()
-                && !matches!(
-                    request.command,
-                    Command::Status {} | Command::Version {} | Command::Logout {}
-                )
-            {
-                return Err(Error::Denied);
-            }
-            if let Some(key) = request_key
-                && !logged_in
-            {
-                crate::signing::Store::open()
-                    .and_then(|store| store.authorize(self.policy.uid, &key))
-                    .map_err(|error| error.context("request_key_enrollment"))?;
-            }
-            let dispatch_started = Instant::now();
-            let result = if !seen.insert(request.id.clone()) {
-                Err(Error::Replay)
-            } else if logged_in && matches!(request.command, Command::Login { .. }) {
-                Err(Error::Invalid)
-            } else {
-                self.dispatch(&request, peer.pid())
-            };
-            if timed {
-                logging::debug(&format!(
-                    "request_timing command={} phase=dispatch elapsed_ms={:.1} success={}",
-                    request.command.name(),
-                    dispatch_started.elapsed().as_secs_f64() * 1000.0,
-                    result.is_ok()
-                ));
-            }
-            let response = match result {
-                Ok((outcome, data)) => Response::new(&request, outcome, "ok", data),
-                Err(error) => {
-                    logging::event(&format!(
-                        "{} {} phase={} {}",
-                        request.command.name(),
-                        error.code(),
-                        error.phase().unwrap_or("unspecified"),
-                        error.diagnostic()
-                    ));
-                    let outcome = if error.uncertain() {
-                        Outcome::Unknown
-                    } else {
-                        Outcome::Failed
-                    };
-                    Response::new(&request, outcome, error.code(), json!({}))
-                }
-            };
-            let written = protocol::write_frame(
-                &mut stream,
-                &serde_json::to_vec(&response).map_err(|source| Error::ContextJson {
-                    phase: "response_encode",
-                    source,
-                    uncertain: request.command.mutates(),
-                })?,
-            );
-            if matches!(request.command, Command::Exit {}) && response.outcome == Outcome::Completed
-            {
-                self.stop.store(true, Ordering::Release);
-            }
-            written?;
-            if matches!(request.command, Command::Login { health_only: true })
-                && response.outcome == Outcome::Completed
-            {
-                health_started = Some(Instant::now());
-            }
-            if request.command.mutates() {
-                logging::event(&format!(
-                    "{} {:?} id={}",
-                    request.command.name(),
-                    response.outcome,
-                    request.id
-                ));
-            }
-            if matches!(request.command, Command::Logout {} | Command::Exit {}) {
+            if self.process_request(&mut stream, &mut signing, &mut state, peer.pid())? {
                 break;
             }
-            logged_in = true;
         }
         Ok(())
     }
+
+    /// Process one frame, preserving response and stop ordering.
+    fn process_request(
+        &self,
+        stream: &mut UnixStream,
+        signing: &mut Option<crate::signing::Connection>,
+        state: &mut ConnectionState,
+        client_pid: u32,
+    ) -> Result<bool> {
+        let (request, request_key, timed) = state.read_request(stream, signing)?;
+        self.authorize_request(stream, state, &request, request_key, timed)?;
+        let response = self.request_response(state, &request, client_pid, timed);
+        let encoded = encode_response(&request, &response)?;
+        let written = protocol::write_frame(stream, &encoded);
+        if matches!(request.command, Command::Exit {}) && response.outcome == Outcome::Completed {
+            self.stop.store(true, Ordering::Release);
+        }
+        written?;
+        Ok(state.finish_request(&request, &response))
+    }
+
+    /// Issue a signing challenge only for a live pinned-code connection.
+    fn connection_signing(
+        &self,
+        stream: &mut UnixStream,
+    ) -> Result<Option<crate::signing::Connection>> {
+        if !self.simulation
+            && matches!(
+                self.policy.identity,
+                crate::policy::Identity::PinnedCode { .. }
+            )
+        {
+            let signing = crate::signing::Connection::new()
+                .map_err(|error| error.context("signing_challenge"))?;
+            protocol::write_frame(stream, &signing.challenge()?)?;
+            Ok(Some(signing))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Recheck peer identity and session restrictions before key enrollment.
+    fn authorize_request(
+        &self,
+        stream: &UnixStream,
+        state: &ConnectionState,
+        request: &Request,
+        key: Option<Vec<u8>>,
+        timed: bool,
+    ) -> Result<()> {
+        let identity_started = Instant::now();
+        let authorized = identity::authorize_with_stop(stream, &self.policy, &self.stop);
+        if timed {
+            logging::debug(&format!(
+                "request_timing command={} phase=client_identity elapsed_ms={:.1} success={}",
+                request.command.name(),
+                identity_started.elapsed().as_secs_f64() * 1000.0,
+                authorized.is_ok()
+            ));
+        }
+        authorized?;
+        state.authorize_command(request)?;
+        if let Some(key) = key
+            && !state.logged_in
+        {
+            crate::signing::Store::open()
+                .and_then(|store| store.authorize(self.policy.uid, &key))
+                .map_err(|error| error.context("request_key_enrollment"))?;
+        }
+        Ok(())
+    }
+
+    /// Apply per-connection replay checks before dispatch and construct a response.
+    fn request_response(
+        &self,
+        state: &mut ConnectionState,
+        request: &Request,
+        client_pid: u32,
+        timed: bool,
+    ) -> Response {
+        let dispatch_started = Instant::now();
+        let result = if !state.seen.insert(request.id.clone()) {
+            Err(Error::Replay)
+        } else if state.logged_in && matches!(request.command, Command::Login { .. }) {
+            Err(Error::Invalid)
+        } else {
+            self.dispatch(request, client_pid)
+        };
+        if timed {
+            logging::debug(&format!(
+                "request_timing command={} phase=dispatch elapsed_ms={:.1} success={}",
+                request.command.name(),
+                dispatch_started.elapsed().as_secs_f64() * 1000.0,
+                result.is_ok()
+            ));
+        }
+        response_for_result(request, result)
+    }
+}
+
+/// Per-connection authentication, health lifetime and replay state.
+#[derive(Default)]
+struct ConnectionState {
+    logged_in: bool,
+    health_started: Option<Instant>,
+    seen: HashSet<String>,
+}
+
+impl ConnectionState {
+    /// Read and validate a frame before rechecking client identity.
+    fn read_request(
+        &self,
+        stream: &mut UnixStream,
+        signing: &mut Option<crate::signing::Connection>,
+    ) -> Result<(Request, Option<Vec<u8>>, bool)> {
+        let frame = protocol::read_frame(
+            stream,
+            connection_idle(
+                self.logged_in,
+                self.health_started.map(|start| start.elapsed()),
+            )?,
+        )?;
+        let signature_started = Instant::now();
+        let (request, key) = decode_request(&frame, signing)?;
+        request.validate()?;
+        let timed = matches!(
+            request.command,
+            Command::Login { .. } | Command::Status {} | Command::PrivacyAccess {}
+        );
+        if timed {
+            logging::debug(&format!(
+                "request_timing command={} phase=signature elapsed_ms={:.1}",
+                request.command.name(),
+                signature_started.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+        Ok((request, key, timed))
+    }
+
+    /// Enforce login and health-only restrictions after the identity check.
+    fn authorize_command(&self, request: &Request) -> Result<()> {
+        connection_idle(
+            self.logged_in,
+            self.health_started.map(|start| start.elapsed()),
+        )?;
+        if !self.logged_in && !matches!(request.command, Command::Login { .. }) {
+            return Err(Error::Denied);
+        }
+        if self.health_started.is_some()
+            && !matches!(
+                request.command,
+                Command::Status {} | Command::Version {} | Command::Logout {}
+            )
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Update login and health state only after the response has been written.
+    fn finish_request(&mut self, request: &Request, response: &Response) -> bool {
+        if matches!(request.command, Command::Login { health_only: true })
+            && response.outcome == Outcome::Completed
+        {
+            self.health_started = Some(Instant::now());
+        }
+        if request.command.mutates() {
+            logging::event(&format!(
+                "{} {:?} id={}",
+                request.command.name(),
+                response.outcome,
+                request.id
+            ));
+        }
+        if matches!(request.command, Command::Logout {} | Command::Exit {}) {
+            return true;
+        }
+        self.logged_in = true;
+        false
+    }
+}
+
+/// Decode either a signed request or a simulation frame.
+fn decode_request(
+    frame: &[u8],
+    signing: &mut Option<crate::signing::Connection>,
+) -> Result<(Request, Option<Vec<u8>>)> {
+    if let Some(signing) = signing {
+        let (request, key) = signing
+            .verify(frame)
+            .map_err(|error| error.context("request_signature"))?;
+        Ok((request, Some(key)))
+    } else {
+        Ok((
+            serde_json::from_slice(frame).map_err(|source| Error::ContextJson {
+                phase: "request_decode",
+                source,
+                uncertain: false,
+            })?,
+            None,
+        ))
+    }
+}
+
+/// Preserve error diagnostics and uncertainty when constructing protocol responses.
+fn response_for_result(
+    request: &Request,
+    result: Result<(Outcome, serde_json::Value)>,
+) -> Response {
+    match result {
+        Ok((outcome, data)) => Response::new(request, outcome, "ok", data),
+        Err(error) => {
+            logging::event(&format!(
+                "{} {} phase={} {}",
+                request.command.name(),
+                error.code(),
+                error.phase().unwrap_or("unspecified"),
+                error.diagnostic()
+            ));
+            let outcome = if error.uncertain() {
+                Outcome::Unknown
+            } else {
+                Outcome::Failed
+            };
+            Response::new(request, outcome, error.code(), json!({}))
+        }
+    }
+}
+
+/// Encode a response with mutation uncertainty before attempting to write it.
+fn encode_response(request: &Request, response: &Response) -> Result<Vec<u8>> {
+    serde_json::to_vec(response).map_err(|source| Error::ContextJson {
+        phase: "response_encode",
+        source,
+        uncertain: request.command.mutates(),
+    })
 }
 
 /// Starts production only from the fixed administrator-approved immutable installation.
@@ -632,39 +840,9 @@ fn run(
     privileged: bool,
     session: Option<crate::session::RuntimeIdentity>,
 ) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let uid = unsafe { libc::geteuid() };
-    if privileged != (uid == 0) {
-        return Err(Error::Denied);
-    }
-    policy.validate()?;
-    if privileged && matches!(policy.identity, crate::policy::Identity::PinnedCode { .. }) {
-        policy.require_production()?;
-    }
-    let policy = ValidatedPolicy::try_from(policy)?;
+    let policy = validate_runtime_policy(policy, privileged)?;
     if privileged {
-        let executable = open_absolute(&std::env::current_exe()?, false, Some(0))?;
-        let metadata = executable.metadata()?;
-        if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 || !metadata.is_file() {
-            return Err(Error::Denied);
-        }
-        for program in [
-            policy.allow_shutdown.then_some("/sbin/shutdown"),
-            policy.allow_hibernate.then_some("/usr/bin/pmset"),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let file = open_absolute(Path::new(program), false, Some(0))?;
-            let metadata = file.metadata()?;
-            if !metadata.is_file()
-                || metadata.uid() != 0
-                || metadata.mode() & 0o022 != 0
-                || metadata.mode() & 0o111 == 0
-            {
-                return Err(Error::Denied);
-            }
-        }
+        validate_runtime_executables(&policy)?;
     }
     let (_runtime, listener, journal) = runtime(
         test_directory.unwrap_or(Path::new(RUNTIME)),
@@ -682,7 +860,63 @@ fn run(
         action: ActionGate::default(),
         stop,
     });
-    let mut connections: Vec<(thread::JoinHandle<()>, UnixStream)> = Vec::new();
+    let mut connections = Vec::new();
+    log_ready(&service, privileged);
+    let accepting = accept_connections(&listener, &service, &mut connections);
+    service.stop.store(true, Ordering::Release);
+    shutdown_connections(&mut connections)?;
+    accepting
+}
+
+/// Validate the privilege mode and immutable service policy.
+fn validate_runtime_policy(policy: Policy, privileged: bool) -> Result<ValidatedPolicy> {
+    // SAFETY: geteuid has no preconditions or side effects.
+    let uid = unsafe { libc::geteuid() };
+    if privileged != (uid == 0) {
+        return Err(Error::Denied);
+    }
+    policy.validate()?;
+    if privileged && matches!(policy.identity, crate::policy::Identity::PinnedCode { .. }) {
+        policy.require_production()?;
+    }
+    ValidatedPolicy::try_from(policy)
+}
+
+/// Validate the helper and enabled power executables before opening the service.
+fn validate_runtime_executables(policy: &ValidatedPolicy) -> Result<()> {
+    let executable = open_absolute(&std::env::current_exe()?, false, Some(0))?;
+    let metadata = executable.metadata()?;
+    if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 || !metadata.is_file() {
+        return Err(Error::Denied);
+    }
+    for program in [
+        policy.allow_shutdown.then_some("/sbin/shutdown"),
+        policy.allow_hibernate.then_some("/usr/bin/pmset"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        validate_power_executable(program)?;
+    }
+    Ok(())
+}
+
+/// Require an executable root-controlled power program.
+fn validate_power_executable(program: &str) -> Result<()> {
+    let file = open_absolute(Path::new(program), false, Some(0))?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.uid() != 0
+        || metadata.mode() & 0o022 != 0
+        || metadata.mode() & 0o111 == 0
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+/// Log the active service and identity profiles.
+fn log_ready(service: &Service, privileged: bool) {
     logging::event(&format!(
         "ready mode={} identity={}",
         if privileged
@@ -702,56 +936,90 @@ fn run(
             crate::policy::Identity::DevelopmentUser { .. } => "development_user",
         }
     ));
-    let accepting = (|| -> Result<()> {
-        while !service.stop.load(Ordering::Acquire) {
-            let mut index = 0;
-            while index < connections.len() {
-                if connections[index].0.is_finished() {
-                    if connections.swap_remove(index).0.join().is_err() {
-                        service.stop.store(true, Ordering::Release);
-                        return Err(Error::Unknown);
-                    }
-                } else {
-                    index += 1;
-                }
-            }
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    if connections.len() >= 8 {
-                        logging::event("connection_capacity");
-                        continue;
-                    }
-                    let service = service.clone();
-                    let control = stream.try_clone()?;
-                    let connection = thread::Builder::new()
-                        .name("helper-connection".into())
-                        .spawn(move || match service.connection(stream) {
-                            Ok(()) => {}
-                            Err(Error::Io(error))
-                                if matches!(
-                                    error.kind(),
-                                    io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
-                                ) => {}
-                            Err(error) => logging::event(&format!(
-                                "connection_{} phase={} {}",
-                                error.code(),
-                                error.phase().unwrap_or("unspecified"),
-                                error.diagnostic()
-                            )),
-                        })?;
-                    connections.push((connection, control));
-                }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(20))
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error.into()),
-            }
+}
+
+type Connections = Vec<(thread::JoinHandle<()>, UnixStream)>;
+
+/// Accept bounded concurrent clients until stopped or the listener fails.
+fn accept_connections(
+    listener: &UnixListener,
+    service: &Arc<Service>,
+    connections: &mut Connections,
+) -> Result<()> {
+    while !service.stop.load(Ordering::Acquire) {
+        if let Err(error) = reap_connections(connections) {
+            service.stop.store(true, Ordering::Release);
+            return Err(error);
         }
-        Ok(())
-    })();
-    service.stop.store(true, Ordering::Release);
-    for (_, stream) in &connections {
+        match listener.accept() {
+            Ok((stream, _)) => start_connection(stream, service, connections)?,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20))
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+/// Spawn a connection only if the service has capacity.
+fn start_connection(
+    stream: UnixStream,
+    service: &Arc<Service>,
+    connections: &mut Connections,
+) -> Result<()> {
+    if connections.len() >= 8 {
+        logging::event("connection_capacity");
+        return Ok(());
+    }
+    let service = service.clone();
+    let control = stream.try_clone()?;
+    let connection = thread::Builder::new()
+        .name("helper-connection".into())
+        .spawn(move || {
+            log_connection_result(service.connection(stream));
+        })?;
+    connections.push((connection, control));
+    Ok(())
+}
+
+/// Suppress expected disconnects and log other connection errors.
+fn log_connection_result(result: Result<()>) {
+    match result {
+        Ok(()) => {}
+        Err(Error::Io(error))
+            if matches!(
+                error.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+            ) => {}
+        Err(error) => logging::event(&format!(
+            "connection_{} phase={} {}",
+            error.code(),
+            error.phase().unwrap_or("unspecified"),
+            error.diagnostic()
+        )),
+    }
+}
+
+/// Join completed clients, preserving a panic as an unknown service failure.
+fn reap_connections(connections: &mut Connections) -> Result<()> {
+    let mut index = 0;
+    while index < connections.len() {
+        if connections[index].0.is_finished() {
+            if connections.swap_remove(index).0.join().is_err() {
+                return Err(Error::Unknown);
+            }
+        } else {
+            index += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Interrupt clients and wait at most five seconds for their threads.
+fn shutdown_connections(connections: &mut Connections) -> Result<()> {
+    for (_, stream) in connections.iter() {
         if let Err(error) = stream.shutdown(std::net::Shutdown::Both)
             && error.kind() != io::ErrorKind::NotConnected
         {
@@ -760,16 +1028,7 @@ fn run(
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     while !connections.is_empty() {
-        let mut index = 0;
-        while index < connections.len() {
-            if connections[index].0.is_finished() {
-                if connections.swap_remove(index).0.join().is_err() {
-                    return Err(Error::Unknown);
-                }
-            } else {
-                index += 1;
-            }
-        }
+        reap_connections(connections)?;
         if !connections.is_empty() {
             if Instant::now() >= deadline {
                 logging::event("service_shutdown_deadline");
@@ -778,7 +1037,7 @@ fn run(
             thread::sleep(Duration::from_millis(10));
         }
     }
-    accepting
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1173,6 +1432,29 @@ mod tests {
         assert!(protocol::read_frame(&mut client, Duration::from_millis(100)).is_err());
     }
 
+    /// EXIT stops the service after an attempted response even if the peer cannot read it.
+    #[test]
+    fn exit_stops_after_response_write_failure() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let service = simulation_service(directory.path(), true);
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let request = dispatch_request(1, Command::Exit {});
+        protocol::write_frame(&mut client, &serde_json::to_vec(&request).unwrap()).unwrap();
+        client.shutdown(std::net::Shutdown::Read).unwrap();
+        let mut state = ConnectionState {
+            logged_in: true,
+            ..ConnectionState::default()
+        };
+        assert!(
+            service
+                .process_request(&mut server, &mut None, &mut state, 0)
+                .is_err()
+        );
+        assert!(service.stop.load(Ordering::Acquire));
+        assert_eq!(service.journal.lock().unwrap().used(), 1);
+        assert!(state.logged_in);
+    }
+
     /// Oversized frames and disconnected peers are handled as invalid input.
     #[test]
     fn connection_rejects_oversized_frames_and_clean_peer_disconnects() {
@@ -1230,6 +1512,51 @@ mod tests {
         ));
         assert!(journal_path.is_file());
         assert!(journal_link.is_file());
+    }
+
+    /// Runtime locking is exclusive and cleanup never unlinks a replacement socket.
+    #[test]
+    fn runtime_keeps_lock_and_preserves_replacement_socket() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let policy = simulation_policy(directory.path(), true);
+        let relative = directory
+            .path()
+            .strip_prefix(std::env::current_dir().unwrap())
+            .unwrap();
+        let (runtime, listener, journal) = runtime(relative, &policy, false).unwrap();
+        assert!(matches!(
+            super::runtime(relative, &policy, false),
+            Err(Error::Busy)
+        ));
+        let socket = relative.join("helper.sock");
+        std::fs::remove_file(&socket).unwrap();
+        let replacement = UnixListener::bind(&socket).unwrap();
+        drop(listener);
+        drop(runtime);
+        assert!(
+            std::fs::symlink_metadata(&socket)
+                .unwrap()
+                .file_type()
+                .is_socket()
+        );
+        drop(replacement);
+        drop(journal);
+    }
+
+    /// Shutdown interrupts client reads and joins their threads.
+    #[test]
+    fn shutdown_interrupts_and_joins_connections() {
+        let (client, mut server) = UnixStream::pair().unwrap();
+        let control = server.try_clone().unwrap();
+        let worker = thread::spawn(move || {
+            use std::io::Read;
+            let mut byte = [0];
+            assert_eq!(server.read(&mut byte).unwrap(), 0);
+        });
+        let mut connections = vec![(worker, control)];
+        shutdown_connections(&mut connections).unwrap();
+        assert!(connections.is_empty());
+        drop(client);
     }
 
     /// A socket remains in place when runtime teardown is not permitted to unlink it.
