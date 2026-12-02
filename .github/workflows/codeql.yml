@@ -63,9 +63,9 @@ jobs:
       matrix:
         language: [python, actions]
     steps:
-      - name: README-only change
+      - name: Documentation-only change
         if: needs.scope.outputs.code_changed == 'false'
-        run: echo "Only root README files changed; source analysis is not needed."
+        run: echo "Only documentation files changed; source analysis is not needed."
       - name: Check out source
         if: needs.scope.outputs.code_changed != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
