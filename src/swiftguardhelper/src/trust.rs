@@ -55,20 +55,42 @@ impl Trust {
             return Err(Error::Capacity);
         }
         let trust: Self = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
-        if trust.version != 2
-            || trust.service_uid < 501
-            || trust.app_profile != "certificate_pinned_v1"
-            || trust.app_bundle.as_os_str() != Path::new(APP).as_os_str()
-            || trust.helper_binary.as_os_str() != Path::new(HELPER).as_os_str()
-            || trust.app_cdhash.len() != 40
-            || !trust
-                .app_cdhash
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        Self::validate_pins(&trust)?;
+        Ok(trust)
+    }
+
+    /// Validate trust fields in the same order used by the original decode gate.
+    fn validate_pins(trust: &Self) -> Result<()> {
+        if trust.version != 2 {
+            return Err(Error::Denied);
+        }
+        if trust.service_uid < 501 {
+            return Err(Error::Denied);
+        }
+        if trust.app_profile != "certificate_pinned_v1" {
+            return Err(Error::Denied);
+        }
+        if trust.app_bundle.as_os_str() != Path::new(APP).as_os_str() {
+            return Err(Error::Denied);
+        }
+        if trust.helper_binary.as_os_str() != Path::new(HELPER).as_os_str() {
+            return Err(Error::Denied);
+        }
+        Self::validate_cdhash(&trust.app_cdhash)
+    }
+
+    /// Require the canonical lowercase hexadecimal representation of a SHA-1 CDHash.
+    fn validate_cdhash(hash: &str) -> Result<()> {
+        if hash.len() != 40 {
+            return Err(Error::Denied);
+        }
+        if !hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         {
             return Err(Error::Denied);
         }
-        Ok(trust)
+        Ok(())
     }
 
     /// Require a bounded root-owned regular file with one link and no write access.
@@ -193,6 +215,22 @@ mod tests {
         old.as_object_mut().unwrap().remove("service_uid");
         old["version"] = json!(1);
         assert!(Trust::decode(&serde_json::to_vec(&old).unwrap()).is_err());
+    }
+
+    /// Decode reports capacity, syntax and pin failures in their established order.
+    #[test]
+    fn decode_preserves_capacity_parse_and_pin_error_precedence() {
+        assert!(matches!(
+            Trust::decode(&vec![b'{'; MAX_CONFIG_BYTES as usize + 1]),
+            Err(Error::Capacity)
+        ));
+        assert!(matches!(Trust::decode(b"{"), Err(Error::Invalid)));
+        let mut invalid_pin = config();
+        invalid_pin["version"] = json!(1);
+        assert!(matches!(
+            Trust::decode(&serde_json::to_vec(&invalid_pin).unwrap()),
+            Err(Error::Denied)
+        ));
     }
 
     /// The approved service UID must agree with the production policy.

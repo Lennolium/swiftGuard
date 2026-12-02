@@ -29,26 +29,42 @@ enum CliCommand {
 /// Match only complete, unambiguous command-line argument shapes.
 fn parse_args(args: &[OsString]) -> Option<CliCommand> {
     match args {
-        [flag] if flag == "--version" => Some(CliCommand::Version),
-        [flag] if flag == "--filesystem-worker" => Some(CliCommand::FilesystemWorker),
-        [flag] if flag == "--serve" => Some(CliCommand::Serve),
+        [flag] => parse_single_argument(flag),
+        [flag, first, second] => parse_three_arguments(flag, first, second),
+        _ => None,
+    }
+}
+
+/// Match the exact single-argument commands, including the opt-in development mode.
+fn parse_single_argument(flag: &OsString) -> Option<CliCommand> {
+    match flag.to_str()? {
+        "--version" => Some(CliCommand::Version),
+        "--filesystem-worker" => Some(CliCommand::FilesystemWorker),
+        "--serve" => Some(CliCommand::Serve),
         #[cfg(feature = "development-service")]
-        [flag] if flag == "--serve-development" => Some(CliCommand::ServeDevelopment),
-        [flag, path, hash] if flag == "--verify-production-install" => {
-            Some(CliCommand::VerifyProductionInstall {
-                path: path.clone(),
-                hash: hash.clone(),
-            })
-        }
-        [flag, path, hash] if flag == "--verify-production-helper" => {
-            Some(CliCommand::VerifyProductionHelper {
-                path: path.clone(),
-                hash: hash.clone(),
-            })
-        }
-        [flag, policy_path, directory] if flag == "--test-server" => Some(CliCommand::TestServer {
-            policy_path: policy_path.clone(),
-            directory: directory.clone(),
+        "--serve-development" => Some(CliCommand::ServeDevelopment),
+        _ => None,
+    }
+}
+
+/// Parse exact three-argument commands without converting native path arguments.
+fn parse_three_arguments(
+    flag: &OsString,
+    first: &OsString,
+    second: &OsString,
+) -> Option<CliCommand> {
+    match flag.to_str()? {
+        "--verify-production-install" => Some(CliCommand::VerifyProductionInstall {
+            path: first.clone(),
+            hash: second.clone(),
+        }),
+        "--verify-production-helper" => Some(CliCommand::VerifyProductionHelper {
+            path: first.clone(),
+            hash: second.clone(),
+        }),
+        "--test-server" => Some(CliCommand::TestServer {
+            policy_path: first.clone(),
+            directory: second.clone(),
         }),
         _ => None,
     }
@@ -57,63 +73,86 @@ fn parse_args(args: &[OsString]) -> Option<CliCommand> {
 /// Execute a parsed command after its mode-specific privilege checks.
 fn run_command(command: CliCommand) -> Result<()> {
     match command {
-        CliCommand::Version => {
-            println!(
-                "swiftguardhelper {} (build {})",
-                env!("SWIFTGUARD_VERSION"),
-                env!("SWIFTGUARD_BUILD")
-            );
-            Ok(())
-        }
-        CliCommand::FilesystemWorker => {
-            logging::enable_system_log();
-            actions::run_worker()
-        }
-        CliCommand::Serve => {
-            logging::enable_system_log();
-            server::serve_production()
-        }
+        CliCommand::Version => print_version(),
+        CliCommand::FilesystemWorker => run_filesystem_worker(),
+        CliCommand::Serve => run_production_service(),
         #[cfg(feature = "development-service")]
-        CliCommand::ServeDevelopment => {
-            logging::enable_system_log();
-            server::serve_development()
-        }
-        CliCommand::VerifyProductionInstall { path, hash } => {
-            // SAFETY: geteuid has no preconditions or side effects.
-            if unsafe { libc::geteuid() } != 0 {
-                return Err(Error::Denied);
-            }
-            swiftguardhelper::filesystem::immutable_installation(&std::env::current_exe()?)?;
-            swiftguardhelper::identity::validate_installation(
-                Path::new(&path),
-                hash.to_str().ok_or(Error::Invalid)?,
-            )
-        }
-        CliCommand::VerifyProductionHelper { path, hash } => {
-            // SAFETY: geteuid has no preconditions or side effects.
-            if unsafe { libc::geteuid() } != 0 {
-                return Err(Error::Denied);
-            }
-            swiftguardhelper::filesystem::immutable_installation(&std::env::current_exe()?)?;
-            swiftguardhelper::identity::validate_helper_installation(
-                Path::new(&path),
-                hash.to_str().ok_or(Error::Invalid)?,
-            )
-        }
+        CliCommand::ServeDevelopment => run_development_service(),
+        CliCommand::VerifyProductionInstall { path, hash } => verify_production_install(path, hash),
+        CliCommand::VerifyProductionHelper { path, hash } => verify_production_helper(path, hash),
         CliCommand::TestServer {
             policy_path,
             directory,
-        } => {
-            // SAFETY: geteuid has no preconditions or side effects.
-            if unsafe { libc::geteuid() } == 0 {
-                return Err(Error::Denied);
-            }
-            server::serve(
-                Policy::load_simulation(Path::new(&policy_path))?,
-                Path::new(&directory),
-            )
-        }
+        } => run_test_server(policy_path, directory),
     }
+}
+
+/// Print the compiled version and build number.
+fn print_version() -> Result<()> {
+    println!(
+        "swiftguardhelper {} (build {})",
+        env!("SWIFTGUARD_VERSION"),
+        env!("SWIFTGUARD_BUILD")
+    );
+    Ok(())
+}
+
+/// Enable system logging before entering the worker mode.
+fn run_filesystem_worker() -> Result<()> {
+    logging::enable_system_log();
+    actions::run_worker()
+}
+
+/// Enable system logging before entering the pinned production service.
+fn run_production_service() -> Result<()> {
+    logging::enable_system_log();
+    server::serve_production()
+}
+
+/// Enable system logging before entering the explicitly feature-gated development service.
+#[cfg(feature = "development-service")]
+fn run_development_service() -> Result<()> {
+    logging::enable_system_log();
+    server::serve_development()
+}
+
+/// Require a root-owned immutable running helper before any installation verification.
+fn require_root_helper_installation() -> Result<()> {
+    // SAFETY: geteuid has no preconditions or side effects.
+    if unsafe { libc::geteuid() } != 0 {
+        return Err(Error::Denied);
+    }
+    swiftguardhelper::filesystem::immutable_installation(&std::env::current_exe()?)
+}
+
+/// Verify an app installation after validating the current privileged helper.
+fn verify_production_install(path: OsString, hash: OsString) -> Result<()> {
+    require_root_helper_installation()?;
+    swiftguardhelper::identity::validate_installation(
+        Path::new(&path),
+        hash.to_str().ok_or(Error::Invalid)?,
+    )
+}
+
+/// Verify a helper installation after validating the current privileged helper.
+fn verify_production_helper(path: OsString, hash: OsString) -> Result<()> {
+    require_root_helper_installation()?;
+    swiftguardhelper::identity::validate_helper_installation(
+        Path::new(&path),
+        hash.to_str().ok_or(Error::Invalid)?,
+    )
+}
+
+/// Run an unprivileged simulation only after rejecting root execution.
+fn run_test_server(policy_path: OsString, directory: OsString) -> Result<()> {
+    // SAFETY: geteuid has no preconditions or side effects.
+    if unsafe { libc::geteuid() } == 0 {
+        return Err(Error::Denied);
+    }
+    server::serve(
+        Policy::load_simulation(Path::new(&policy_path))?,
+        Path::new(&directory),
+    )
 }
 
 /// Parse process arguments and dispatch the requested helper mode.

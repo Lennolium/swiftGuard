@@ -323,8 +323,24 @@ pub(crate) fn optional_console_user() -> Result<Option<(u32, u32)>> {
 
 /// Resolve the console account's name and home while checking its primary GID.
 fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
-    let mut record = std::mem::MaybeUninit::<libc::passwd>::zeroed();
     let mut buffer = vec![0u8; PASSWD_BUFFER_SIZE];
+    let record = lookup_passwd(uid, &mut buffer)?;
+    validate_passwd_identity(&record, uid, expected_gid)?;
+    let bytes = passwd_string(&buffer, record.pw_dir)?.to_bytes();
+    let home = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
+    let username = passwd_string(&buffer, record.pw_name)?
+        .to_str()
+        .map_err(|_| Error::Denied)?
+        .to_owned();
+    if !valid_home_path(&home) {
+        return Err(Error::Denied);
+    }
+    Ok((home, username))
+}
+
+/// Read one UID record using the fixed-size reentrant passwd buffer.
+fn lookup_passwd(uid: u32, buffer: &mut [u8]) -> Result<libc::passwd> {
+    let mut record = std::mem::MaybeUninit::<libc::passwd>::zeroed();
     let mut result = std::ptr::null_mut();
     // SAFETY: The record, bounded buffer and result pointer are valid for getpwuid_r.
     let status = unsafe {
@@ -340,7 +356,11 @@ fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
         return Err(Error::Denied);
     }
     // SAFETY: A non-null result means getpwuid_r initialized the record and its strings.
-    let record = unsafe { record.assume_init() };
+    Ok(unsafe { record.assume_init() })
+}
+
+/// Require passwd identity fields to match the kernel-selected console account.
+fn validate_passwd_identity(record: &libc::passwd, uid: u32, expected_gid: u32) -> Result<()> {
     if record.pw_uid != uid
         || record.pw_gid != expected_gid
         || record.pw_dir.is_null()
@@ -348,16 +368,7 @@ fn passwd_home(uid: u32, expected_gid: u32) -> Result<(PathBuf, String)> {
     {
         return Err(Error::Denied);
     }
-    let bytes = passwd_string(&buffer, record.pw_dir)?.to_bytes();
-    let home = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
-    let username = passwd_string(&buffer, record.pw_name)?
-        .to_str()
-        .map_err(|_| Error::Denied)?
-        .to_owned();
-    if !valid_home_path(&home) {
-        return Err(Error::Denied);
-    }
-    Ok((home, username))
+    Ok(())
 }
 
 /// Read a passwd string only when its pointer and terminator fit in the lookup buffer.
@@ -371,16 +382,27 @@ fn passwd_string(buffer: &[u8], pointer: *const libc::c_char) -> Result<&CStr> {
 
 /// Require the console identity to match exactly one local directory record.
 fn verify_local_account(username: &str, uid: u32, gid: u32, home: &Path) -> Result<()> {
-    const UTF8_ENCODING: u32 = 0x0800_0100;
+    let node = local_directory_node()?;
+    let (record, _name) = local_user_record(&node, username)?;
+    verify_local_record(&record, uid, gid, home)
+}
+
+/// Open the fixed local directory node used for account verification.
+fn local_directory_node() -> Result<CfObject> {
     // SAFETY: The local-node singleton and record type are OpenDirectory constants.
-    let node = CfObject::new(unsafe {
+    CfObject::new(unsafe {
         ODNodeCreateWithNodeType(
             std::ptr::null(),
             kODSessionDefault,
             0x2200,
             std::ptr::null_mut(),
         )
-    })?;
+    })
+}
+
+/// Copy the named account from the already-open local directory node.
+fn local_user_record(node: &CfObject, username: &str) -> Result<(CfObject, CfObject)> {
+    const UTF8_ENCODING: u32 = 0x0800_0100;
     let c_username = std::ffi::CString::new(username).map_err(|_| Error::Denied)?;
     // SAFETY: The username is NUL-free UTF-8 and the node is a live local-node reference.
     let name = CfObject::new(unsafe {
@@ -396,6 +418,11 @@ fn verify_local_account(username: &str, uid: u32, gid: u32, home: &Path) -> Resu
             std::ptr::null_mut(),
         )
     })?;
+    Ok((record, name))
+}
+
+/// Compare the local record's UID, primary GID and home in the existing lookup order.
+fn verify_local_record(record: &CfObject, uid: u32, gid: u32, home: &Path) -> Result<()> {
     // SAFETY: OpenDirectory exports these live CFString attribute-name constants.
     let uid_attribute = unsafe { kODAttributeTypeUniqueID };
     // SAFETY: OpenDirectory exports these live CFString attribute-name constants.
@@ -479,32 +506,53 @@ fn external_volumes() -> Result<Vec<ScopedRoot>> {
         return Err(Error::Denied);
     }
     let excluded_devices = system_volume_devices()?;
+    collect_external_volumes(volumes_path, volumes_metadata.dev(), &excluded_devices)
+}
+
+/// Enumerate mount entries after the protected volume directory and system devices are checked.
+fn collect_external_volumes(
+    volumes_path: &Path,
+    volumes_device: u64,
+    excluded_devices: &HashSet<u64>,
+) -> Result<Vec<ScopedRoot>> {
     let mut roots = Vec::new();
     for entry in std::fs::read_dir(volumes_path)? {
         let entry = entry?;
         let path = entry.path();
-        if !normal_absolute(&path) || path.components().count() != 3 {
-            continue;
-        }
-        let Ok(file) = crate::filesystem::open_absolute(&path, true, None) else {
+        let Some(root) = external_volume_root(&path, volumes_device, excluded_devices)? else {
             continue;
         };
-        let info = mount_info(&file)?;
-        if !file.metadata()?.is_dir()
-            || !is_external_mount(&path, &info, volumes_metadata.dev(), &excluded_devices)
-        {
-            continue;
-        }
         if roots.len() == MAX_EXTERNAL_VOLUMES {
             return Err(Error::Capacity);
         }
-        roots.push(ScopedRoot {
-            path,
-            device: info.device,
-            fsid: Some(info.fsid),
-        });
+        roots.push(root);
     }
     Ok(roots)
+}
+
+/// Inspect one candidate mount, skipping unopenable/nonmatching entries but propagating metadata errors.
+fn external_volume_root(
+    path: &Path,
+    volumes_device: u64,
+    excluded_devices: &HashSet<u64>,
+) -> Result<Option<ScopedRoot>> {
+    if !normal_absolute(path) || path.components().count() != 3 {
+        return Ok(None);
+    }
+    let Ok(file) = crate::filesystem::open_absolute(path, true, None) else {
+        return Ok(None);
+    };
+    let info = mount_info(&file)?;
+    if !file.metadata()?.is_dir()
+        || !is_external_mount(path, &info, volumes_device, excluded_devices)
+    {
+        return Ok(None);
+    }
+    Ok(Some(ScopedRoot {
+        path: path.to_path_buf(),
+        device: info.device,
+        fsid: Some(info.fsid),
+    }))
 }
 
 /// Identify system devices that must never be treated as external volumes.

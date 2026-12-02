@@ -660,7 +660,7 @@ class HelperService(QObject):
         self._cancel = Event()
         self._callback = completed
         serial = self._action_serial
-        notification = (
+        notification: Event | None = (
             self._notification[1]
             if self._notification is not None
             and self._notification[0] == request.incident.identifier
@@ -696,6 +696,7 @@ class HelperService(QObject):
 
         import asyncio
 
+        result: tuple[Status, Reason]
         try:
             result = asyncio.run(
                 self._execute(serial, cancelled, request, notification)
@@ -750,7 +751,7 @@ class HelperService(QObject):
         client = self._factory()
         try:
             await client.connect()
-            health = validated_health(
+            health: HelperHealth = validated_health(
                 await client.request("STATUS", timeout=3)
             )
             LOGGER.info(
@@ -888,7 +889,7 @@ class HelperService(QObject):
             "no_automatic_replay=True"
         )
         try:
-            response = await client.request(
+            response: HelperResponse = await client.request(
                 command,
                 paths=list(request.shred_paths)
                 if command == "SHRED"
@@ -915,7 +916,7 @@ class HelperService(QObject):
             )
             client.close()
             return "unknown", "uncertain"
-        outcome = response_outcome(response)
+        outcome: tuple[Status, Reason] = response_outcome(response)
         if command == "SHRED" and deleted_paths is not None:
             indices = response["data"].get("completed_indices")
             if indices is not None:

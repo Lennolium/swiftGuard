@@ -74,28 +74,7 @@ impl Connection {
     /// Verify a bounded signed frame before advancing the connection sequence.
     pub(crate) fn verify(&mut self, frame: &[u8]) -> Result<(Request, Vec<u8>)> {
         let envelope: Envelope = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
-        if envelope.signing != 1
-            || self.sequence != envelope.sequence
-            || envelope.payload.is_empty()
-            || envelope.payload.len() > MAX_PAYLOAD * 2
-        {
-            return Err(Error::Denied);
-        }
-        let key = unhex(&envelope.public_key, 65)?;
-        if key.len() != 65
-            || key[0] != 4
-            || self.key.as_ref().is_some_and(|previous| previous != &key)
-        {
-            return Err(Error::Denied);
-        }
-        let payload = unhex(&envelope.payload, MAX_PAYLOAD)?;
-        let signature = unhex(&envelope.signature, 72)?;
-        let mut message = Vec::with_capacity(DOMAIN.len() + 40 + payload.len());
-        message.extend_from_slice(DOMAIN);
-        message.extend_from_slice(&self.challenge);
-        message.extend_from_slice(&envelope.sequence.to_be_bytes());
-        message.extend_from_slice(&payload);
-        native::verify(&key, &signature, &message)?;
+        let (key, payload) = self.verify_envelope(&envelope)?;
         let request: Request = serde_json::from_slice(&payload).map_err(|_| Error::Invalid)?;
         request.validate()?;
         if self.sequence == 0 && !matches!(request.command, Command::Login { .. }) {
@@ -104,6 +83,39 @@ impl Connection {
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Denied)?;
         self.key = Some(key.clone());
         Ok((request, key))
+    }
+
+    /// Authenticate envelope fields and bytes without changing connection state.
+    fn verify_envelope(&self, envelope: &Envelope) -> Result<(Vec<u8>, Vec<u8>)> {
+        if envelope.signing != 1
+            || self.sequence != envelope.sequence
+            || envelope.payload.is_empty()
+            || envelope.payload.len() > MAX_PAYLOAD * 2
+        {
+            return Err(Error::Denied);
+        }
+        let key = unhex(&envelope.public_key, 65)?;
+        self.validate_key(&key)?;
+        let payload = unhex(&envelope.payload, MAX_PAYLOAD)?;
+        let signature = unhex(&envelope.signature, 72)?;
+        let mut message = Vec::with_capacity(DOMAIN.len() + 40 + payload.len());
+        message.extend_from_slice(DOMAIN);
+        message.extend_from_slice(&self.challenge);
+        message.extend_from_slice(&envelope.sequence.to_be_bytes());
+        message.extend_from_slice(&payload);
+        native::verify(&key, &signature, &message)?;
+        Ok((key, payload))
+    }
+
+    /// Require one uncompressed P-256 key for the entire connection.
+    fn validate_key(&self, key: &[u8]) -> Result<()> {
+        if key.len() != 65
+            || key[0] != 4
+            || self.key.as_ref().is_some_and(|previous| previous != key)
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
     }
 }
 
@@ -161,7 +173,7 @@ impl Store {
 
     /// Read a bounded root-owned enrollment record without following links.
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        let mut file = match crate::filesystem::open_at(
+        let file = match crate::filesystem::open_at(
             &self.directory,
             OsStr::new(name),
             libc::O_RDONLY | libc::O_NONBLOCK,
@@ -173,6 +185,11 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
+        self.read_record(file).map(Some)
+    }
+
+    /// Validate metadata and ACL before reading bounded enrollment bytes.
+    fn read_record(&self, mut file: File) -> Result<Vec<u8>> {
         let metadata = file.metadata()?;
         if !metadata.is_file()
             || metadata.uid() != self.owner
@@ -190,7 +207,7 @@ impl Store {
         if bytes.len() as u64 > MAX_RECORD {
             return Err(Error::Capacity);
         }
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 
     /// Called only after kernel identity, signature, request validation and LOGIN checks.
@@ -438,6 +455,22 @@ mod native {
                     .verify(&bytes(&fixture["requests"][2]))
                     .is_err()
             );
+        }
+
+        /// A rejected frame must not advance or enroll the connection.
+        #[test]
+        fn failed_verification_does_not_consume_sequence_or_pin_a_key() {
+            let fixture = fixture();
+            let login = &fixture["requests"][0];
+            let mut connection = connection();
+            let mut invalid = login.clone();
+            invalid["signature"] = json!("00".repeat(70));
+            assert!(connection.verify(&bytes(&invalid)).is_err());
+            assert_eq!(connection.sequence, 0);
+            assert!(connection.key.is_none());
+            let (_, key) = connection.verify(&bytes(login)).unwrap();
+            assert_eq!(connection.sequence, 1);
+            assert_eq!(connection.key.as_ref(), Some(&key));
         }
 
         /// Each connection receives a nonzero, freshly generated challenge.
