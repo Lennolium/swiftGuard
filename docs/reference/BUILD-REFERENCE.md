@@ -482,9 +482,15 @@ Python itself and Rosetta are not installed automatically.
 `cryptography>=48.0.1,<49` on macOS Intel. Upstream removed macOS Intel
 support in version 49; 48.0.1 is the last Intel wheel and does not include
 the fixes in 49 and 50 for CVE-2026-69248, CVE-2026-69249 and
-CVE-2026-69247. The app directly uses Fernet, not PKCS#7 decryption; this
-does not establish the absence of all exposure. Reassess Intel distribution
-and dependency support before each release. The builder checks declared
+CVE-2026-69247. Current application imports use Fernet, not PKCS#7 decryption
+or the affected `cryptography` X.509 path verification APIs. SMTP TLS uses
+Python's `ssl` transport, not those verification APIs. The dependency
+regression test flags new explicit `cryptography` imports for reassessment;
+it does not cover dynamic imports, transitive calls or establish the absence
+of all exposure. These CVEs are not fixed on Intel and remain tracked for
+review in the local-only alert archive, which is not published to GitHub.
+Reassess Intel distribution and dependency support before each release.
+The builder checks declared
 build requirements offline; on an outdated ARM environment, install
 `requirements-build.txt` before retrying. It updates an incomplete or
 incompatible Intel environment during preparation.
