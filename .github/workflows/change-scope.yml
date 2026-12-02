@@ -58,17 +58,25 @@ jobs:
           else:
               revisions = None
           if revisions is not None:
-              changed = subprocess.check_output(
-                  [
-                      "git", "diff", "--no-renames", "--name-only", "-z",
-                      *revisions, "--",
-                  ]
-              ).split(b"\0")
-              code_changed = any(
-                  not documentation_only(path)
-                  for path in changed
-                  if path
-              )
+              try:
+                  changed = subprocess.check_output(
+                      [
+                          "git", "diff", "--no-renames", "--name-only", "-z",
+                          *revisions, "--",
+                      ]
+                  ).split(b"\0")
+              except subprocess.CalledProcessError as error:
+                  print(
+                      "::warning::Could not compare event revisions "
+                      f"(git exit {error.returncode}); running full checks. "
+                      "This can occur after a history rewrite."
+                  )
+              else:
+                  code_changed = any(
+                      not documentation_only(path)
+                      for path in changed
+                      if path
+                  )
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"code_changed={str(code_changed).lower()}\n")
           print(f"Full checks required: {code_changed}")
