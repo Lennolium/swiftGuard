@@ -274,7 +274,7 @@ class ProductionInstallerTests(unittest.TestCase):
         :rtype: None
         """
 
-        for changed in (False, "bytes", "symlink", "hardlink"):
+        for changed in (False, "bytes", "symlink", "hardlink", "timeout"):
             with (
                 self.subTest(changed=changed),
                 tempfile.TemporaryDirectory(dir=ROOT / "target") as directory,
@@ -331,6 +331,10 @@ class ProductionInstallerTests(unittest.TestCase):
                         patch.object(installer.subprocess, "run")
                     )
                     command.return_value.returncode = 0
+                    if changed == "timeout":
+                        command.side_effect = subprocess.TimeoutExpired(
+                            "/bin/launchctl", 10
+                        )
                     stack.enter_context(
                         patch.object(
                             installer,
@@ -341,9 +345,17 @@ class ProductionInstallerTests(unittest.TestCase):
                         )
                     )
                     if changed:
-                        with self.assertRaises((ValueError, OSError)):
+                        with self.assertRaises(
+                            (ValueError, OSError, subprocess.TimeoutExpired)
+                        ):
                             installer.install_development(str(source), digest)
-                        command.assert_not_called()
+                        if changed == "timeout":
+                            self.assertEqual(command.call_count, 1)
+                            self.assertEqual(
+                                command.call_args.kwargs["timeout"], 10
+                            )
+                        else:
+                            command.assert_not_called()
                         self.assertEqual(calls, [])
                         self.assertTrue(old.exists())
                     else:
@@ -533,6 +545,38 @@ class ProductionInstallerTests(unittest.TestCase):
                             )
                     finally:
                         os.close(fd)
+
+    def test_service_status_timeout_prevents_stop_and_lock_access(self):
+        """
+        Abort a stalled status probe without assuming inactivity.
+
+        :return: None.
+        :rtype: None
+        """
+
+        service_lock = [None]
+        with (
+            patch.object(
+                installer.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired("/bin/launchctl", 10),
+            ) as launchctl,
+            patch.object(installer, "run") as stop,
+            patch.object(installer.os.path, "lexists") as exists,
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            installer.stop_production_service(service_lock)
+        launchctl.assert_called_once_with(
+            ["/bin/launchctl", "print", "system/" + installer.LABEL],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=installer.ENV,
+            check=False,
+            timeout=10,
+        )
+        stop.assert_not_called()
+        exists.assert_not_called()
+        self.assertEqual(service_lock, [None])
 
     def test_service_lock_is_retained_on_timeout(self):
         """
