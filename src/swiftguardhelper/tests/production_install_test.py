@@ -26,7 +26,8 @@ import unittest
 from contextlib import ExitStack
 from itertools import product
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -467,6 +468,205 @@ class ProductionInstallerTests(unittest.TestCase):
                     installer.no_write_acl(fd)
             finally:
                 os.close(fd)
+
+    def test_acl_entry_rejects_permission_errors_and_write_bits(self):
+        """
+        Fail closed on ACL read errors and unverifiable permissions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        lib = Mock()
+        lib.acl_get_tag_type.return_value = -1
+        with self.assertRaisesRegex(ValueError, "Cannot read ACL permissions"):
+            installer.check_acl_entry(lib, None)
+        lib.acl_get_permset.assert_not_called()
+
+        def allow_entry(_entry, tag):
+            """
+            Mark a synthetic ACL entry as an allow entry.
+
+            :param _entry: Ignored synthetic ACL entry.
+            :type _entry: object
+            :param tag: Pointer to the output tag.
+            :type tag: object
+            :return: Successful ACL lookup status.
+            :rtype: int
+            """
+
+            tag._obj.value = 1
+            return 0
+
+        lib.acl_get_tag_type.side_effect = allow_entry
+        lib.acl_get_permset.return_value = -1
+        with self.assertRaisesRegex(ValueError, "Cannot read ACL permissions"):
+            installer.check_acl_entry(lib, None)
+        lib.acl_get_permset.return_value = 0
+        lib.acl_get_perm_np.return_value = -1
+        with self.assertRaisesRegex(ValueError, "unverifiable ACL"):
+            installer.check_acl_entry(lib, None)
+
+    def test_regular_copy_rejects_changed_size(self):
+        """
+        Reject source growth and truncation against captured metadata.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.write_bytes(b"fixture")
+            for size, message in (
+                (6, "Artifact grew during copy"),
+                (8, "Artifact changed during copy"),
+            ):
+                with self.subTest(size=size):
+                    fd = os.open(source, os.O_RDONLY)
+                    try:
+                        metadata = SimpleNamespace(st_size=size, st_mode=0o644)
+                        with self.assertRaisesRegex(ValueError, message):
+                            installer.copy_regular_file(
+                                fd, metadata, root / str(size), [10, 100]
+                            )
+                    finally:
+                        os.close(fd)
+
+    def test_service_lock_is_retained_on_timeout(self):
+        """
+        Retain the opened service descriptor for outer failure cleanup.
+
+        :return: None.
+        :rtype: None
+        """
+
+        service_lock = [None]
+        with (
+            patch.object(installer.subprocess, "run") as launchctl,
+            patch.object(installer.os.path, "lexists", return_value=True),
+            patch.object(installer, "check_path"),
+            patch.object(installer, "open_path", return_value=42),
+            patch.object(installer.fcntl, "flock", side_effect=BlockingIOError)
+            as flock,
+            patch.object(installer.time, "monotonic", side_effect=[0, 45]),
+            patch.object(installer.time, "sleep") as sleep,
+        ):
+            launchctl.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, "Service has not stopped"):
+                installer.stop_production_service(service_lock)
+        self.assertEqual(service_lock, [42])
+        flock.assert_called_once_with(
+            42, installer.fcntl.LOCK_EX | installer.fcntl.LOCK_NB
+        )
+        sleep.assert_not_called()
+
+    def test_install_failure_closes_descriptors_and_stages_in_order(self):
+        """
+        Preserve failure cleanup ordering with an acquired service lock.
+
+        :return: None.
+        :rtype: None
+        """
+
+        events = []
+        stages = [Path("first"), Path("second")]
+
+        def stage(_source, _manifest, owned_stages):
+            """
+            Record synthetic staging directories for cleanup.
+
+            :param _source: Ignored source descriptor.
+            :type _source: int
+            :param _manifest: Ignored manifest.
+            :type _manifest: dict
+            :param owned_stages: Installer cleanup list.
+            :type owned_stages: list[pathlib.Path]
+            :return: Synthetic staged paths.
+            :rtype: tuple[pathlib.Path, pathlib.Path]
+            """
+
+            owned_stages.extend(stages)
+            return Path("app"), Path("helper")
+
+        def stop(service_lock):
+            """
+            Simulate failure after opening a service lock.
+
+            :param service_lock: Installer service descriptor slot.
+            :type service_lock: list[int or None]
+            :return: Never; always raises ValueError.
+            :rtype: None
+            :raises ValueError: For the synthetic service failure.
+            """
+
+            service_lock[0] = 33
+            raise ValueError("synthetic stop failure")
+
+        with (
+            patch.object(installer.sys, "platform", "darwin"),
+            patch.object(installer.os, "geteuid", return_value=0),
+            patch.object(installer.os, "umask"),
+            patch.object(installer, "open_path", return_value=11),
+            patch.object(installer, "read_approved_manifest", return_value={}),
+            patch.object(installer, "check_path"),
+            patch.object(installer.os.path, "lexists", return_value=True),
+            patch.object(installer.os, "open", return_value=22),
+            patch.object(installer, "trusted_fd"),
+            patch.object(installer.fcntl, "flock"),
+            patch.object(installer, "check_install_targets"),
+            patch.object(installer, "journal_snapshot"),
+            patch.object(installer, "console_uid", return_value=501),
+            patch.object(installer, "all_enrollment_snapshot"),
+            patch.object(
+                installer, "stage_production_artifacts", side_effect=stage
+            ),
+            patch.object(installer, "validate_staged_production"),
+            patch.object(
+                installer, "stop_production_service", side_effect=stop
+            ),
+            patch.object(installer.os, "close", side_effect=events.append),
+            patch.object(
+                installer.shutil, "rmtree", side_effect=events.append
+            ),
+            self.assertRaisesRegex(ValueError, "synthetic stop failure"),
+        ):
+            installer.install("/inert", "a" * 64)
+        self.assertEqual(events, [11, 33, stages[1], stages[0], 22])
+
+    def test_publication_failure_does_not_roll_back_prior_renames(self):
+        """
+        Leave already published paths unchanged after a later failure.
+
+        :return: None.
+        :rtype: None
+        """
+
+        stages = [Path("app-stage"), Path("helper-stage"), Path("plist-stage")]
+        with (
+            patch.object(installer, "journal_snapshot"),
+            patch.object(installer, "all_enrollment_snapshot"),
+            patch.object(installer.os.path, "lexists", return_value=True),
+            patch.object(installer.os, "rename") as rename,
+            patch.object(
+                installer.os, "replace", side_effect=OSError("synthetic")
+            ) as replace,
+            patch.object(installer, "authorize_enrollment") as authorize,
+            self.assertRaisesRegex(OSError, "synthetic"),
+        ):
+            installer.publish_production(stages, 501, [None])
+        self.assertEqual(
+            rename.call_args_list,
+            [
+                call(installer.APP, stages[0] / "previous.app"),
+                call(stages[0] / "swiftGuard.app", installer.APP),
+            ],
+        )
+        replace.assert_called_once_with(
+            stages[1] / "swiftguardhelper", installer.HELPER
+        )
+        authorize.assert_not_called()
 
     def test_no_follow_copy_preserves_bytes_and_rejects_links_and_special_files(  # noqa: E501
         self,
