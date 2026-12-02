@@ -679,17 +679,62 @@ class PackageTests(unittest.TestCase):
         source = (PROJECT_ROOT / "deployment/pkg/Install.swift").read_text(
             encoding="utf-8"
         )
-        body = source.split("func install() throws {", 1)[1]
+        body = source.split("func install() throws {", 1)[1].split(
+            "\ndo {", 1
+        )[0]
+        validation = source.split("func validateInstallationPayload(", 1)[
+            1
+        ].split("\nfunc ", 1)[0]
+        staging = source.split("func stageInstallationPayload(", 1)[1].split(
+            "\nfunc ", 1
+        )[0]
+        publication = source.split("func publishInstallation(", 1)[1].split(
+            "\nfunc ", 1
+        )[0]
         self.assertLess(
-            body.index("--verify-production-helper"), body.index('"bootout"')
+            body.index("try validateInstallationPayload("),
+            body.index("try stageInstallationPayload("),
+        )
+        self.assertIn("--verify-production-helper", validation)
+        self.assertIn("--verify-production-helper", staging)
+        self.assertLess(
+            body.index("try stageInstallationPayload("),
+            body.index("try stopRunningApplications()"),
         )
         self.assertLess(
             body.index("try stopRunningApplications()"),
-            body.index('"bootout"'),
+            body.index("disrupted = true"),
         )
         self.assertLess(
-            body.rindex("try stopRunningApplications()"),
-            body.index('try move(appStage + "/swiftGuard.app", app)'),
+            body.index("disrupted = true"),
+            body.index("try stopInstalledService(&serviceLock)"),
+        )
+        self.assertLess(
+            body.index("try stopInstalledService(&serviceLock)"),
+            body.index("try publishInstallation("),
+        )
+        self.assertLess(
+            body.index("try publishInstallation("),
+            body.index("close(serviceLock); serviceLock = -1"),
+        )
+        self.assertLess(
+            body.index("close(serviceLock); serviceLock = -1"),
+            body.index('["enable", "system/" + label]'),
+        )
+        self.assertIn(
+            "defer { if serviceLock >= 0 { close(serviceLock) } }", body
+        )
+        self.assertLess(
+            publication.index("try prepareEnrollment(uid)"),
+            publication.index("try consoleUID() == uid"),
+        )
+        self.assertLess(
+            publication.index("try consoleUID() == uid"),
+            publication.index("try stopRunningApplications()"),
+        )
+        self.assertLess(
+            publication.index("try stopRunningApplications()"),
+            publication.index('try move(appStage + "/swiftGuard.app", app)'),
         )
         self.assertIn("proc_listallpids", source)
         self.assertIn("proc_pidpath", source)
@@ -697,8 +742,8 @@ class PackageTests(unittest.TestCase):
         self.assertIn("kill(pid, SIGTERM)", source)
         self.assertIn("swiftGuard did not close", source)
         self.assertLess(
-            body.index('"/daemon.plist", daemon'),
-            body.index('"/production-trust.json", base'),
+            publication.index('"/daemon.plist", daemon'),
+            publication.index('"/production-trust.json", base'),
         )
         self.assertIn('"/production-install.lock"', source)
         self.assertIn("LOCK_EX | LOCK_NB", source)
@@ -709,6 +754,8 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("removeItem", source)
         self.assertNotIn("SUDO_USER", source)
         self.assertIn("service state is unconfirmed", source)
+        self.assertIn("if disrupted {\n", body)
+        self.assertIn("reportInterruptedInstallation()", body)
         self.assertNotIn("try? run", source)
         self.assertIn("try removeStage(stage)", source)
         trust = source.split(

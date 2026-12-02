@@ -23,6 +23,58 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import build_production
+from tests import PROJECT_ROOT
+
+
+class MaintenanceSourceTests(unittest.TestCase):
+    """
+    Preserve the privileged maintenance ordering and lock ownership.
+    """
+
+    def test_authorization_and_service_lock_cover_mutating_phases(
+        self,
+    ) -> None:
+        """
+        Keep root and identity checks ahead of every service change.
+
+        :return: None.
+        :rtype: None
+        """
+
+        source = (PROJECT_ROOT / "deployment/Maintenance.swift").read_text()
+        body = source.split("func maintain(", 1)[1].split("\nfunc ", 1)[0]
+        ordered = (
+            "geteuid() == 0",
+            "try requireMaintenanceOperation(operation)",
+            "try validateMaintenanceIdentity()",
+            "production-install.lock",
+            "LOCK_EX | LOCK_NB",
+            'if operation == "--uninstall"',
+            "try check(daemon)",
+            '["print", "system/" + label]',
+            '["kickstart", "system/" + label]',
+            '["bootout", "system/" + label]',
+            "defer { if serviceLock >= 0 { close(serviceLock) } }",
+            "try waitForMaintenanceService(&serviceLock)",
+            "try consoleUID() == uid",
+            "try applyStoppedMaintenance(",
+        )
+        positions = [body.index(marker) for marker in ordered]
+        self.assertEqual(positions, sorted(positions))
+        stopped = source.split("func applyStoppedMaintenance(", 1)[1].split(
+            "\nfunc ", 1
+        )[0]
+        self.assertLess(
+            stopped.index("stopped == 113"), stopped.index('"--restart"')
+        )
+        self.assertLess(
+            stopped.index("close(serviceLock); serviceLock = -1"),
+            stopped.index('["enable", "system/" + label]'),
+        )
+        self.assertLess(
+            stopped.index('["print", "system/" + label]'),
+            stopped.index("try uninstallArtifacts("),
+        )
 
 
 @unittest.skipUnless(

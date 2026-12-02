@@ -32,22 +32,22 @@ def signing_identity() -> str:
     """
 
     result = subprocess.run(  # nosec B603  # noqa: S603
-            ["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
-            capture_output=True,
-            text=True,
-            check=True,
-            )
+        ["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     matches = re.findall(
-            r'^\s*\d+\)\s+([A-Fa-f0-9]{40})\s+"'
-            + re.escape(SIGNING_NAME)
-            + r'"\s*$',
-            result.stdout,
-            re.MULTILINE,
-            )
+        r'^\s*\d+\)\s+([A-Fa-f0-9]{40})\s+"'
+        + re.escape(SIGNING_NAME)
+        + r'"\s*$',
+        result.stdout,
+        re.MULTILINE,
+    )
     if matches != [SIGNING_SHA1]:
         raise RuntimeError(
-                "One valid signing identity named "
-                f"{SIGNING_NAME!r} ({SIGNING_SHA1}) is required "
-                "in the build user's keychain"
-                )
+            "One valid signing identity named "
+            f"{SIGNING_NAME!r} ({SIGNING_SHA1}) is required "
+            "in the build user's keychain"
+        )
     return matches[0]

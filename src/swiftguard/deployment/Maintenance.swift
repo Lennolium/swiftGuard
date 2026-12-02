@@ -29,26 +29,26 @@ func removeExact(_ path: String, owner: uid_t) throws {
         return
     }
     defer { close(parentFD) }
-    var st = stat()
-    if fstatat(parentFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+    var metadata = stat()
+    if fstatat(parentFD, name, &metadata, AT_SYMLINK_NOFOLLOW) != 0 {
         try require(errno == ENOENT, "Cannot inspect cleanup target")
         return
     }
-    try require(st.st_uid == owner, "Unexpected cleanup owner")
-    let directory = st.st_mode & S_IFMT == S_IFDIR
+    try require(metadata.st_uid == owner, "Unexpected cleanup owner")
+    let directory = metadata.st_mode & S_IFMT == S_IFDIR
     if directory {
-        let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        try require(fd >= 0, "Cannot open cleanup directory")
-        defer { close(fd) }
+        let descriptor = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        try require(descriptor >= 0, "Cannot open cleanup directory")
+        defer { close(descriptor) }
         var opened = stat()
-        try require(fstat(fd, &opened) == 0 && opened.st_ino == st.st_ino &&
-                    opened.st_dev == st.st_dev, "Cleanup directory changed")
+        try require(fstat(descriptor, &opened) == 0 && opened.st_ino == metadata.st_ino &&
+                    opened.st_dev == metadata.st_dev, "Cleanup directory changed")
         var budget = 100_000
-        try removeUntrustedContents(fd, device: st.st_dev, budget: &budget)
+        try removeUntrustedContents(descriptor, device: metadata.st_dev, budget: &budget)
     }
     var current = stat()
     try require(fstatat(parentFD, name, &current, AT_SYMLINK_NOFOLLOW) == 0 &&
-                current.st_ino == st.st_ino && current.st_dev == st.st_dev,
+                current.st_ino == metadata.st_ino && current.st_dev == metadata.st_dev,
                 "Cleanup target changed")
     try require(unlinkat(parentFD, name, directory ? AT_REMOVEDIR : 0) == 0,
                 "Cannot remove cleanup target")
@@ -96,11 +96,7 @@ func cleanUser(_ removeData: Bool) throws {
     try removeExact(home + "/Library/Preferences/dev.lennolium.swiftguard.plist",
                     owner: uid)
 }
-func maintain(_ operation: String, removeData: Bool) throws {
-    try require(geteuid() == 0, "Administrator authorization required")
-    try require(operation == "--start" || operation == "--stop" ||
-                operation == "--restart" || operation == "--uninstall",
-                "Unknown maintenance operation")
+func validateMaintenanceIdentity() throws -> UInt32 {
     let uid = try consoleUID()
     let trust = try object(readProtected(base + "/production-trust.json", maximum: 4096))
     try require(integer(trust["version"], equals: 2) &&
@@ -112,28 +108,13 @@ func maintain(_ operation: String, removeData: Bool) throws {
     guard let appPin = trust["app_cdhash"] as? String else {
         throw Failure("Invalid installed app identity")
     }
-    let fd = try openProtected(maintenance)
-    close(fd)
+    let descriptor = try openProtected(maintenance)
+    close(descriptor)
     try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R",
         "=cdhash H\"\(appPin)\"", app])
-    let lock = try openProtected(base + "/production-install.lock", privateMode: true)
-    defer { close(lock) }
-    try require(flock(lock, LOCK_EX | LOCK_NB) == 0, "Another installation or maintenance is active")
-    if operation == "--uninstall" { try stopRunningApplications() }
-    try check(daemon)
-    try check(helper)
-    let status = try run("/bin/launchctl", ["print", "system/" + label], checked: false)
-    try require(status == 0 || status == 113, "Cannot determine helper service state")
-    let loaded = status == 0
-    if operation == "--start" && loaded {
-        try run("/bin/launchctl", ["kickstart", "system/" + label])
-        return
-    }
-    if loaded {
-        try run("/bin/launchctl", ["bootout", "system/" + label])
-    }
-    var serviceLock: Int32 = -1
-    defer { if serviceLock >= 0 { close(serviceLock) } }
+    return uid
+}
+func waitForMaintenanceService(_ serviceLock: inout Int32) throws {
     if exists(runtime + "/service.lock") {
         serviceLock = try openProtected(runtime + "/service.lock", privateMode: true)
         let deadline = Date().addingTimeInterval(45)
@@ -142,19 +123,8 @@ func maintain(_ operation: String, removeData: Bool) throws {
             usleep(100_000)
         }
     }
-    try require(try consoleUID() == uid, "Console user changed; maintenance aborted")
-    if operation == "--stop" {
-        let stopped = try run("/bin/launchctl", ["print", "system/" + label], checked: false)
-        try require(stopped == 113, "Helper stop could not be verified")
-        return
-    }
-    if operation == "--start" || operation == "--restart" {
-        if serviceLock >= 0 { close(serviceLock); serviceLock = -1 }
-        try run("/bin/launchctl", ["enable", "system/" + label])
-        try run("/bin/launchctl", ["bootstrap", "system", daemon])
-        try run("/bin/launchctl", ["print", "system/" + label])
-        return
-    }
+}
+func uninstallArtifacts(uid: UInt32, removeData: Bool) throws {
     try run("/bin/launchctl", ["asuser", "\(uid)", "/usr/bin/sudo", "-n",
         "-u", "#\(uid)", maintenance, removeData ? "--clean-user-data" : "--clean-user"])
     let applications = "/Applications/swiftGuard.app"
@@ -177,6 +147,53 @@ func maintain(_ operation: String, removeData: Bool) throws {
     try removeExact(base + "/production-install.lock", owner: 0)
     try require(rmdir(base) == 0,
                 "Unrecognized deployment files remain; administrator cleanup is required")
+}
+func requireMaintenanceOperation(_ operation: String) throws {
+    try require(operation == "--start" || operation == "--stop" ||
+                operation == "--restart" || operation == "--uninstall",
+                "Unknown maintenance operation")
+}
+func applyStoppedMaintenance(_ operation: String, serviceLock: inout Int32,
+                             uid: UInt32, removeData: Bool) throws {
+    if operation == "--stop" {
+        let stopped = try run("/bin/launchctl", ["print", "system/" + label], checked: false)
+        try require(stopped == 113, "Helper stop could not be verified")
+        return
+    }
+    if operation == "--start" || operation == "--restart" {
+        if serviceLock >= 0 { close(serviceLock); serviceLock = -1 }
+        try run("/bin/launchctl", ["enable", "system/" + label])
+        try run("/bin/launchctl", ["bootstrap", "system", daemon])
+        try run("/bin/launchctl", ["print", "system/" + label])
+        return
+    }
+    try uninstallArtifacts(uid: uid, removeData: removeData)
+}
+func maintain(_ operation: String, removeData: Bool) throws {
+    try require(geteuid() == 0, "Administrator authorization required")
+    try requireMaintenanceOperation(operation)
+    let uid = try validateMaintenanceIdentity()
+    let lock = try openProtected(base + "/production-install.lock", privateMode: true)
+    defer { close(lock) }
+    try require(flock(lock, LOCK_EX | LOCK_NB) == 0, "Another installation or maintenance is active")
+    if operation == "--uninstall" { try stopRunningApplications() }
+    try check(daemon)
+    try check(helper)
+    let status = try run("/bin/launchctl", ["print", "system/" + label], checked: false)
+    try require(status == 0 || status == 113, "Cannot determine helper service state")
+    let loaded = status == 0
+    if operation == "--start" && loaded {
+        try run("/bin/launchctl", ["kickstart", "system/" + label])
+        return
+    }
+    if loaded {
+        try run("/bin/launchctl", ["bootout", "system/" + label])
+    }
+    var serviceLock: Int32 = -1
+    defer { if serviceLock >= 0 { close(serviceLock) } }
+    try waitForMaintenanceService(&serviceLock)
+    try require(try consoleUID() == uid, "Console user changed; maintenance aborted")
+    try applyStoppedMaintenance(operation, serviceLock: &serviceLock, uid: uid, removeData: removeData)
 }
 func showResult(_ message: String, failed: Bool) {
     NSApplication.shared.setActivationPolicy(.accessory)

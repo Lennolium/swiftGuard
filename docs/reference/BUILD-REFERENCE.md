@@ -755,3 +755,7 @@ private-stage or cleanup checks on isolated user-owned directories only.
 These are diagnostics, not installation commands.
 The isolated packaging tests compile and run those inert modes only; no live
 installation, bootstrap, protection or Keychain test is performed.
+Source-order regressions cover the installer validation/staging/publication
+handoffs and maintenance authorization, service-lock ownership and restart
+ordering. These phase boundaries retain the outer transaction locks and the
+existing recovery behavior; they do not authorize independent entry points.

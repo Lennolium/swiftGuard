@@ -23,11 +23,11 @@ func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw Failure(message) }
 }
 func exists(_ path: String) -> Bool {
-    var st = stat()
-    return lstat(path, &st) == 0 || errno != ENOENT
+    var metadata = stat()
+    return lstat(path, &metadata) == 0 || errno != ENOENT
 }
-func noWriteACL(_ fd: Int32) throws {
-    guard let acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else {
+func noWriteACL(_ descriptor: Int32) throws {
+    guard let acl = acl_get_fd_np(descriptor, ACL_TYPE_EXTENDED) else {
         try require(errno == ENOENT, "Cannot verify extended ACL")
         return
     }
@@ -54,51 +54,51 @@ func noWriteACL(_ fd: Int32) throws {
     }
 }
 @discardableResult
-func trusted(_ fd: Int32, directory: Bool? = nil, privateMode: Bool = false,
+func trusted(_ descriptor: Int32, directory: Bool? = nil, privateMode: Bool = false,
              owner: uid_t = 0) throws -> stat {
-    var st = stat()
-    try require(fstat(fd, &st) == 0, "Cannot inspect protected entry")
-    let kind = st.st_mode & S_IFMT
-    try require(st.st_uid == owner && st.st_mode & 0o022 == 0, "Deployment path has unsafe owner or mode")
-    try require(kind == S_IFDIR || (kind == S_IFREG && st.st_nlink == 1), "Unsafe deployment entry")
+    var metadata = stat()
+    try require(fstat(descriptor, &metadata) == 0, "Cannot inspect protected entry")
+    let kind = metadata.st_mode & S_IFMT
+    try require(metadata.st_uid == owner && metadata.st_mode & 0o022 == 0, "Deployment path has unsafe owner or mode")
+    try require(kind == S_IFDIR || (kind == S_IFREG && metadata.st_nlink == 1), "Unsafe deployment entry")
     if let directory {
         try require(kind == (directory ? S_IFDIR : S_IFREG), "Unexpected entry type")
     }
-    if privateMode { try require(st.st_mode & 0o077 == 0, "Private state permissions required") }
-    try noWriteACL(fd)
-    return st
+    if privateMode { try require(metadata.st_mode & 0o077 == 0, "Private state permissions required") }
+    try noWriteACL(descriptor)
+    return metadata
 }
 func openProtected(_ path: String, directory: Bool = false, privateMode: Bool = false) throws -> Int32 {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
     try require(parts.first == "" && parts.dropFirst().allSatisfy {
         !$0.isEmpty && $0 != "." && $0 != ".."
     }, "Noncanonical protected path")
-    var fd = open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    try require(fd >= 0, "Cannot open filesystem root")
+    var descriptor = open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    try require(descriptor >= 0, "Cannot open filesystem root")
     do {
-        try trusted(fd, directory: true)
+        try trusted(descriptor, directory: true)
         for (index, part) in parts.dropFirst().enumerated() {
             let isDirectory = index < parts.count - 2 || directory
-            let child = openat(fd, String(part), O_RDONLY | O_NOFOLLOW | O_NONBLOCK |
+            let child = openat(descriptor, String(part), O_RDONLY | O_NOFOLLOW | O_NONBLOCK |
                                (isDirectory ? O_DIRECTORY : 0))
             try require(child >= 0, "Cannot open protected path: " + path)
-            close(fd)
-            fd = child
-            try trusted(fd, directory: isDirectory,
+            close(descriptor)
+            descriptor = child
+            try trusted(descriptor, directory: isDirectory,
                         privateMode: privateMode && index == parts.count - 2)
         }
-        return fd
-    } catch { close(fd); throw error }
+        return descriptor
+    } catch { close(descriptor); throw error }
 }
 func check(_ path: String, directory: Bool = false, privateMode: Bool = false) throws {
-    let fd = try openProtected(path, directory: directory, privateMode: privateMode)
-    close(fd)
+    let descriptor = try openProtected(path, directory: directory, privateMode: privateMode)
+    close(descriptor)
 }
 func syncDirectory(_ path: String) throws {
-    let fd = try openProtected(path, directory: true)
-    defer { close(fd) }
-    try require(fsync(fd) == 0, "Directory durability failed")
-    try require(fcntl(fd, F_FULLFSYNC) == 0, "Directory full sync failed")
+    let descriptor = try openProtected(path, directory: true)
+    defer { close(descriptor) }
+    try require(fsync(descriptor) == 0, "Directory durability failed")
+    try require(fcntl(descriptor, F_FULLFSYNC) == 0, "Directory full sync failed")
 }
 func makeDirectory(_ path: String, mode: mode_t) throws {
     if !exists(path) {
@@ -107,12 +107,12 @@ func makeDirectory(_ path: String, mode: mode_t) throws {
     try check(path, directory: true, privateMode: mode == 0o700)
 }
 func readProtected(_ path: String, maximum: Int) throws -> Data {
-    let fd = try openProtected(path)
-    defer { close(fd) }
+    let descriptor = try openProtected(path)
+    defer { close(descriptor) }
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: min(maximum + 1, 1 << 20))
     while true {
-        let count = read(fd, &buffer, buffer.count)
+        let count = read(descriptor, &buffer, buffer.count)
         try require(count >= 0, "Protected read failed")
         if count == 0 { return data }
         data.append(contentsOf: buffer.prefix(count))
@@ -120,12 +120,12 @@ func readProtected(_ path: String, maximum: Int) throws -> Data {
     }
 }
 func digest(_ path: String) throws -> String {
-    let fd = try openProtected(path)
-    defer { close(fd) }
+    let descriptor = try openProtected(path)
+    defer { close(descriptor) }
     var hash = SHA256()
     var buffer = [UInt8](repeating: 0, count: 1 << 20)
     while true {
-        let count = read(fd, &buffer, buffer.count)
+        let count = read(descriptor, &buffer, buffer.count)
         try require(count >= 0, "Digest read failed")
         if count == 0 { break }
         hash.update(data: Data(buffer.prefix(count)))
@@ -133,19 +133,19 @@ func digest(_ path: String) throws -> String {
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
 }
 func writeNew(_ path: String, _ data: Data, mode: mode_t) throws {
-    let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode)
-    try require(fd >= 0, "Cannot exclusively create protected file")
-    defer { close(fd) }
-    try trusted(fd, directory: false)
+    let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode)
+    try require(descriptor >= 0, "Cannot exclusively create protected file")
+    defer { close(descriptor) }
+    try trusted(descriptor, directory: false)
     try data.withUnsafeBytes { bytes in
         var offset = 0
         while offset < bytes.count {
-            let count = write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            let count = write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
             try require(count > 0, "Protected write failed")
             offset += count
         }
     }
-    try require(fsync(fd) == 0 && fcntl(fd, F_FULLFSYNC) == 0, "File durability failed")
+    try require(fsync(descriptor) == 0 && fcntl(descriptor, F_FULLFSYNC) == 0, "File durability failed")
 }
 func json(_ object: [String: Any]) throws -> Data {
     try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
@@ -206,9 +206,9 @@ func verifyTree(_ path: String, entries: inout Int, bytes: inout Int64,
                 depth: Int = 0, durable: Bool = false) throws {
     try require(depth <= 64 && entries > 0, "Artifact depth or entry budget exceeded")
     entries -= 1
-    var st = stat()
-    try require(lstat(path, &st) == 0, "Cannot inspect artifact")
-    let directory = st.st_mode & S_IFMT == S_IFDIR
+    var metadata = stat()
+    try require(lstat(path, &metadata) == 0, "Cannot inspect artifact")
+    let directory = metadata.st_mode & S_IFMT == S_IFDIR
     try check(path, directory: directory)
     if directory {
         for name in try fm.contentsOfDirectory(atPath: path) {
@@ -216,21 +216,21 @@ func verifyTree(_ path: String, entries: inout Int, bytes: inout Int64,
                            depth: depth + 1, durable: durable)
         }
     } else {
-        bytes -= st.st_size
+        bytes -= metadata.st_size
         try require(bytes >= 0, "Artifact byte budget exceeded")
     }
     if durable {
-        let fd = try openProtected(path, directory: directory)
-        defer { close(fd) }
-        try require(fsync(fd) == 0 && fcntl(fd, F_FULLFSYNC) == 0, "Artifact durability failed")
+        let descriptor = try openProtected(path, directory: directory)
+        defer { close(descriptor) }
+        try require(fsync(descriptor) == 0 && fcntl(descriptor, F_FULLFSYNC) == 0, "Artifact durability failed")
     }
 }
 func move(_ source: String, _ destination: String) throws {
     try require(rename(source, destination) == 0, "Atomic artifact publication failed")
 }
-func validateRuntime(_ fd: Int32, owner: uid_t = 0) throws {
-    try trusted(fd, directory: true, owner: owner)
-    let lock = openat(fd, "service.lock", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+func validateRuntime(_ descriptor: Int32, owner: uid_t = 0) throws {
+    try trusted(descriptor, directory: true, owner: owner)
+    let lock = openat(descriptor, "service.lock", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     if lock < 0 {
         try require(errno == ENOENT, "Cannot inspect service lock")
         return
@@ -238,11 +238,11 @@ func validateRuntime(_ fd: Int32, owner: uid_t = 0) throws {
     defer { close(lock) }
     try trusted(lock, directory: false, privateMode: true, owner: owner)
 }
-func removeContents(_ fd: Int32, owner: uid_t = 0,
+func removeContents(_ descriptor: Int32, owner: uid_t = 0,
                     budget: inout Int, depth: Int = 0) throws {
     try require(depth <= 64 && budget > 0, "Cleanup traversal budget exceeded")
-    try trusted(fd, directory: true, owner: owner)
-    let duplicate = dup(fd)
+    try trusted(descriptor, directory: true, owner: owner)
+    let duplicate = dup(descriptor)
     try require(duplicate >= 0, "Cannot duplicate cleanup directory")
     guard let stream = fdopendir(duplicate) else {
         close(duplicate)
@@ -263,7 +263,7 @@ func removeContents(_ fd: Int32, owner: uid_t = 0,
         if name == "." || name == ".." { continue }
         budget -= 1
         try require(budget > 0, "Cleanup entry budget exceeded")
-        let child = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        let child = openat(descriptor, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         try require(child >= 0, "Cleanup refuses linked or inaccessible entry")
         do {
             let metadata = try trusted(child, owner: owner)
@@ -272,7 +272,7 @@ func removeContents(_ fd: Int32, owner: uid_t = 0,
                 try removeContents(child, owner: owner, budget: &budget, depth: depth + 1)
             }
             // Protected ancestors and open directory descriptors prevent path substitution.
-            try require(unlinkat(fd, name, directory ? AT_REMOVEDIR : 0) == 0,
+            try require(unlinkat(descriptor, name, directory ? AT_REMOVEDIR : 0) == 0,
                         "Cannot remove exact installation stage entry")
             close(child)
         } catch { close(child); throw error }
@@ -288,12 +288,12 @@ func removeStage(_ path: String) throws {
                 "Cleanup path is not an exact installation stage")
     let parentFD = try openProtected(parent, directory: true)
     defer { close(parentFD) }
-    let fd = openat(parentFD, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
-    try require(fd >= 0, "Cannot open exact cleanup stage")
-    defer { close(fd) }
-    try trusted(fd, directory: true, privateMode: true)
+    let descriptor = openat(parentFD, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
+    try require(descriptor >= 0, "Cannot open exact cleanup stage")
+    defer { close(descriptor) }
+    try trusted(descriptor, directory: true, privateMode: true)
     var budget = 100_000
-    try removeContents(fd, budget: &budget)
+    try removeContents(descriptor, budget: &budget)
     try require(unlinkat(parentFD, name, AT_REMOVEDIR) == 0, "Cannot remove empty installation stage")
     try syncDirectory(parent)
 }
@@ -340,10 +340,10 @@ func validateEnrollment(_ uid: UInt32) throws -> [String: String] {
         try uniqueJSONKeys(data)
         let opposite = state + "/" + (permit ? "request-key-" : "enrollment-permit-") + "\(recordUID).json"
         try require(!exists(opposite), "Conflicting enrollment key and permit")
-        let fd = try openProtected(path)
-        let st = try trusted(fd, privateMode: true)
-        close(fd)
-        snapshot[name] = "\(st.st_dev):\(st.st_ino):" + (try digest(path))
+        let descriptor = try openProtected(path)
+        let metadata = try trusted(descriptor, privateMode: true)
+        close(descriptor)
+        snapshot[name] = "\(metadata.st_dev):\(metadata.st_ino):" + (try digest(path))
     }
     return snapshot
 }
@@ -380,10 +380,10 @@ func journalSnapshot() throws -> String? {
     if exists(state) { try check(state, directory: true, privateMode: true) }
     let path = state + "/requests.journal"
     if !exists(path) { return nil }
-    let fd = try openProtected(path, privateMode: true)
-    defer { close(fd) }
-    let st = try trusted(fd, privateMode: true)
-    return "\(st.st_dev):\(st.st_ino):\(st.st_size):" + (try digest(path))
+    let descriptor = try openProtected(path, privateMode: true)
+    defer { close(descriptor) }
+    let metadata = try trusted(descriptor, privateMode: true)
+    return "\(metadata.st_dev):\(metadata.st_ino):\(metadata.st_size):" + (try digest(path))
 }
 func preflight() throws {
     try require(geteuid() == 0, "Administrator authorization required")
@@ -401,14 +401,14 @@ func preflight() throws {
 }
 func checkApplicationsLink() throws {
     // Existing app contents are untrusted and must never be executed or followed.
-    var st = stat()
-    try require(lstat("/Applications", &st) == 0 && st.st_mode & S_IFMT == S_IFDIR &&
-                st.st_uid == 0 && st.st_mode & 0o002 == 0, "Unsafe Applications directory")
+    var metadata = stat()
+    try require(lstat("/Applications", &metadata) == 0 && metadata.st_mode & S_IFMT == S_IFDIR &&
+                metadata.st_uid == 0 && metadata.st_mode & 0o002 == 0, "Unsafe Applications directory")
     let link = "/Applications/swiftGuard.app"
     if exists(link) {
-        try require(lstat(link, &st) == 0, "Cannot inspect Applications entry")
-        if st.st_mode & S_IFMT == S_IFDIR { return }
-        try require(st.st_mode & S_IFMT == S_IFLNK &&
+        try require(lstat(link, &metadata) == 0, "Cannot inspect Applications entry")
+        if metadata.st_mode & S_IFMT == S_IFDIR { return }
+        try require(metadata.st_mode & S_IFMT == S_IFLNK &&
                     (try fm.destinationOfSymbolicLink(atPath: link)) == app,
                     "Applications/swiftGuard.app must be an app directory or the installed link")
     }
@@ -416,9 +416,9 @@ func checkApplicationsLink() throws {
 func replaceApplicationsEntry(_ parentFD: Int32, _ stageFD: Int32,
                               destination: String, owner: uid_t = 0) throws {
     try trusted(stageFD, directory: true, privateMode: true, owner: owner)
-    var st = stat()
-    if fstatat(parentFD, "swiftGuard.app", &st, AT_SYMLINK_NOFOLLOW) == 0 {
-        if st.st_mode & S_IFMT == S_IFLNK {
+    var metadata = stat()
+    if fstatat(parentFD, "swiftGuard.app", &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
+        if metadata.st_mode & S_IFMT == S_IFLNK {
             var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
             let size = readlinkat(parentFD, "swiftGuard.app", &buffer, buffer.count)
             try require(size > 0 && size < buffer.count &&
@@ -427,13 +427,13 @@ func replaceApplicationsEntry(_ parentFD: Int32, _ stageFD: Int32,
                         "Unexpected Applications link")
             return
         }
-        try require(st.st_mode & S_IFMT == S_IFDIR, "Existing app must be a directory")
+        try require(metadata.st_mode & S_IFMT == S_IFDIR, "Existing app must be a directory")
         try require(renameatx_np(parentFD, "swiftGuard.app", stageFD,
                                 "replaced-legacy.app", UInt32(RENAME_EXCL)) == 0,
                     "Cannot stage the replaced app")
         var moved = stat()
         try require(fstatat(stageFD, "replaced-legacy.app", &moved, AT_SYMLINK_NOFOLLOW) == 0 &&
-                    moved.st_dev == st.st_dev && moved.st_ino == st.st_ino &&
+                    moved.st_dev == metadata.st_dev && moved.st_ino == metadata.st_ino &&
                     moved.st_mode & S_IFMT == S_IFDIR, "Existing app changed during replacement")
     } else {
         try require(errno == ENOENT, "Cannot inspect Applications entry")
@@ -443,10 +443,10 @@ func replaceApplicationsEntry(_ parentFD: Int32, _ stageFD: Int32,
     try require(fsync(parentFD) == 0 && fsync(stageFD) == 0,
                 "Applications replacement durability failed")
 }
-func removeUntrustedContents(_ fd: Int32, device: dev_t,
+func removeUntrustedContents(_ descriptor: Int32, device: dev_t,
                              budget: inout Int, depth: Int = 0) throws {
     try require(depth <= 64 && budget > 0, "Replaced app cleanup budget exceeded")
-    let duplicate = dup(fd)
+    let duplicate = dup(descriptor)
     try require(duplicate >= 0, "Cannot duplicate replaced app directory")
     guard let stream = fdopendir(duplicate) else {
         close(duplicate)
@@ -467,44 +467,44 @@ func removeUntrustedContents(_ fd: Int32, device: dev_t,
         if name == "." || name == ".." { continue }
         budget -= 1
         try require(budget > 0, "Replaced app entry budget exceeded")
-        var st = stat()
-        try require(fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
-                    st.st_dev == device, "Replaced app changed or crosses a filesystem")
-        let directory = st.st_mode & S_IFMT == S_IFDIR
+        var metadata = stat()
+        try require(fstatat(descriptor, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 &&
+                    metadata.st_dev == device, "Replaced app changed or crosses a filesystem")
+        let directory = metadata.st_mode & S_IFMT == S_IFDIR
         if directory {
-            let child = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
+            let child = openat(descriptor, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
             try require(child >= 0, "Cannot open replaced app directory")
             do {
                 var opened = stat()
                 try require(fstat(child, &opened) == 0 &&
-                            opened.st_dev == st.st_dev && opened.st_ino == st.st_ino,
+                            opened.st_dev == metadata.st_dev && opened.st_ino == metadata.st_ino,
                             "Replaced app directory changed")
                 try removeUntrustedContents(child, device: device, budget: &budget, depth: depth + 1)
                 close(child)
             } catch { close(child); throw error }
         }
         var current = stat()
-        try require(fstatat(fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0 &&
-                    current.st_dev == st.st_dev && current.st_ino == st.st_ino,
+        try require(fstatat(descriptor, name, &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+                    current.st_dev == metadata.st_dev && current.st_ino == metadata.st_ino,
                     "Replaced app entry changed")
-        try require(unlinkat(fd, name, directory ? AT_REMOVEDIR : 0) == 0,
+        try require(unlinkat(descriptor, name, directory ? AT_REMOVEDIR : 0) == 0,
                     "Cannot remove replaced app entry")
     }
 }
 func removeReplacedApp(_ stageFD: Int32) throws {
-    var st = stat()
-    if fstatat(stageFD, "replaced-legacy.app", &st, AT_SYMLINK_NOFOLLOW) != 0 {
+    var metadata = stat()
+    if fstatat(stageFD, "replaced-legacy.app", &metadata, AT_SYMLINK_NOFOLLOW) != 0 {
         try require(errno == ENOENT, "Cannot inspect replaced app")
         return
     }
-    let fd = openat(stageFD, "replaced-legacy.app", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    try require(fd >= 0, "Cannot open replaced app")
-    defer { close(fd) }
+    let descriptor = openat(stageFD, "replaced-legacy.app", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    try require(descriptor >= 0, "Cannot open replaced app")
+    defer { close(descriptor) }
     var opened = stat()
-    try require(fstat(fd, &opened) == 0 && opened.st_dev == st.st_dev &&
-                opened.st_ino == st.st_ino, "Replaced app changed")
+    try require(fstat(descriptor, &opened) == 0 && opened.st_dev == metadata.st_dev &&
+                opened.st_ino == metadata.st_ino, "Replaced app changed")
     var budget = 100_000
-    try removeUntrustedContents(fd, device: st.st_dev, budget: &budget)
+    try removeUntrustedContents(descriptor, device: metadata.st_dev, budget: &budget)
     try require(unlinkat(stageFD, "replaced-legacy.app", AT_REMOVEDIR) == 0,
                 "Cannot remove replaced app directory")
 }
@@ -571,24 +571,8 @@ func stopRunningApplications() throws {
         try stopRunningApplications(executablePaths: [executable])
     }
 }
-func install() throws {
-    try require(geteuid() == 0, "Administrator authorization required")
-    umask(0o022)
-    try check(payload, directory: true, privateMode: true)
-    let lockPath = base + "/production-install.lock"
-    let lock = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
-    try require(lock >= 0, "Cannot open installer lock")
-    defer { close(lock) }
-    try trusted(lock, directory: false, privateMode: true)
-    try require(flock(lock, LOCK_EX | LOCK_NB) == 0, "Another installer is active")
-    let uid = try consoleUID()
-    try require(try digest(payload + "/production-manifest.json") == approvedDigest,
-                "Package manifest is not the compiled approved build")
-    let approval = try manifest(readProtected(payload + "/production-manifest.json", maximum: 4096))
-    guard let appPin = approval["app_cdhash"] as? String,
-          let helperPin = approval["helper_cdhash"] as? String else {
-        throw Failure("Invalid manifest identity pins")
-    }
+func validateInstallationPayload(_ approval: [String: Any], appPin: String,
+                                 helperPin: String, uid: UInt32) throws {
     for path in [app, helper, legacyHelper, daemon, base + "/production-trust.json"] where exists(path) {
         try check(path, directory: path == app)
     }
@@ -614,10 +598,90 @@ func install() throws {
     _ = try journalSnapshot()
     _ = try validateEnrollment(uid)
     if exists(runtime) {
-        let fd = try openProtected(runtime, directory: true)
-        defer { close(fd) }
-        try validateRuntime(fd)
+        let descriptor = try openProtected(runtime, directory: true)
+        defer { close(descriptor) }
+        try validateRuntime(descriptor)
     }
+}
+func stopInstalledService(_ serviceLock: inout Int32) throws {
+    if try run("/bin/launchctl", ["print", "system/" + label], checked: false) == 0 {
+        try run("/bin/launchctl", ["bootout", "system/" + label])
+    }
+    if exists(runtime + "/service.lock") {
+        serviceLock = try openProtected(runtime + "/service.lock", privateMode: true)
+        let deadline = Date().addingTimeInterval(45)
+        while flock(serviceLock, LOCK_EX | LOCK_NB) != 0 {
+            try require(Date() < deadline, "Service did not stop; deployment aborted")
+            usleep(100_000)
+        }
+    }
+}
+func prepareEnrollment(_ uid: UInt32) throws {
+    try makeDirectory(state, mode: 0o700)
+    try syncDirectory(base)
+    let permit = state + "/enrollment-permit-\(uid).json"
+    let key = state + "/request-key-\(uid).json"
+    if !exists(permit) && !exists(key) {
+        let pending = state + "/enrollment-pending-\(uid).json"
+        try writeNew(pending, json(["version": 1, "uid": uid]), mode: 0o600)
+        try syncDirectory(state)
+        try move(pending, permit)
+        try syncDirectory(state)
+    }
+}
+func publishInstallation(appStage: String, helperStage: String,
+                         plistStage: String, uid: UInt32) throws {
+    let before = try journalSnapshot()
+    let enrollment = try validateEnrollment(uid)
+    try prepareEnrollment(uid)
+    try require(try consoleUID() == uid, "Console session changed; retry installation")
+    try stopRunningApplications()
+    if exists(app) { try move(app, appStage + "/previous.app") }
+    try move(appStage + "/swiftGuard.app", app)
+    try move(helperStage + "/swiftguardhelper", helper)
+    try move(plistStage + "/daemon.plist", daemon)
+    // Trust is the final cross-artifact commit, never a speculative rollback.
+    try move(appStage + "/production-trust.json", base + "/production-trust.json")
+    if exists(legacyHelper) {
+        try check(legacyHelper)
+        try move(legacyHelper, helperStage + "/previous-helper")
+    }
+    for parent in [base, "/Library/PrivilegedHelperTools", "/Library/LaunchDaemons"] {
+        try syncDirectory(parent)
+    }
+    try require(try journalSnapshot() == before, "Journal changed unexpectedly")
+    let after = try validateEnrollment(uid)
+    try require(enrollment.allSatisfy { after[$0.key] == $0.value }, "Existing enrollment changed")
+    try checkApplicationsLink()
+    let applicationsFD = open("/Applications", O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
+    try require(applicationsFD >= 0, "Cannot open Applications")
+    let replacementFD = try openProtected(appStage, directory: true, privateMode: true)
+    do {
+        try replaceApplicationsEntry(applicationsFD, replacementFD, destination: app)
+        close(applicationsFD); close(replacementFD)
+    } catch { close(applicationsFD); close(replacementFD); throw error }
+}
+func reportInterruptedInstallation() {
+    var stopConfirmed = false
+    do {
+        stopConfirmed = try run("/bin/launchctl", ["bootout", "system/" + label],
+                                checked: false) == 0
+        if !stopConfirmed {
+            fputs("Recovery bootout was not confirmed; service state is unconfirmed.\n", stderr)
+        }
+    } catch {
+        fputs("Recovery bootout could not complete; service state is unconfirmed.\n", stderr)
+    }
+    let status = stopConfirmed ? "helper stop confirmed" : "helper state unconfirmed"
+    fputs(
+        "Installation interrupted: \(status). No rollback is claimed. " +
+        "Preserve package stages and helper-state; an administrator must inspect " +
+        "and reinstall a fresh package.\n", stderr)
+}
+func stageInstallationPayload(_ approval: [String: Any], appPin: String,
+                              helperPin: String, uid: UInt32) throws
+    -> (app: String, helper: String, plist: String) {
+    let verifier = payload + "/swiftguardhelper"
     let token = UUID().uuidString.lowercased()
     let appStage = base + "/.swiftguard-stage-" + token
     let helperStage = "/Library/PrivilegedHelperTools/.swiftguard-stage-" + token
@@ -626,7 +690,8 @@ func install() throws {
     // Failed transaction stages are retained; successful transactions remove only their exact stages.
     try fm.copyItem(atPath: payload + "/swiftGuard.app", toPath: appStage + "/swiftGuard.app")
     try fm.copyItem(atPath: verifier, toPath: helperStage + "/swiftguardhelper")
-    budget = 100_000; bytes = 8 << 30
+    var budget = 100_000
+    var bytes: Int64 = 8 << 30
     try verifyTree(appStage, entries: &budget, bytes: &bytes, durable: true)
     try verifyTree(helperStage, entries: &budget, bytes: &bytes, durable: true)
     try require(try digest(helperStage + "/swiftguardhelper") == approval["helper_sha256"] as? String,
@@ -646,80 +711,44 @@ func install() throws {
         "Umask": 63, "ProcessType": "Background"]
     try writeNew(plistStage + "/daemon.plist",
                  PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0), mode: 0o644)
+    return (appStage, helperStage, plistStage)
+}
+func install() throws {
+    try require(geteuid() == 0, "Administrator authorization required")
+    umask(0o022)
+    try check(payload, directory: true, privateMode: true)
+    let lockPath = base + "/production-install.lock"
+    let lock = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
+    try require(lock >= 0, "Cannot open installer lock")
+    defer { close(lock) }
+    try trusted(lock, directory: false, privateMode: true)
+    try require(flock(lock, LOCK_EX | LOCK_NB) == 0, "Another installer is active")
+    let uid = try consoleUID()
+    try require(try digest(payload + "/production-manifest.json") == approvedDigest,
+                "Package manifest is not the compiled approved build")
+    let approval = try manifest(readProtected(payload + "/production-manifest.json", maximum: 4096))
+    guard let appPin = approval["app_cdhash"] as? String,
+          let helperPin = approval["helper_cdhash"] as? String else {
+        throw Failure("Invalid manifest identity pins")
+    }
+    try validateInstallationPayload(approval, appPin: appPin, helperPin: helperPin, uid: uid)
+    let (appStage, helperStage, plistStage) = try stageInstallationPayload(
+        approval, appPin: appPin, helperPin: helperPin, uid: uid)
     var serviceLock: Int32 = -1
     defer { if serviceLock >= 0 { close(serviceLock) } }
     var disrupted = false
     do {
         try stopRunningApplications()
         disrupted = true
-        if try run("/bin/launchctl", ["print", "system/" + label], checked: false) == 0 {
-            try run("/bin/launchctl", ["bootout", "system/" + label])
-        }
-        if exists(runtime + "/service.lock") {
-            serviceLock = try openProtected(runtime + "/service.lock", privateMode: true)
-            let deadline = Date().addingTimeInterval(45)
-            while flock(serviceLock, LOCK_EX | LOCK_NB) != 0 {
-                try require(Date() < deadline, "Service did not stop; deployment aborted")
-                usleep(100_000)
-            }
-        }
-        let before = try journalSnapshot()
-        let enrollment = try validateEnrollment(uid)
-        try makeDirectory(state, mode: 0o700)
-        try syncDirectory(base)
-        let permit = state + "/enrollment-permit-\(uid).json"
-        let key = state + "/request-key-\(uid).json"
-        if !exists(permit) && !exists(key) {
-            let pending = state + "/enrollment-pending-\(uid).json"
-            try writeNew(pending, json(["version": 1, "uid": uid]), mode: 0o600)
-            try syncDirectory(state)
-            try move(pending, permit)
-            try syncDirectory(state)
-        }
-        try require(try consoleUID() == uid, "Console session changed; retry installation")
-        try stopRunningApplications()
-        if exists(app) { try move(app, appStage + "/previous.app") }
-        try move(appStage + "/swiftGuard.app", app)
-        try move(helperStage + "/swiftguardhelper", helper)
-        try move(plistStage + "/daemon.plist", daemon)
-        // Trust is the final cross-artifact commit, never a speculative rollback.
-        try move(appStage + "/production-trust.json", base + "/production-trust.json")
-        if exists(legacyHelper) {
-            try check(legacyHelper)
-            try move(legacyHelper, helperStage + "/previous-helper")
-        }
-        for parent in [base, "/Library/PrivilegedHelperTools", "/Library/LaunchDaemons"] {
-            try syncDirectory(parent)
-        }
-        try require(try journalSnapshot() == before, "Journal changed unexpectedly")
-        let after = try validateEnrollment(uid)
-        try require(enrollment.allSatisfy { after[$0.key] == $0.value }, "Existing enrollment changed")
-        try checkApplicationsLink()
-        let applicationsFD = open("/Applications", O_RDONLY | O_NOFOLLOW | O_DIRECTORY)
-        try require(applicationsFD >= 0, "Cannot open Applications")
-        let replacementFD = try openProtected(appStage, directory: true, privateMode: true)
-        do {
-            try replaceApplicationsEntry(applicationsFD, replacementFD, destination: app)
-            close(applicationsFD); close(replacementFD)
-        } catch { close(applicationsFD); close(replacementFD); throw error }
+        try stopInstalledService(&serviceLock)
+        try publishInstallation(appStage: appStage, helperStage: helperStage, plistStage: plistStage, uid: uid)
         if serviceLock >= 0 { close(serviceLock); serviceLock = -1 }
         try run("/bin/launchctl", ["enable", "system/" + label])
         try run("/bin/launchctl", ["bootstrap", "system", daemon])
         try run("/bin/launchctl", ["print", "system/" + label])
     } catch {
         if disrupted {
-            var stopConfirmed = false
-            do {
-                stopConfirmed = try run("/bin/launchctl", ["bootout", "system/" + label],
-                                        checked: false) == 0
-                if !stopConfirmed {
-                    fputs("Recovery bootout was not confirmed; service state is unconfirmed.\n", stderr)
-                }
-            } catch {
-                fputs("Recovery bootout could not complete; service state is unconfirmed.\n", stderr)
-            }
-            let status = stopConfirmed ? "helper stop confirmed" : "helper state unconfirmed"
-            fputs("Installation interrupted: \(status). No rollback is claimed. Preserve package stages and helper-state; an administrator must inspect and reinstall a fresh package.\n", stderr)
+            reportInterruptedInstallation()
         }
         throw error
     }
@@ -731,10 +760,15 @@ func install() throws {
         } catch { close(replacementFD); throw error }
         for stage in [appStage, helperStage, plistStage, payload] { try removeStage(stage) }
     } catch {
-        fputs("Installed artifacts and launchd registration completed, but exact-stage cleanup failed. Service was not stopped for cleanup. Administrator recovery is required; application handshake has not been tested.\n", stderr)
+        fputs(
+            "Installed artifacts and launchd registration completed, but exact-stage cleanup failed. " +
+            "Service was not stopped for cleanup. Administrator recovery is required; " +
+            "application handshake has not been tested.\n", stderr)
         throw error
     }
-    print("Installed exact locally pinned build; launchd registration verified only. Open swiftGuard in Applications for normal authenticated connection. No app was launched as root.")
+    print(
+        "Installed exact locally pinned build; launchd registration verified only. " +
+        "Open swiftGuard in Applications for normal authenticated connection. No app was launched as root.")
 }
 do {
     let arguments = Array(CommandLine.arguments.dropFirst())
@@ -751,23 +785,23 @@ do {
         ]), encoding: .utf8)!)
     } else if arguments.count == 3 && arguments[0] == "--fixture-filesystem" {
         try require(getuid() != 0 && geteuid() != 0, "Fixtures must never run as root")
-        let fd = open(arguments[2], O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        try require(fd >= 0, "Cannot open fixture directory")
-        defer { close(fd) }
+        let descriptor = open(arguments[2], O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        try require(descriptor >= 0, "Cannot open fixture directory")
+        defer { close(descriptor) }
         switch arguments[1] {
         case "runtime":
-            try validateRuntime(fd, owner: getuid())
+            try validateRuntime(descriptor, owner: getuid())
         case "stage":
-            try trusted(fd, directory: true, privateMode: true, owner: getuid())
+            try trusted(descriptor, directory: true, privateMode: true, owner: getuid())
         case "cleanup":
-            try trusted(fd, directory: true, privateMode: true, owner: getuid())
+            try trusted(descriptor, directory: true, privateMode: true, owner: getuid())
             var budget = 100_000
-            try removeContents(fd, owner: getuid(), budget: &budget)
+            try removeContents(descriptor, owner: getuid(), budget: &budget)
         case "replace-app":
-            let stage = openat(fd, "stage", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            let stage = openat(descriptor, "stage", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             try require(stage >= 0, "Missing replacement fixture stage")
             defer { close(stage) }
-            try replaceApplicationsEntry(fd, stage, destination: "/fixture/swiftGuard.app",
+            try replaceApplicationsEntry(descriptor, stage, destination: "/fixture/swiftGuard.app",
                                          owner: getuid())
             try removeReplacedApp(stage)
         default: throw Failure("Unknown filesystem fixture operation")
@@ -776,13 +810,13 @@ do {
     } else if arguments.count == 2 && arguments[0] == "--fixture-native" {
         // This mode parses an isolated manifest only. It cannot change any installation path.
         try require(getuid() != 0 && geteuid() != 0, "Fixtures must never run as root")
-        let fd = open(arguments[1], O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        try require(fd >= 0, "Cannot open native fixture")
-        defer { close(fd) }
+        let descriptor = open(arguments[1], O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        try require(descriptor >= 0, "Cannot open native fixture")
+        defer { close(descriptor) }
         var metadata = stat()
-        try require(fstat(fd, &metadata) == 0 && metadata.st_mode & S_IFMT == S_IFREG &&
+        try require(fstat(descriptor, &metadata) == 0 && metadata.st_mode & S_IFMT == S_IFREG &&
                     metadata.st_size <= 4096, "Bounded regular manifest fixture required")
-        let data = try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
+        let data = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readToEnd() ?? Data()
         _ = try manifest(data)
         print("Native manifest fixture accepted; installation was not attempted.")
     } else if arguments == ["--preflight"] {
