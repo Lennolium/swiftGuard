@@ -1,0 +1,59 @@
+name: Determine CI scope
+
+on:
+  workflow_call:
+    outputs:
+      code_changed:
+        description: Whether full checks are needed
+        value: ${{ jobs.scope.outputs.code_changed }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Classify changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.diff.outputs.code_changed }}
+    steps:
+      - name: Check out history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine whether changes require full checks
+        id: diff
+        shell: python
+        run: |
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          event_name = os.environ["GITHUB_EVENT_NAME"]
+          code_changed = True
+          if event_name == "pull_request":
+              base = event["pull_request"]["base"]["sha"]
+              head = event["pull_request"]["head"]["sha"]
+              revisions = [f"{base}...{head}"]
+          elif event_name == "push" and set(event["before"]) != {"0"}:
+              revisions = [event["before"], event["after"]]
+          else:
+              revisions = None
+          if revisions is not None:
+              changed = subprocess.check_output(
+                  [
+                      "git", "diff", "--no-renames", "--name-only", "-z",
+                      *revisions, "--",
+                  ]
+              ).split(b"\0")
+              code_changed = any(
+                  path not in {b"", b"README.md", b"README.de.md"}
+                  for path in changed
+              )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"code_changed={str(code_changed).lower()}\n")
+          print(f"Full checks required: {code_changed}")
