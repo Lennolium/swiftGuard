@@ -114,20 +114,26 @@ Einige Gründe, swiftGuard zu nutzen:
 
 ## Screenshots
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
-  <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard-Schutzübersicht" width="960">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
+    <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard-Schutzübersicht" width="70%">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
-  <img src="docs/screenshots/03-devices-light.png" alt="Gerätefreigaben und USB-Dead-Man-Switch" width="960">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
+    <img src="docs/screenshots/03-devices-light.png" alt="Gerätefreigaben und USB-Dead-Man-Switch" width="70%">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
-  <img src="docs/screenshots/04-countdown-light.png" alt="Vorfall mit Countdown und Entschärfung" width="960">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
+    <img src="docs/screenshots/04-countdown-light.png" alt="Vorfall mit Countdown und Entschärfung" width="70%">
+  </picture>
+</p>
 
 [Weitere Screenshots →](docs/SCREENSHOTS.md)
 
