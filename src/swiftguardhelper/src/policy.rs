@@ -121,6 +121,13 @@ impl Policy {
     /// # Errors
     /// Returns an error if any constraint is violated.
     pub fn validate(&self) -> Result<()> {
+        self.validate_bounds()?;
+        self.validate_identity()?;
+        self.validate_roots()
+    }
+
+    /// Require the declared protocol, account and resource ceilings.
+    fn validate_bounds(&self) -> Result<()> {
         if self.version != 1
             || self.uid == 0
             || self.gid == 0
@@ -133,6 +140,11 @@ impl Policy {
         {
             return Err(Error::Invalid);
         }
+        Ok(())
+    }
+
+    /// Accept only acknowledged development trust or a well-formed code pin.
+    fn validate_identity(&self) -> Result<()> {
         match &self.identity {
             Identity::DevelopmentUser {
                 acknowledge_same_user_trust: true,
@@ -144,6 +156,11 @@ impl Policy {
                     && app_bundle.extension().is_some_and(|ext| ext == "app") => {}
             _ => return Err(Error::Denied),
         }
+        Ok(())
+    }
+
+    /// Reject unsafe, sensitive or overlapping filesystem roots.
+    fn validate_roots(&self) -> Result<()> {
         for root in &self.filesystem_roots {
             let count = root.components().count();
             if !normal_absolute(root)
@@ -261,6 +278,44 @@ impl Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Validate bounds before identity and scopes without relaxing any rejection.
+    #[test]
+    fn validation_phases_preserve_error_order_and_scope_rules() {
+        let mut policy = test_policy();
+        policy.identity = Identity::DevelopmentUser {
+            acknowledge_same_user_trust: false,
+        };
+        policy.filesystem_roots = vec![PathBuf::from("/System")];
+        policy.version = 0;
+        assert!(matches!(policy.validate(), Err(Error::Invalid)));
+        policy.version = 1;
+        assert!(matches!(policy.validate(), Err(Error::Denied)));
+        policy.identity = Identity::DevelopmentUser {
+            acknowledge_same_user_trust: true,
+        };
+        assert!(matches!(policy.validate(), Err(Error::Denied)));
+        for roots in [
+            vec!["/Users/alice", "/Users/alice/Documents"],
+            vec!["relative/root"],
+            vec!["/Users/../alice"],
+            vec!["/Library/selected"],
+        ] {
+            policy.filesystem_roots = roots.into_iter().map(PathBuf::from).collect();
+            assert!(matches!(policy.validate(), Err(Error::Denied)));
+        }
+        policy.filesystem_roots = vec![PathBuf::from("/Users/alice")];
+        policy.identity = Identity::PinnedCode {
+            cdhash: "a".repeat(40),
+            app_bundle: PathBuf::from("/Applications/swiftGuard.app"),
+        };
+        policy.validate().unwrap();
+        policy.identity = Identity::PinnedCode {
+            cdhash: "invalid".into(),
+            app_bundle: PathBuf::from("/Applications/swiftGuard.app"),
+        };
+        assert!(matches!(policy.validate(), Err(Error::Denied)));
+    }
 
     /// Load a development fixture with a representative user-home scope.
     fn test_policy() -> Policy {

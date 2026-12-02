@@ -20,10 +20,12 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts.run_development import run_child
+from scripts.run_development import build_bundle, run_child
 from tests import PROJECT_ROOT
 
 
@@ -31,6 +33,46 @@ class DevelopmentStarterTests(unittest.TestCase):
     """
     Verify interrupt cleanup without launching monitoring or a bundle.
     """
+
+    def test_bundle_signing_uses_fixed_tool_and_literal_arguments(
+        self,
+    ) -> None:
+        """
+        Capture signing and verification without running either tool.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project;$(fixture)"
+            prefix = Path(directory) / "environment"
+            prefix.mkdir()
+            (prefix / "lib").mkdir()
+            (prefix / "pyvenv.cfg").write_text("fixture configuration")
+            executable = prefix / "python"
+            executable.write_bytes(b"inert interpreter fixture")
+            with patch("scripts.run_development.subprocess.run") as run:
+                target = build_bundle(root, executable, prefix)
+                arguments = run.call_args.args[0]
+                self.assertEqual(
+                    arguments[:4],
+                    ["/usr/bin/codesign", "--force", "--sign", "-"],
+                )
+                self.assertEqual(arguments[-1], str(target.parents[2]))
+                self.assertEqual(run.call_args.kwargs, {"check": True})
+                run.reset_mock()
+                self.assertEqual(
+                    build_bundle(root, executable, prefix), target
+                )
+                run.assert_called_once_with(
+                    [
+                        "/usr/bin/codesign",
+                        "--verify",
+                        str(target.parents[2]),
+                    ],
+                    check=True,
+                )
 
     def test_exit_status_and_signal_handler_restoration(self) -> None:
         """
@@ -41,7 +83,7 @@ class DevelopmentStarterTests(unittest.TestCase):
         """
 
         previous = signal.getsignal(signal.SIGINT)
-        command = ["fixture-app"]
+        command = ["fixture-app", "$(touch fixture);", "space argument"]
         with patch(
             "scripts.run_development.subprocess.run",
             return_value=Mock(returncode=7),

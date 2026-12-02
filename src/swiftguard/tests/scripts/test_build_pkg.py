@@ -113,6 +113,68 @@ class PackageTests(unittest.TestCase):
             json.dumps(self.manifest), encoding="utf-8"
         )
 
+    def test_tool_arguments_are_not_interpreted_by_a_shell(self) -> None:
+        """
+        Preserve metacharacters as argv data and strip loader overrides.
+
+        :return: None.
+        :rtype: None
+        """
+
+        arguments = [
+            "/usr/bin/xcrun",
+            "swiftc",
+            str(self.root / "source;$(touch unwanted).swift"),
+        ]
+        result = SimpleNamespace(stdout="fixture output", stderr="")
+        with (
+            patch.dict(
+                os.environ,
+                {"DYLD_INSERT_LIBRARIES": "/untrusted", "PYTHONPATH": "/bad"},
+            ),
+            patch.object(
+                build_pkg.subprocess, "run", return_value=result
+            ) as run,
+        ):
+            self.assertEqual(
+                build_pkg._run(arguments, self.root), "fixture output"
+            )
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args, (arguments,))
+        self.assertFalse(run.call_args.kwargs.get("shell", False))
+        environment = run.call_args.kwargs["env"]
+        self.assertFalse(
+            any(name.startswith(("DYLD_", "PYTHON")) for name in environment)
+        )
+
+    def test_installer_identity_is_escaped_as_html_text(self) -> None:
+        """
+        Keep metadata markup literal in generated Installer pages.
+
+        :return: None.
+        :rtype: None
+        """
+
+        info = self.release / "swiftGuard.app/Contents/Info.plist"
+        value = '<script>alert("fixture")</script>&'
+        info.write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleShortVersionString": value,
+                    "CFBundleVersion": value,
+                }
+            )
+        )
+        resources = self.root / "escaped-resources"
+        build_pkg.prepare_resources(self.release, resources)
+        rendered = "\n".join(
+            page.read_text() for page in resources.glob("*.lproj/*.html")
+        )
+        self.assertNotIn(value, rendered)
+        self.assertIn(
+            '&lt;script&gt;alert("fixture")&lt;/script&gt;&amp;', rendered
+        )
+
     def test_exact_manifest_bytes_and_schema(self) -> None:
         """
         Pin original bytes and reject alternate schemas.

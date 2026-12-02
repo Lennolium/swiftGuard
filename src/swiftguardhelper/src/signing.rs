@@ -205,26 +205,60 @@ impl Store {
             return Err(Error::Denied);
         }
         if let Some(bytes) = self.read(&record)? {
-            let saved: Record = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
-            if saved.version != 1
-                || saved.uid != uid
-                || unhex(&saved.public_key, 65)? != key
-                || self.read(&permit)?.is_some()
-            {
-                return Err(Error::Denied);
-            }
-            return Ok(());
+            return self.authorize_saved(uid, key, &bytes, &permit);
         }
-        let bytes = self.read(&permit)?.ok_or(Error::Denied)?;
+        self.require_permit(uid, key, &permit)?;
+        self.enroll(uid, key, &permit, &pending, &staged, &record)
+    }
+
+    /// Accept only the enrolled key without a contradictory enrollment permit.
+    fn authorize_saved(&self, uid: u32, key: &[u8], bytes: &[u8], permit: &str) -> Result<()> {
+        let saved: Record = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+        if saved.version != 1
+            || saved.uid != uid
+            || unhex(&saved.public_key, 65)? != key
+            || self.read(permit)?.is_some()
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Require explicit administrator consent for this user's initial public key.
+    fn require_permit(&self, uid: u32, key: &[u8], permit: &str) -> Result<()> {
+        let bytes = self.read(permit)?.ok_or(Error::Denied)?;
         let approved: Permit = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
         if approved.version != 1 || approved.uid != uid || key.len() != 65 || key[0] != 4 {
             return Err(Error::Denied);
         }
-        rename(&self.directory, &permit, &pending)?;
+        Ok(())
+    }
+
+    /// Consume the permit durably before publishing a new enrollment record.
+    fn enroll(
+        &self,
+        uid: u32,
+        key: &[u8],
+        permit: &str,
+        pending: &str,
+        staged: &str,
+        record: &str,
+    ) -> Result<()> {
+        rename(&self.directory, permit, pending)?;
         crate::journal::full_sync(&self.directory)?;
+        self.write_staged_key(uid, key, staged)?;
+        rename(&self.directory, staged, record)?;
+        crate::journal::full_sync(&self.directory)?;
+        crate::filesystem::unlink_at(&self.directory, OsStr::new(pending), false)?;
+        crate::journal::full_sync(&self.directory)?;
+        Ok(())
+    }
+
+    /// Write and flush a new exclusive public-key record before its publication.
+    fn write_staged_key(&self, uid: u32, key: &[u8], staged: &str) -> Result<()> {
         let mut file = crate::filesystem::open_at(
             &self.directory,
-            OsStr::new(&staged),
+            OsStr::new(staged),
             libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
             0o600,
         )?;
@@ -237,10 +271,6 @@ impl Store {
             .map_err(|_| Error::Invalid)?,
         )?;
         crate::journal::full_sync(&file)?;
-        rename(&self.directory, &staged, &record)?;
-        crate::journal::full_sync(&self.directory)?;
-        crate::filesystem::unlink_at(&self.directory, OsStr::new(&pending), false)?;
-        crate::journal::full_sync(&self.directory)?;
         Ok(())
     }
 }
