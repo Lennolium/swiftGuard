@@ -18,8 +18,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    uses: ./.github/workflows/change-scope.yml
+    permissions:
+      contents: read
+
   swift:
     name: Analyze Swift
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -47,6 +54,8 @@ jobs:
           category: /language:swift
   interpreted:
     name: Analyze ${{ matrix.language }}
+    needs: scope
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -54,16 +63,22 @@ jobs:
       matrix:
         language: [python, actions]
     steps:
+      - name: README-only change
+        if: needs.scope.outputs.code_changed == 'false'
+        run: echo "Only root README files changed; source analysis is not needed."
       - name: Check out source
+        if: needs.scope.outputs.code_changed != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Initialize CodeQL
+        if: needs.scope.outputs.code_changed != 'false'
         uses: github/codeql-action/init@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
       - name: Analyze
+        if: needs.scope.outputs.code_changed != 'false'
         uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
         with:
           category: /language:${{ matrix.language }}
