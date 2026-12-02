@@ -34,11 +34,20 @@ jobs:
         id: freshness
         env:
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          analysis=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest" \
+            --jq '.jobs[] | select(.name == "Security and duplication analysis") | .conclusion')
           if [ "$(git rev-parse HEAD)" != "$RUN_SHA" ]; then
             echo "Results are for an older revision of main."
             echo "current=false" >> "$GITHUB_OUTPUT"
+          elif [ "$analysis" = "skipped" ]; then
+            echo "README-only CI run; no new badge metrics were produced."
+            echo "current=false" >> "$GITHUB_OUTPUT"
           else
+            test "$analysis" = "success"
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Download ARM coverage

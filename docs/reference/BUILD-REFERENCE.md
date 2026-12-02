@@ -130,6 +130,17 @@ A separate ARM job runs the existing advisory source and dependency analysis.
 Scanner findings are
 reported as warnings, not treated as proof of safety or as blocking failures.
 CI does not install or launch the production app or helper.
+Pushes and pull requests changing only the root `README.md` and
+`README.de.md` files, including automated badge updates, skip the expensive
+CI, CodeQL and Codacy jobs. A shared Linux scope job compares the actual
+changed paths, not the branch name or author. Matrix jobs report each required
+check through a lightweight Linux job without installing tools or running
+tests; non-matrix analysis jobs are skipped. This preserves all required check
+names without allocating macOS runners. Other paths, manual runs and
+scheduled scans retain full checks. If scope detection fails,
+the dependent jobs run their full checks instead of skipping.
+The badge workflow leaves existing snapshots untouched when CI skipped
+analysis, avoiding missing-artifact downloads and badge update loops.
 The opt-in helper development feature has separate CLI and privilege-gate tests;
 the normal coverage suite exercises the default, production-safe feature set.
 CI and release build jobs enable `PYTHONFAULTHANDLER=1` and `RUST_BACKTRACE=1`.

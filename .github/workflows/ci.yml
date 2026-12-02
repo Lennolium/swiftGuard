@@ -15,8 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    uses: ./.github/workflows/change-scope.yml
+
   tests:
     name: Tests and checks (${{ matrix.arch }})
+    needs: scope
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +30,7 @@ jobs:
             runner: macos-15
           - arch: x86_64
             runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ needs.scope.outputs.code_changed == 'false' && 'ubuntu-latest' || matrix.runner }}
     timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
@@ -34,40 +39,52 @@ jobs:
       RUST_BACKTRACE: "1"
       HYPOTHESIS_STORAGE_DIRECTORY: ${{ github.workspace }}/build/hypothesis
     steps:
+      - name: README-only change
+        if: needs.scope.outputs.code_changed == 'false'
+        run: echo "Only root README files changed; full tests are not needed."
       - name: Check out source
+        if: needs.scope.outputs.code_changed != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Python 3.15
+        if: needs.scope.outputs.code_changed != 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
           allow-prereleases: true
       - name: Install Python test tools
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguard
         run: python -m pip install -r requirements-dev.txt
       - name: Check formatting and lint
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguard
         run: |
           python -m ruff check --no-fix core presentation development scripts tests main.py ui.py resources/__init__.py
           python -m ruff format --check core presentation development scripts tests main.py ui.py resources/__init__.py
       - name: Check types
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguard
         run: python -m mypy --no-incremental
       - name: Check Rust formatting and Clippy
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguardhelper
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
       - name: Check the opt-in helper development service
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguardhelper
         run: |
           cargo clippy --locked --all-targets --no-default-features --features development-service -- -D warnings
           cargo test --locked --no-default-features --features development-service --bin swiftguardhelper --test metadata
       - name: Check loopback SMTP worker
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguard
         run: python -B -m unittest tests.core.notifications.test_mail.MailTests.test_worker_submits_to_local_verified_tls_server -v -b
       - name: Run Python tests with branch coverage
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguard
         timeout-minutes: 25
         run: |
@@ -75,17 +92,19 @@ jobs:
           python -B -m coverage report
           python -B -m coverage json
       - name: Set up Rust coverage tools
+        if: needs.scope.outputs.code_changed != 'false'
         run: |
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked
       - name: Run Rust helper tests with coverage
+        if: needs.scope.outputs.code_changed != 'false'
         working-directory: src/swiftguardhelper
         run: |
           llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
           export LLVM_COV="$llvm_bin/llvm-cov" LLVM_PROFDATA="$llvm_bin/llvm-profdata"
           sh scripts/coverage.sh --release
       - name: Save coverage reports
-        if: always()
+        if: always() && needs.scope.outputs.code_changed != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.arch }}
@@ -98,6 +117,8 @@ jobs:
 
   analysis:
     name: Security and duplication analysis
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
