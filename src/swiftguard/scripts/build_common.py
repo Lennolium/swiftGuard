@@ -17,7 +17,7 @@ __status__ = "Development"
 import os
 import platform
 import shlex
-import subprocess
+import subprocess  # nosec B404 - No user input.
 import sys
 import tempfile
 from pathlib import Path
@@ -26,15 +26,15 @@ from typing import TextIO
 ROOT = Path(__file__).resolve().parents[1]
 VERBOSE = False
 MACHO_MAGICS = {
-    b"\xfe\xed\xfa\xce",
-    b"\xce\xfa\xed\xfe",
-    b"\xfe\xed\xfa\xcf",
-    b"\xcf\xfa\xed\xfe",
-    b"\xca\xfe\xba\xbe",
-    b"\xbe\xba\xfe\xca",
-    b"\xca\xfe\xba\xbf",
-    b"\xbf\xba\xfe\xca",
-}
+        b"\xfe\xed\xfa\xce",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+        b"\xca\xfe\xba\xbf",
+        b"\xbf\xba\xfe\xca",
+        }
 
 
 def highlight(text: str, color: int, output: TextIO) -> str:
@@ -52,9 +52,9 @@ def highlight(text: str, color: int, output: TextIO) -> str:
     """
 
     if (
-        output.isatty()
-        and os.environ.get("TERM") not in (None, "", "dumb")
-        and not os.environ.get("NO_COLOR")
+            output.isatty()
+            and os.environ.get("TERM") not in (None, "", "dumb")
+            and not os.environ.get("NO_COLOR")
     ):
         return f"\x1b[1;{color}m{text}\x1b[0m"
     return text
@@ -72,24 +72,24 @@ def intel_rust_environment(root: Path = ROOT) -> dict[str, str]:
 
     directory = root.parent.parent / "build/intel-rust"
     return {
-        "CARGO_HOME": str(directory / "cargo"),
-        "RUSTUP_HOME": str(directory / "rustup"),
-        "RUSTUP_TOOLCHAIN": "stable",
-        "RUSTC": str(directory / "cargo/bin/rustc"),
-    }
+            "CARGO_HOME": str(directory / "cargo"),
+            "RUSTUP_HOME": str(directory / "rustup"),
+            "RUSTUP_TOOLCHAIN": "stable",
+            "RUSTC": str(directory / "cargo/bin/rustc"),
+            }
 
 
 def run(
-    command: list[str],
-    cwd: Path,
-    *,
-    overrides: dict[str, str] | None = None,
-    stream: bool = False,
-    capture_stderr: bool = False,
-    quiet: bool = False,
-    passthrough: bool = False,
-    root: Path = ROOT,
-) -> str:
+        command: list[str],
+        cwd: Path,
+        *,
+        overrides: dict[str, str] | None = None,
+        stream: bool = False,
+        capture_stderr: bool = False,
+        quiet: bool = False,
+        passthrough: bool = False,
+        root: Path = ROOT,
+        ) -> str:
     """
     Execute a checked command without inheriting Python/DYLD overrides.
 
@@ -118,18 +118,22 @@ def run(
         print(f"+ {shlex.join(command)}", flush=True)
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as diagnostics:
         stdout, stderr = _command_streams(
-            diagnostics, stream, capture_stderr, passthrough
-        )
+                diagnostics, stream, capture_stderr, passthrough
+                )
         try:
-            result = subprocess.run(  # noqa: S603 -- Build-owned argv; no shell.
-                command,
-                cwd=cwd,
-                env=environment,
-                check=True,
-                text=True,
-                stdout=stdout,
-                stderr=stderr,
-            )
+            result = subprocess.run(  # nosec B603  # noqa: S603
+                    # nosemgrep:
+                    # python.lang.security.audit.dangerous-subprocess-use
+                    # -tainted-env-args.dangerous-subprocess-use-tainted-env
+                    # -args
+                    command,
+                    cwd=cwd,
+                    env=environment,
+                    check=True,
+                    text=True,
+                    stdout=stdout,
+                    stderr=stderr,
+                    )
         except subprocess.CalledProcessError as error:
             _report_failure(error, diagnostics, command)
             raise
@@ -139,8 +143,8 @@ def run(
 
 
 def _prepare_command(
-    command: list[str], overrides: dict[str, str] | None, root: Path
-) -> tuple[list[str], dict[str, str]]:
+        command: list[str], overrides: dict[str, str] | None, root: Path
+        ) -> tuple[list[str], dict[str, str]]:
     """
     Resolve Intel tool wrappers and a child-only sanitized environment.
 
@@ -157,23 +161,23 @@ def _prepare_command(
     environment = _command_environment(command, overrides)
     local_rust = root.parent.parent / "build/intel-rust/cargo/bin/rustup"
     if (
-        platform.machine() == "x86_64"
-        and command[0] in ("cargo", "rustc")
-        and local_rust.is_file()
+            platform.machine() == "x86_64"
+            and command[0] in ("cargo", "rustc")
+            and local_rust.is_file()
     ):
         environment.update(intel_rust_environment(root))
         command = [str(local_rust), "run", "stable", *command]
     if platform.machine() == "x86_64" and (
-        command[0] == sys.executable
-        or Path(command[0]).name == "pyside6-deploy"
+            command[0] == sys.executable
+            or Path(command[0]).name == "pyside6-deploy"
     ):
         command = ["/usr/bin/arch", "-x86_64", *command]
     return command, environment
 
 
 def _command_environment(
-    command: list[str], overrides: dict[str, str] | None
-) -> dict[str, str]:
+        command: list[str], overrides: dict[str, str] | None
+        ) -> dict[str, str]:
     """
     Remove inherited loader settings and retain explicit overrides.
 
@@ -186,10 +190,10 @@ def _command_environment(
     """
 
     environment = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("PYTHON", "DYLD_"))
-    }
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith(("PYTHON", "DYLD_"))
+            }
     if overrides:
         environment.update(overrides)
     if command[0] in ("gpg", "gpg-connect-agent") and sys.stdin.isatty():
@@ -198,8 +202,11 @@ def _command_environment(
 
 
 def _command_streams(
-    diagnostics: TextIO, stream: bool, capture_stderr: bool, passthrough: bool
-) -> tuple[TextIO | int | None, TextIO | int | None]:
+        diagnostics: TextIO,
+        stream: bool,
+        capture_stderr: bool,
+        passthrough: bool
+        ) -> tuple[TextIO | int | None, TextIO | int | None]:
     """
     Select subprocess output routing without losing failure diagnostics.
 
@@ -217,23 +224,23 @@ def _command_streams(
 
     show_stream = stream and (VERBOSE or passthrough)
     stdout = (
-        None if show_stream else diagnostics if stream else subprocess.PIPE
+            None if show_stream else diagnostics if stream else subprocess.PIPE
     )
     stderr = (
-        subprocess.STDOUT
-        if capture_stderr or (stream and not show_stream)
-        else None
-        if VERBOSE or passthrough
-        else diagnostics
+            subprocess.STDOUT
+            if capture_stderr or (stream and not show_stream)
+            else None
+            if VERBOSE or passthrough
+            else diagnostics
     )
     return stdout, stderr
 
 
 def _report_failure(
-    error: subprocess.CalledProcessError,
-    diagnostics: TextIO,
-    command: list[str],
-) -> None:
+        error: subprocess.CalledProcessError,
+        diagnostics: TextIO,
+        command: list[str],
+        ) -> None:
     """
     Print retained failure output and the exact failed command.
 
@@ -254,6 +261,6 @@ def _report_failure(
     if output:
         print(output, end="", file=sys.stderr, flush=True)
     label = highlight(
-        f"Command failed (exit {error.returncode})", 31, sys.stderr
-    )
+            f"Command failed (exit {error.returncode})", 31, sys.stderr
+            )
     print(f"{label}: {shlex.join(command)}", file=sys.stderr, flush=True)
