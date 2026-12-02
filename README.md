@@ -110,27 +110,30 @@ A few reasons you might use swiftGuard:
 ## Screenshots
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
-    <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard protection overview" width="70%">
-  </picture>
+  <a href="docs/SCREENSHOTS.md#protection-overview">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
+      <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard protection overview" width="90%">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
-    <img src="docs/screenshots/03-devices-light.png" alt="Device approvals and USB dead-man switch" width="70%">
-  </picture>
+  <a href="docs/SCREENSHOTS.md#devices-and-approvals">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
+      <img src="docs/screenshots/03-devices-light.png" alt="Device approvals and USB dead-man switch" width="44%">
+    </picture>
+  </a>
+  <a href="docs/SCREENSHOTS.md#incident-countdown">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
+      <img src="docs/screenshots/04-countdown-light.png" alt="Incident countdown with a defuse action" width="44%">
+    </picture>
+  </a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
-    <img src="docs/screenshots/04-countdown-light.png" alt="Incident countdown with a defuse action" width="70%">
-  </picture>
-</p>
-
-[More screenshots →](docs/SCREENSHOTS.md)
+Explore more interface details in the [screenshot gallery](docs/SCREENSHOTS.md).
 
 &nbsp;
 
