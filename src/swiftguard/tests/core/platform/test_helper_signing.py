@@ -162,6 +162,24 @@ class NativeSigningTests(unittest.TestCase):
         )
         self.native.SecItemDelete.assert_not_called()
 
+    def test_invalid_key_is_rejected_before_relabel_or_public_export(
+        self,
+    ) -> None:
+        """
+        Stop native key processing at the first invalid property.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.native.SecKeyCopyAttributes.return_value = None
+        with self.assertRaisesRegex(SigningError, "attributes"):
+            NativeSigningKey.load()
+        self.native.SecItemUpdate.assert_not_called()
+        self.native.SecKeyCopyPublicKey.assert_not_called()
+        self.native.SecKeyCopyExternalRepresentation.assert_not_called()
+        self.native.SecKeyCreateRandomKey.assert_not_called()
+
     def test_existing_key_is_relabelled_without_replacement(self) -> None:
         """
         Change only the display label, never the existing key identity.

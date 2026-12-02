@@ -128,6 +128,63 @@ class ResponseTests(unittest.TestCase):
         self.request = ResponseRequest(self.incident, stamp)
         self.owner.begin(self.incident)
 
+    def test_terminal_pair_validation_preserves_execution_modes(self) -> None:
+        """
+        Reject mismatched evidence in all simulation and live modes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        accepted = {
+            ("unavailable", "not_connected"),
+            ("failed", "adapter_error"),
+            ("failed", "io_error"),
+            ("failed", "busy"),
+            ("failed", "capacity"),
+            ("submitted", "accepted"),
+            ("unknown", "uncertain"),
+            ("unavailable", "denied"),
+            ("unavailable", "unsupported"),
+            ("skipped", "log_only"),
+        }
+        statuses = {status for status, _ in accepted} | {
+            "executed",
+            "simulated",
+            "requested",
+        }
+        reasons = {reason for _, reason in accepted} | {
+            "confirmed",
+            "simulation",
+            "pending",
+        }
+        for simulation, live_test in (
+            (False, False),
+            (False, True),
+            (True, False),
+            (True, True),
+        ):
+            request = replace(
+                self.request,
+                incident=replace(self.incident, simulation=simulation),
+                live_test=live_test,
+            )
+            allowed = accepted.copy()
+            if not simulation or live_test:
+                allowed.add(("executed", "confirmed"))
+            if simulation:
+                allowed.add(("simulated", "simulation"))
+            for status in statuses:
+                for reason in reasons:
+                    pair = (status, reason)
+                    self.assertEqual(
+                        self.owner._reply_result(request, *pair),
+                        pair
+                        if pair in allowed
+                        else ("failed", "invalid_result"),
+                        (simulation, live_test, pair),
+                    )
+
     def test_once_original_context_and_confirmed_result(self) -> None:
         """
         Accept a confirmed result once without changing captured action.

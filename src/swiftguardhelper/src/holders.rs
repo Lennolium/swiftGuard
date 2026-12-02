@@ -184,14 +184,24 @@ fn user_app(pid: i32, uid: u32, excluded: &HashSet<i32>) -> Result<ProcessInfo> 
         return Err(Error::Denied);
     }
     let process = info(pid)?;
-    if process.pid != pid as u32
-        || process.uid != uid
-        || process.real_uid != uid
-        || process.saved_uid != uid
-        || process.flags & PROC_FLAG_SYSTEM != 0
-    {
+    if !user_app_credentials_valid(&process, pid, uid) {
         return Err(Error::Denied);
     }
+    validate_user_app_path(pid)?;
+    Ok(process)
+}
+
+/// Require a matching process identity, same-user credentials and non-system status.
+fn user_app_credentials_valid(process: &ProcessInfo, pid: i32, uid: u32) -> bool {
+    process.pid == pid as u32
+        && process.uid == uid
+        && process.real_uid == uid
+        && process.saved_uid == uid
+        && process.flags & PROC_FLAG_SYSTEM == 0
+}
+
+/// Resolve the executable path and require an app bundle outside protected system roots.
+fn validate_user_app_path(pid: i32) -> Result<()> {
     let mut bytes = [0u8; 4096];
     // SAFETY: proc_pidpath writes at most the provided buffer length.
     if unsafe { proc_pidpath(pid, bytes.as_mut_ptr(), bytes.len() as u32) } <= 0 {
@@ -200,10 +210,17 @@ fn user_app(pid: i32, uid: u32, excluded: &HashSet<i32>) -> Result<ProcessInfo> 
     let path = CStr::from_bytes_until_nul(&bytes)
         .map_err(|_| Error::Denied)?
         .to_bytes();
-    if !path
-        .windows(b".app/Contents/".len())
+    if !user_app_path_allowed(path) {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+/// Accept only executable paths inside an app bundle, excluding system locations.
+fn user_app_path_allowed(path: &[u8]) -> bool {
+    path.windows(b".app/Contents/".len())
         .any(|part| part == b".app/Contents/")
-        || [
+        && ![
             b"/System/".as_slice(),
             b"/usr/",
             b"/bin/",
@@ -212,10 +229,6 @@ fn user_app(pid: i32, uid: u32, excluded: &HashSet<i32>) -> Result<ProcessInfo> 
         ]
         .iter()
         .any(|prefix| path.starts_with(prefix))
-    {
-        return Err(Error::Denied);
-    }
-    Ok(process)
 }
 
 /// Match kernel birth timestamps so a recycled PID is not treated as the same process.
@@ -320,6 +333,41 @@ mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
+
+    /// Bundle-path filtering accepts user apps and rejects non-app and system executables.
+    #[test]
+    fn app_holder_path_filter_preserves_bundle_and_system_boundaries() {
+        assert!(user_app_path_allowed(
+            b"/Users/example/Applications/Editor.app/Contents/MacOS/editor"
+        ));
+        assert!(!user_app_path_allowed(b"/Users/example/bin/editor"));
+        assert!(!user_app_path_allowed(
+            b"/System/Applications/Utility.app/Contents/MacOS/utility"
+        ));
+        assert!(!user_app_path_allowed(
+            b"/Library/Apple/Utility.app/Contents/MacOS/utility"
+        ));
+    }
+
+    /// Credential validation rejects mismatched identity and system process records.
+    #[test]
+    fn app_holder_credentials_require_all_user_ids_and_matching_pid() {
+        let process = ProcessInfo {
+            pid: 42,
+            uid: 501,
+            real_uid: 501,
+            saved_uid: 501,
+            ..ProcessInfo::default()
+        };
+        assert!(user_app_credentials_valid(&process, 42, 501));
+        assert!(!user_app_credentials_valid(&process, 43, 501));
+        assert!(!user_app_credentials_valid(&process, 42, 502));
+        let system = ProcessInfo {
+            flags: PROC_FLAG_SYSTEM,
+            ..process
+        };
+        assert!(!user_app_credentials_valid(&system, 42, 501));
+    }
 
     /// Target identity and deadline checks reject replacements without signalling a process.
     #[test]

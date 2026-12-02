@@ -240,6 +240,35 @@ mod tests {
     }
     use std::error::Error as _;
 
+    /// Stable error codes remain distinct, including non-retryable outcomes.
+    #[test]
+    fn terminal_error_codes_preserve_protocol_classifications() {
+        for (error, code, uncertain) in [
+            (Error::Invalid, "invalid", false),
+            (Error::Denied, "denied", false),
+            (Error::Replay, "duplicate_do_not_retry", true),
+            (Error::Capacity, "capacity", false),
+            (Error::SizeLimit, "size_limit", false),
+            (Error::EntryLimit, "entry_limit", false),
+            (Error::DepthLimit, "depth_limit", false),
+            (Error::Busy, "busy", false),
+            (Error::FileBusy, "file_busy", false),
+            (Error::PermissionsTimeout, "timeout", false),
+            (Error::Unknown, "unknown_do_not_retry", true),
+            (
+                Error::Io(io::Error::from(io::ErrorKind::Other)),
+                "io_error",
+                false,
+            ),
+        ] {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.uncertain(), uncertain);
+            let contextual = error.context("fixture");
+            assert_eq!(contextual.code(), code);
+            assert_eq!(contextual.uncertain(), uncertain);
+        }
+    }
+
     /// Diagnostic context retains both failure classification and underlying cause.
     #[test]
     fn diagnostic_context_preserves_failure_classification_and_cause() {

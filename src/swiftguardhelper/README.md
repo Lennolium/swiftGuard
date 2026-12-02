@@ -423,6 +423,10 @@ mismatches, bounded child supervision and cancellation, mount/device scope
 binding, native identity and trust failures, quarantine recovery/replacement,
 CLI parsing and service lifecycle/replay failures. Worker supervision tests use
 inert fixture processes, not production power commands.
+Signing regressions verify that a rejected envelope leaves the connection
+sequence and key pin unchanged. Protocol fixtures check every command name
+against its serialized discriminator and preserve the distinct error codes
+and non-retryable classifications through diagnostic wrapping.
 Production execution still uses the fixed executable and native credentials;
 injected worker credentials that retain the test user's identity exist only in
 test builds. Protocol and CLI test seams do not replace production authorization.

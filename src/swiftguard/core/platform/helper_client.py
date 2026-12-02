@@ -218,7 +218,7 @@ def _validate_response(
     :raises ProtocolError: Response fields or outcome are invalid.
     """
 
-    response = json.loads(
+    response: object = json.loads(
         raw,
         object_pairs_hook=_object,
         parse_constant=_invalid_constant,
@@ -456,15 +456,17 @@ class HelperClient:
         import asyncio
 
         _validate_request(command, paths, force, health_only)
-        identifier = request_id if request_id is not None else uuid.uuid4().hex
-        body = _request_frame(
+        identifier: str = (
+            request_id if request_id is not None else uuid.uuid4().hex
+        )
+        body: bytes = _request_frame(
             command, paths, identifier, timeout, force, health_only
         )
         async with self._lock:
             reader, writer = self._reader, self._writer
             if reader is None or writer is None or not self._identity_verified:
                 raise ProtocolError("Not connected")
-            sent = False
+            sent: bool = False
             try:
                 async with asyncio.timeout(timeout):
                     timed = command in ("LOGIN", "STATUS", "PRIVACY_ACCESS")
@@ -500,7 +502,7 @@ class HelperClient:
                             "phase=round_trip "
                             f"elapsed_ms={elapsed_ms:.1f}"
                         )
-                response = _validate_response(
+                response: HelperResponse = _validate_response(
                     raw, identifier, command, simulation=self.simulation
                 )
                 if command in {"LOGOUT", "EXIT"}:
@@ -529,7 +531,7 @@ def _signing_nonce(raw: bytes) -> bytes:
     :rtype: bytes
     """
 
-    challenge = json.loads(
+    challenge: object = json.loads(
         raw, object_pairs_hook=_object, parse_constant=_invalid_constant
     )
     if (

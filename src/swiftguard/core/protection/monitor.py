@@ -105,7 +105,7 @@ def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
     :raises TypeError: If decoded containers have unexpected types.
     """
 
-    data = plistlib.loads(payload)
+    data: object = plistlib.loads(payload)
     if not isinstance(data, list):
         raise TypeError("WLAN report must contain a list")
     if (
@@ -140,7 +140,7 @@ def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
             if name in found:
                 raise ValueError("Duplicate WLAN interface")
             connected = state == "spairport_status_connected"
-            ssid = None
+            ssid: str | None = None
             if connected:
                 network = interface.get(
                     "spairport_current_network_information"
@@ -223,7 +223,7 @@ def bluetooth_devices(payload: bytes) -> BluetoothSnapshot:
     :raises TypeError: If report containers have unexpected types.
     """
 
-    data = plistlib.loads(payload)
+    data: object = plistlib.loads(payload)
     if not isinstance(data, list):
         raise TypeError("Bluetooth report must contain a list")
     if len(data) != 1 or not isinstance(data[0], dict):
@@ -911,9 +911,13 @@ class USBMonitor(ProfilerMonitor):
         :rtype: bool
         """
 
-        before = Counter(cls._registry_identity(device) for device in previous)
-        after = Counter(cls._registry_identity(device) for device in current)
-        changes = {
+        before: Counter[USBRegistryIdentity | None] = Counter(
+            cls._registry_identity(device) for device in previous
+        )
+        after: Counter[USBRegistryIdentity | None] = Counter(
+            cls._registry_identity(device) for device in current
+        )
+        changes: dict[str, Counter[USBRegistryIdentity | None]] = {
             "connected": after - before,
             "disconnected": before - after,
         }
