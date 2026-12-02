@@ -117,8 +117,10 @@ Einige Gründe, swiftGuard zu nutzen:
 <p align="center">
   <a href="docs/SCREENSHOTS.md#protection-overview">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
-      <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard-Schutzübersicht" width="90%">
+      <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
+      <source media="(max-width: 767px)" srcset="docs/screenshots/01-overview-light.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/01-overview-dark-desktop.png">
+      <img src="docs/screenshots/readme/01-overview-light-desktop.png" alt="swiftGuard-Schutzübersicht" width="100%">
     </picture>
   </a>
 </p>
@@ -126,14 +128,10 @@ Einige Gründe, swiftGuard zu nutzen:
 <p align="center">
   <a href="docs/SCREENSHOTS.md#devices-and-approvals">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
-      <img src="docs/screenshots/03-devices-light.png" alt="Gerätefreigaben und USB-Dead-Man-Switch" width="44%">
-    </picture>
-  </a>
-  <a href="docs/SCREENSHOTS.md#incident-countdown">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
-      <img src="docs/screenshots/04-countdown-light.png" alt="Vorfall mit Countdown und Entschärfung" width="44%">
+      <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/readme/03-devices-dark-mobile.png">
+      <source media="(max-width: 767px)" srcset="docs/screenshots/readme/03-devices-light-mobile.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/03-devices-dark-desktop.png">
+      <img src="docs/screenshots/readme/03-devices-light-desktop.png" alt="Gerätefreigaben und USB-Dead-Man-Switch" width="50%"></picture></a><a href="docs/SCREENSHOTS.md#incident-countdown"><picture><source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/readme/04-countdown-dark-mobile.png"><source media="(max-width: 767px)" srcset="docs/screenshots/readme/04-countdown-light-mobile.png"><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/04-countdown-dark-desktop.png"><img src="docs/screenshots/readme/04-countdown-light-desktop.png" alt="Vorfall mit Countdown und Entschärfung" width="50%">
     </picture>
   </a>
 </p>

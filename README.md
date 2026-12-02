@@ -112,8 +112,10 @@ A few reasons you might use swiftGuard:
 <p align="center">
   <a href="docs/SCREENSHOTS.md#protection-overview">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
-      <img src="docs/screenshots/01-overview-light.png" alt="swiftGuard protection overview" width="90%">
+      <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/01-overview-dark.png">
+      <source media="(max-width: 767px)" srcset="docs/screenshots/01-overview-light.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/01-overview-dark-desktop.png">
+      <img src="docs/screenshots/readme/01-overview-light-desktop.png" alt="swiftGuard protection overview" width="100%">
     </picture>
   </a>
 </p>
@@ -121,14 +123,10 @@ A few reasons you might use swiftGuard:
 <p align="center">
   <a href="docs/SCREENSHOTS.md#devices-and-approvals">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/03-devices-dark.png">
-      <img src="docs/screenshots/03-devices-light.png" alt="Device approvals and USB dead-man switch" width="44%">
-    </picture>
-  </a>
-  <a href="docs/SCREENSHOTS.md#incident-countdown">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/04-countdown-dark.png">
-      <img src="docs/screenshots/04-countdown-light.png" alt="Incident countdown with a defuse action" width="44%">
+      <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/readme/03-devices-dark-mobile.png">
+      <source media="(max-width: 767px)" srcset="docs/screenshots/readme/03-devices-light-mobile.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/03-devices-dark-desktop.png">
+      <img src="docs/screenshots/readme/03-devices-light-desktop.png" alt="Device approvals and USB dead-man switch" width="50%"></picture></a><a href="docs/SCREENSHOTS.md#incident-countdown"><picture><source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/readme/04-countdown-dark-mobile.png"><source media="(max-width: 767px)" srcset="docs/screenshots/readme/04-countdown-light-mobile.png"><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/04-countdown-dark-desktop.png"><img src="docs/screenshots/readme/04-countdown-light-desktop.png" alt="Incident countdown with a defuse action" width="50%">
     </picture>
   </a>
 </p>
