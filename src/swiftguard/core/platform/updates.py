@@ -180,6 +180,29 @@ def parse_release(payload: bytes, current_version: str) -> Release | None:
     if not isinstance(current_version, str):
         raise ValueError("invalid")  # noqa: TRY004
     current = _version(current_version)
+    tag, notes = _release_fields(payload)
+    candidate = _version(tag)
+    if candidate[3]:
+        raise ValueError("no_release")
+    if not _newer(candidate, current):
+        return None
+    return Release(
+        version=tag.removeprefix("v"),
+        url=RELEASE_TAG_BASE + quote(tag, safe=""),
+        notes=_plain_notes(notes),
+    )
+
+
+def _release_fields(payload: bytes) -> tuple[str, str | None]:
+    """
+    Decode stable release fields without trusting remote URLs or markup.
+
+    :param payload: Size-checked UTF-8 response body.
+    :type payload: bytes
+    :return: Validated release tag and optional notes.
+    :rtype: tuple[str, str or None]
+    """
+
     try:
         data = json.loads(
             payload.decode("utf-8"),
@@ -201,20 +224,23 @@ def parse_release(payload: bytes, current_version: str) -> Release | None:
         notes is None or isinstance(notes, str)
     ):
         raise ValueError("invalid")
-    candidate = _version(tag)
-    if candidate[3]:
-        raise ValueError("no_release")
-    if not _newer(candidate, current):
-        return None
-    plain_notes = "".join(
+    return tag, notes
+
+
+def _plain_notes(notes: str | None) -> str:
+    """
+    Bound display notes and strip controls except tabs and newlines.
+
+    :param notes: Validated optional release notes.
+    :type notes: str or None
+    :return: Bounded plain display text.
+    :rtype: str
+    """
+
+    return "".join(
         char
         for char in (notes or "")[:MAX_NOTES_LENGTH]
         if char in "\n\t" or (ord(char) >= 32 and not 127 <= ord(char) <= 159)
-    )
-    return Release(
-        version=tag.removeprefix("v"),
-        url=RELEASE_TAG_BASE + quote(tag, safe=""),
-        notes=plain_notes,
     )
 
 

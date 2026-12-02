@@ -34,6 +34,7 @@ from functools import lru_cache
 from pathlib import Path
 from string import Template
 from threading import Thread
+from typing import TYPE_CHECKING
 from xml.etree import ElementTree
 
 from email_validator import validate_email
@@ -50,6 +51,9 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QImage, QImageWriter, QPainter
 from PySide6.QtSvg import QSvgRenderer
+
+if TYPE_CHECKING:
+    from email.message import EmailMessage
 
 WORKER_ERROR_TYPES = frozenset(
     (
@@ -218,14 +222,7 @@ def logo_png(ink: str = "#22272d", accent: str = "#236bb3") -> bytes:
 
     svg = read_text(f"{PREFIX}/assets/branding/banner-template.svg")
     document = ElementTree.fromstring(svg)  # noqa: S314 -- Bundled SVG only.
-    for element, color in (("swift", ink), ("guard", accent)):
-        tint = QColor(color)
-        if not tint.isValid():
-            raise ValueError("Invalid email logo color")
-        group = next(node for node in document if node.get("id") == element)
-        for path in group.iter():
-            if path.get("fill") is not None:
-                path.set("fill", tint.name())
+    _tint_logo(document, ink, accent)
     renderer = QSvgRenderer(QByteArray(ElementTree.tostring(document)))
     if not renderer.isValid():
         raise RuntimeError("Bundled swiftGuard wordmark is invalid")
@@ -247,6 +244,31 @@ def logo_png(ink: str = "#22272d", accent: str = "#236bb3") -> bytes:
     if not encoded or len(encoded) > 256 * 1024:
         raise RuntimeError("Inline swiftGuard wordmark exceeds its size limit")
     return encoded
+
+
+def _tint_logo(document: ElementTree.Element, ink: str, accent: str) -> None:
+    """
+    Recolor the wordmark groups in their original order.
+
+    :param document: Parsed bundled SVG.
+    :type document: ElementTree.Element
+    :param ink: Wordmark foreground color.
+    :type ink: str
+    :param accent: Wordmark accent color.
+    :type accent: str
+    :return: None.
+    :rtype: None
+    :raises ValueError: If a color is invalid.
+    """
+
+    for element, color in (("swift", ink), ("guard", accent)):
+        tint = QColor(color)
+        if not tint.isValid():
+            raise ValueError("Invalid email logo color")
+        group = next(node for node in document if node.get("id") == element)
+        for path in group.iter():
+            if path.get("fill") is not None:
+                path.set("fill", tint.name())
 
 
 def _mail_template(name: str) -> str:
@@ -316,6 +338,65 @@ def prepare_photo(photo: bytes) -> tuple[bytes, tuple[int, int]]:
     return bytes(encoded.data()), (scaled.width(), scaled.height())
 
 
+def _shred_status(
+    copy: dict[str, str], scenario: str, enabled: bool, count: int
+) -> str:
+    """
+    Format the captured shredding setting for the message.
+
+    :param copy: Localized message strings.
+    :type copy: dict[str, str]
+    :param scenario: Message scenario.
+    :type scenario: str
+    :param enabled: Whether shredding was enabled.
+    :type enabled: bool
+    :param count: Number of selected targets.
+    :type count: int
+    :return: Localized shredding status.
+    :rtype: str
+    :raises ValueError: If the target count is negative.
+    """
+
+    if count < 0:
+        raise ValueError("Invalid shredding selection count")
+    status = copy["shred_disabled"]
+    if enabled and scenario != "test":
+        selection = copy[
+            "shred_selection_one" if count == 1 else "shred_selection_many"
+        ].format(count=count)
+        status = f"{copy['shred_enabled']} ({selection})"
+    return status
+
+
+def _photo_status(
+    copy: dict[str, str], scenario: str, photo: bool, requested: bool
+) -> str:
+    """
+    Select the localized photo status for the message.
+
+    :param copy: Localized message strings.
+    :type copy: dict[str, str]
+    :param scenario: Message scenario.
+    :type scenario: str
+    :param photo: Whether a photo is attached.
+    :type photo: bool
+    :param requested: Whether a photo was requested.
+    :type requested: bool
+    :return: Localized photo status.
+    :rtype: str
+    """
+
+    return (
+        copy["photo_disabled"]
+        if scenario == "test"
+        else copy["photo_attached"]
+        if photo
+        else copy["photo_unavailable"]
+        if requested
+        else copy["photo_disabled"]
+    )
+
+
 def render_templates(
     values: dict[str, str],
     *,
@@ -359,16 +440,7 @@ def render_templates(
     if scenario not in ("test", "simulation", "live_test", "incident"):
         raise ValueError(f"Unsupported email scenario: {scenario}")
     copy = EMAIL_COPY[language]
-    if shred_count < 0:
-        raise ValueError("Invalid shredding selection count")
-    shred_status = copy["shred_disabled"]
-    if shred_enabled and scenario != "test":
-        selection = copy[
-            "shred_selection_one"
-            if shred_count == 1
-            else "shred_selection_many"
-        ].format(count=shred_count)
-        shred_status = f"{copy['shred_enabled']} ({selection})"
+    shred_status = _shred_status(copy, scenario, shred_enabled, shred_count)
     width, height = photo_size
     if width <= 0 or height <= 0:
         raise ValueError("Invalid email photo dimensions")
@@ -413,14 +485,8 @@ def render_templates(
                 else values["info_counter_measure"]
             ),
             "info_shred": shred_status,
-            "info_photo": (
-                copy["photo_disabled"]
-                if scenario == "test"
-                else copy["photo_attached"]
-                if photo
-                else copy["photo_unavailable"]
-                if photo_requested
-                else copy["photo_disabled"]
+            "info_photo": _photo_status(
+                copy, scenario, photo, photo_requested
             ),
             "info_image": (
                 '<tr><td class="photo-cell" '
@@ -477,6 +543,22 @@ def validated_smtp(fields: dict[str, str]) -> dict[str, str]:
     if not result["smtp_user"].strip() or not result["smtp_password"]:
         raise ValueError("Missing SMTP credentials")
     result["smtp_host"] = host
+    _normalize_mailboxes(result)
+    return result
+
+
+def _normalize_mailboxes(result: dict[str, str]) -> None:
+    """
+    Normalize and deduplicate sender and recipient mailboxes.
+
+    :param result: Validated settings snapshot to update.
+    :type result: dict[str, str]
+    :return: None.
+    :rtype: None
+    :raises ValueError: If a mailbox is unsupported.
+    :raises KeyError: If a mailbox field is missing.
+    """
+
     addresses = [
         result["email_sender"].strip(),
         *(
@@ -498,7 +580,6 @@ def validated_smtp(fields: dict[str, str]) -> dict[str, str]:
     result["email_recipients"] = ";".join(
         dict.fromkeys(address for address in normalized[1:] if address)
     )
-    return result
 
 
 def smtp_local_hostname(timeout: float = 2.0) -> str:
@@ -543,6 +624,79 @@ def smtp_local_hostname(timeout: float = 2.0) -> str:
         )
         return "[127.0.0.1]"
     return hostname
+
+
+def _add_inline_content(
+    message: EmailMessage,
+    html: str,
+    photo: bytes | None,
+    logo_ink: str,
+    logo_accent: str,
+) -> None:
+    """
+    Attach the HTML alternative, wordmarks and optional photo.
+
+    :param message: Message with its plain-text body already set.
+    :type message: EmailMessage
+    :param html: Escaped HTML alternative, or an empty string.
+    :type html: str
+    :param photo: Optional bounded JPEG.
+    :type photo: bytes or None
+    :param logo_ink: Application foreground color.
+    :type logo_ink: str
+    :param logo_accent: Application accent color.
+    :type logo_accent: str
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If an expected message part is missing.
+    """
+
+    if html:
+        message.add_alternative(html, subtype="html")
+        alternative = message.get_body(preferencelist=("html",))
+        if alternative is None:
+            raise RuntimeError("HTML email alternative is missing")
+        alternative.add_related(
+            logo_png(
+                logo_ink
+                if QColor(logo_ink).lightnessF() <= 0.5
+                else "#22272d",
+                logo_accent,
+            ),
+            maintype="image",
+            subtype="png",
+            cid="<swiftguard-logo>",
+            filename="swiftguard-logo.png",
+            disposition="inline",
+        )
+        alternative.add_related(
+            logo_png("#edf1f5", logo_accent),
+            maintype="image",
+            subtype="png",
+            cid="<swiftguard-logo-dark>",
+            filename="swiftguard-logo-dark.png",
+            disposition="inline",
+        )
+    if photo is not None:
+        if html:
+            alternative = message.get_body(preferencelist=("related",))
+            if alternative is None:
+                raise RuntimeError("Related email content is missing")
+            alternative.add_related(
+                photo,
+                maintype="image",
+                subtype="jpeg",
+                cid="<swiftguard-photo>",
+                filename="alarm-photo.jpg",
+                disposition="inline",
+            )
+        else:
+            message.add_attachment(
+                photo,
+                maintype="image",
+                subtype="jpeg",
+                filename="alarm-photo.jpg",
+            )
 
 
 def deliver(
@@ -628,52 +782,7 @@ def deliver(
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = make_msgid(domain="swiftguard.local")
         message.set_content(body)
-        if html:
-            message.add_alternative(html, subtype="html")
-            alternative = message.get_body(preferencelist=("html",))
-            if alternative is None:
-                raise RuntimeError("HTML email alternative is missing")
-            alternative.add_related(
-                logo_png(
-                    logo_ink
-                    if QColor(logo_ink).lightnessF() <= 0.5
-                    else "#22272d",
-                    logo_accent,
-                ),
-                maintype="image",
-                subtype="png",
-                cid="<swiftguard-logo>",
-                filename="swiftguard-logo.png",
-                disposition="inline",
-            )
-            alternative.add_related(
-                logo_png("#edf1f5", logo_accent),
-                maintype="image",
-                subtype="png",
-                cid="<swiftguard-logo-dark>",
-                filename="swiftguard-logo-dark.png",
-                disposition="inline",
-            )
-        if photo is not None:
-            if html:
-                alternative = message.get_body(preferencelist=("related",))
-                if alternative is None:
-                    raise RuntimeError("Related email content is missing")
-                alternative.add_related(
-                    photo,
-                    maintype="image",
-                    subtype="jpeg",
-                    cid="<swiftguard-photo>",
-                    filename="alarm-photo.jpg",
-                    disposition="inline",
-                )
-            else:
-                message.add_attachment(
-                    photo,
-                    maintype="image",
-                    subtype="jpeg",
-                    filename="alarm-photo.jpg",
-                )
+        _add_inline_content(message, html, photo, logo_ink, logo_accent)
         rejected = connection.send_message(
             message,
             from_addr=fields["email_sender"],
@@ -697,6 +806,46 @@ def worker_command() -> tuple[str, list[str]]:
             raise RuntimeError("Compiled SMTP executable unavailable")
         return executable, ["--smtp-worker"]
     return sys.executable, ["-B", "-m", "core.notifications.mail"]
+
+
+def _worker_outcome(
+    result: str, code: int, status: QProcess.ExitStatus, timed_out: bool
+) -> tuple[str, str]:
+    """
+    Classify the worker reply and its diagnostic stage.
+
+    :param result: Decoded worker output.
+    :type result: str
+    :param code: Worker exit code.
+    :type code: int
+    :param status: Normal or crash process exit.
+    :type status: QProcess.ExitStatus
+    :param timed_out: Whether the deadline expired.
+    :type timed_out: bool
+    :return: Sanitized result and diagnostic stage.
+    :rtype: tuple[str, str]
+    """
+
+    known_result = result in (
+        "accepted",
+        "partial",
+        "tls",
+        "authentication",
+        "configuration",
+        "smtp",
+        "network",
+    )
+    if timed_out:
+        return "timeout", "deadline"
+    if status == QProcess.ExitStatus.CrashExit:
+        return "worker", "crash"
+    if result.startswith("worker:") and result[7:] in WORKER_ERROR_TYPES:
+        return "worker", f"internal_{result[7:]}"
+    if not known_result:
+        return "worker", "invalid_reply"
+    if result == "accepted" and code != 0:
+        return "worker", "invalid_exit"
+    return result, "delivery"
 
 
 class MailService(QObject):
@@ -790,9 +939,7 @@ class MailService(QObject):
             logging.getLogger(__name__).error(
                 f"SMTP queue rejected a job: kind={kind} closed={self.closed}"
             )
-            self.completed.emit(kind, False, "queue")
-            if token:
-                self.job_completed.emit(token, False, "queue")
+            self._reject(kind, token, "queue")
             return
         if photo is not None and (
             not photo.startswith(b"\xff\xd8") or len(photo) > 2 * 1024 * 1024
@@ -800,9 +947,7 @@ class MailService(QObject):
             logging.getLogger(__name__).error(
                 f"Invalid SMTP photo payload: kind={kind}"
             )
-            self.completed.emit(kind, False, "configuration")
-            if token:
-                self.job_completed.emit(token, False, "configuration")
+            self._reject(kind, token, "configuration")
             return
         try:
             fields = validated_smtp(fields)
@@ -810,9 +955,7 @@ class MailService(QObject):
             logging.getLogger(__name__).error(
                 f"SMTP configuration is invalid: kind={kind}"
             )
-            self.completed.emit(kind, False, "configuration")
-            if token:
-                self.job_completed.emit(token, False, "configuration")
+            self._reject(kind, token, "configuration")
             return
         payload = json.dumps(
             {
@@ -836,6 +979,24 @@ class MailService(QObject):
             f"queued_jobs={len(self.pending)}"
         )
         self.start_next()
+
+    def _reject(self, kind: str, token: str, result: str) -> None:
+        """
+        Report a rejected job with its original category and token.
+
+        :param kind: Connection, test or alarm result category.
+        :type kind: str
+        :param token: Optional incident identifier.
+        :type token: str
+        :param result: Credential-free rejection category.
+        :type result: str
+        :return: None.
+        :rtype: None
+        """
+
+        self.completed.emit(kind, False, result)
+        if token:
+            self.job_completed.emit(token, False, result)
 
     def start_next(self) -> None:
         """
@@ -935,33 +1096,7 @@ class MailService(QObject):
             and result == "accepted"
             and not self.timed_out
         )
-        known_result = result in (
-            "accepted",
-            "partial",
-            "tls",
-            "authentication",
-            "configuration",
-            "smtp",
-            "network",
-        )
-        if self.timed_out:
-            outcome = "timeout"
-            stage = "deadline"
-        elif status == QProcess.ExitStatus.CrashExit:
-            outcome = "worker"
-            stage = "crash"
-        elif result.startswith("worker:") and result[7:] in WORKER_ERROR_TYPES:
-            outcome = "worker"
-            stage = f"internal_{result[7:]}"
-        elif not known_result:
-            outcome = "worker"
-            stage = "invalid_reply"
-        elif result == "accepted" and code != 0:
-            outcome = "worker"
-            stage = "invalid_exit"
-        else:
-            outcome = result
-            stage = "delivery"
+        outcome, stage = _worker_outcome(result, code, status, self.timed_out)
         for reason in ("timed out", "failed"):
             diagnostic = f"SMTP EHLO hostname lookup {reason}; using fallback"
             if diagnostic.encode("ascii") in stderr:

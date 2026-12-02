@@ -19,7 +19,9 @@ import plistlib
 import shutil
 import tempfile
 import unittest
+from importlib.metadata import PackagePath
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts import release_audit as audit
@@ -312,6 +314,191 @@ class ReleaseAuditTests(unittest.TestCase):
                 any(name.startswith("hypothesis-") for name in names)
             )
 
+    def test_runtime_metadata_markers_extras_and_failures(self) -> None:
+        """
+        Traverse active extras and reject invalid metadata or versions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "requirements.txt").write_text(
+                "# ignored\n\nParent[feature]==1\n"
+            )
+            parent_file = PackagePath("parent-1.dist-info/METADATA")
+            child_file = PackagePath("child-1.dist-info/METADATA")
+            packages = {
+                "parent": SimpleNamespace(
+                    version="1",
+                    files=[parent_file],
+                    requires=[
+                        'child==1; extra == "feature"',
+                        'ignored; extra == "other"',
+                        "parent[feature]==1",
+                    ],
+                    locate_file=lambda file: root / file,
+                ),
+                "child": SimpleNamespace(
+                    version="1",
+                    files=[child_file],
+                    requires=[],
+                    locate_file=lambda file: root / file,
+                ),
+            }
+            with (
+                patch.object(
+                    audit, "distribution", side_effect=packages.__getitem__
+                ) as distribution,
+                patch.object(audit.shutil, "copytree") as copytree,
+            ):
+                audit._runtime_metadata(root, root / "snapshot")
+                self.assertEqual(
+                    [call.args[0] for call in distribution.call_args_list],
+                    ["parent", "child"],
+                )
+                self.assertEqual(copytree.call_count, 2)
+                packages["child"].version = "2"
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "^Incompatible SBOM runtime dependency: child$",
+                ):
+                    audit._runtime_metadata(root, root / "snapshot")
+                packages["child"].version = "1"
+                packages["child"].files = []
+                with self.assertRaisesRegex(
+                    RuntimeError, "^Missing SBOM package metadata: child$"
+                ):
+                    audit._runtime_metadata(root, root / "snapshot")
+
+    def test_rpath_duplicates_and_escaping_dependency(self) -> None:
+        """
+        Preserve duplicate counts and reject escaping dependencies.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            bundle = base / "Swift.app"
+            macos = bundle / "Contents/MacOS"
+            macos.mkdir(parents=True)
+            binary = macos / "Swift"
+            binary.write_bytes(b"\xcf\xfa\xed\xfe")
+            (bundle / "Contents/Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleExecutable": "Swift"})
+            )
+            outside = base / "outside.dylib"
+            outside.touch()
+            (macos / "dependency.dylib").symlink_to(outside)
+            references = (
+                ["@rpath/dependency.dylib"],
+                ["@loader_path", "/external", "/external"],
+            )
+            with (
+                patch.object(
+                    audit, "macho_references", return_value=references
+                ),
+                patch.object(audit, "run") as run,
+                self.assertRaisesRegex(
+                    RuntimeError,
+                    "^Unresolved bundle dependency: @rpath/dependency.dylib$",
+                ),
+            ):
+                audit.normalize_bundle_rpaths(bundle)
+            run.assert_not_called()
+            (macos / "dependency.dylib").unlink()
+            (macos / "dependency.dylib").touch()
+            with (
+                patch.object(
+                    audit, "macho_references", return_value=references
+                ),
+                patch.object(audit, "run") as run,
+                patch("builtins.print") as output,
+            ):
+                audit.normalize_bundle_rpaths(bundle)
+            self.assertEqual(
+                run.call_args.args[0],
+                [
+                    "/usr/bin/install_name_tool",
+                    "-delete_rpath",
+                    "/external",
+                    str(binary.resolve()),
+                ],
+            )
+            output.assert_called_once_with(
+                "Normalized 2 external Mach-O runtime search paths",
+                flush=True,
+            )
+
+    def test_inspection_filesystem_and_link_boundaries(self) -> None:
+        """
+        Reject unsafe files and dependencies but report external rpaths.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            bundle = base / "Swift.app"
+            bundle.mkdir()
+            binary = bundle / "binary"
+            binary.write_bytes(b"\xcf\xfa\xed\xfe")
+            helper = base / "helper"
+            binary.chmod(0o666)
+            with self.assertRaisesRegex(
+                RuntimeError, "^Unsafe bundle permissions: binary$"
+            ):
+                audit._release_binaries(bundle, helper)
+            binary.chmod(0o644)
+            link = bundle / "escape"
+            link.symlink_to(base)
+            with self.assertRaisesRegex(
+                RuntimeError, "^External bundle symlink: escape$"
+            ):
+                audit._release_binaries(bundle, helper)
+            link.unlink()
+            findings: list[str] = []
+            with (
+                patch.object(audit, "run", return_value="arm64"),
+                patch.object(
+                    audit,
+                    "macho_references",
+                    return_value=(["/usr/lib/libSystem.dylib"], ["/external"]),
+                ),
+                patch("builtins.print") as output,
+            ):
+                evidence = audit._inspect_binary(
+                    binary, bundle, helper, binary, "arm64", findings
+                )
+            self.assertEqual(evidence["path"], "binary")
+            self.assertEqual(evidence["rpaths"], ["/external"])
+            self.assertEqual(
+                findings, ["External Mach-O reference in binary: /external"]
+            )
+            output.assert_called_once_with(
+                "WARNING: external runtime search path: "
+                "External Mach-O reference in binary: /external"
+            )
+            with (
+                patch.object(audit, "run", return_value="arm64"),
+                patch.object(
+                    audit,
+                    "macho_references",
+                    return_value=(["/external"], []),
+                ),
+                self.assertRaisesRegex(
+                    RuntimeError,
+                    "^External Mach-O reference in binary: /external$",
+                ),
+            ):
+                audit._inspect_binary(
+                    binary, bundle, helper, binary, "arm64", []
+                )
+
     def test_inspection_never_executes_artifacts_and_rejects_wrong_arch(
         self,
     ) -> None:
@@ -337,6 +524,8 @@ class ReleaseAuditTests(unittest.TestCase):
             calls: list[list[str]] = []
             architecture = "arm64"
             flags = "hard,kill,restrict,library-validation,runtime"
+            adhoc = False
+            valid_entitlements = True
 
             def execute(
                 command: list[str], cwd: Path, **kwargs: object
@@ -359,14 +548,16 @@ class ReleaseAuditTests(unittest.TestCase):
                     return plistlib.dumps(
                         {
                             "com.apple.security.cs."
-                            "disable-library-validation": True,
+                            "disable-library-validation": valid_entitlements,
                             "com.apple.security.device.camera": True,
                             "com.apple.security."
                             "personal-information.location": True,
                         }
                     ).decode()
                 if "--verbose=4" in command:
-                    return f"CodeDirectory flags=0x12b00({flags})"
+                    return f"CodeDirectory flags=0x12b00({flags})" + (
+                        "\nSignature=adhoc" if adhoc else ""
+                    )
                 if command[0] == "/usr/bin/lipo":
                     return architecture
                 return ""
@@ -380,10 +571,35 @@ class ReleaseAuditTests(unittest.TestCase):
                 self.assertTrue(
                     all(c[0].startswith("/usr/bin/") for c in calls)
                 )
+                self.assertEqual(
+                    [c[0] for c in calls],
+                    [
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/lipo",
+                        "/usr/bin/otool",
+                        "/usr/bin/lipo",
+                        "/usr/bin/otool",
+                    ],
+                )
                 architecture = "x86_64"
+                with self.assertRaisesRegex(RuntimeError, "architecture"):
+                    audit.inspect_release(bundle, helper, "arm64", report)
+                architecture = "arm64 x86_64"
                 with self.assertRaisesRegex(RuntimeError, "architecture"):
                     audit.inspect_release(bundle, helper, "arm64", report)
                 architecture = "arm64"
                 flags = "hard,kill"
                 with self.assertRaisesRegex(RuntimeError, "signature flags"):
+                    audit.inspect_release(bundle, helper, "arm64", report)
+                flags = "hard,kill,restrict,library-validation,runtime"
+                adhoc = True
+                with self.assertRaisesRegex(RuntimeError, "Ad-hoc"):
+                    audit.inspect_release(bundle, helper, "arm64", report)
+                adhoc = False
+                valid_entitlements = False
+                with self.assertRaisesRegex(RuntimeError, "entitlements"):
                     audit.inspect_release(bundle, helper, "arm64", report)
