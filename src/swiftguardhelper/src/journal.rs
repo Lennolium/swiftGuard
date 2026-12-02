@@ -62,6 +62,17 @@ impl Journal {
         Read::by_ref(&mut file)
             .take((MAX_RECORDS * 33 + 1) as u64)
             .read_to_string(&mut contents)?;
+        let ids = Self::decode_records(&contents)?;
+        file.seek(SeekFrom::End(0))?;
+        Ok(Self {
+            file,
+            ids,
+            poisoned: false,
+        })
+    }
+
+    /// Reject incomplete, malformed or repeated durable reservations.
+    fn decode_records(contents: &str) -> Result<HashSet<String>> {
         if !contents.is_empty() && !contents.ends_with('\n') {
             return Err(Error::Invalid);
         }
@@ -76,12 +87,7 @@ impl Journal {
                 return Err(Error::Invalid);
             }
         }
-        file.seek(SeekFrom::End(0))?;
-        Ok(Self {
-            file,
-            ids,
-            poisoned: false,
-        })
+        Ok(ids)
     }
 
     /// Durably reserves an ID before an operation may run.
@@ -123,6 +129,31 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Parsing rejects truncated, duplicate and noncanonical retained request IDs.
+    #[test]
+    fn record_parser_preserves_strict_replay_history() {
+        let first = "0123456789abcdef0123456789abcdef";
+        let second = "1123456789abcdef0123456789abcdef";
+        assert!(Journal::decode_records("").unwrap().is_empty());
+        assert_eq!(
+            Journal::decode_records(&format!("{first}\n{second}\n")).unwrap(),
+            HashSet::from([first.to_owned(), second.to_owned()])
+        );
+        for invalid in [
+            first.to_owned(),
+            format!("{first}\n{first}\n"),
+            format!("{}\n", first.to_uppercase()),
+            format!("{first}\n\n"),
+            format!("{first}0\n"),
+            format!("{}g\n", &first[..31]),
+        ] {
+            assert!(matches!(
+                Journal::decode_records(&invalid),
+                Err(Error::Invalid)
+            ));
+        }
+    }
 
     /// A failed device flush blocks all later reservations.
     #[test]

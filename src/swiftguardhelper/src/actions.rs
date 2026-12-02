@@ -413,6 +413,36 @@ fn worker_with_executable(
 ) -> Result<ActionResult> {
     let deadline = deadline_for_worker(Instant::now(), policy, command);
     check_execution(deadline, stop, cancel, "filesystem_worker_start")?;
+    let bytes = encode_worker_work(policy, command, client_pid, scope)?;
+    let executable = match process_config.executable {
+        Some(path) => path.to_owned(),
+        None => {
+            let path = std::path::Path::new(crate::trust::HELPER);
+            filesystem::immutable_installation(path)?;
+            check_execution(deadline, stop, cancel, "filesystem_worker_start")?;
+            path.to_owned()
+        }
+    };
+    let (mut parent_input, child_input) = UnixStream::pair()?;
+    let mut process = worker_process(&executable, child_input, policy, process_config.credentials);
+    let mut child = process.spawn()?;
+    let status = supervise(
+        &mut child,
+        Some((&mut parent_input, &bytes)),
+        deadline,
+        stop,
+        cancel,
+    )?;
+    worker_result(command, &mut child, status)
+}
+
+/// Serialize bounded work before creating any worker process.
+fn encode_worker_work(
+    policy: &ValidatedPolicy,
+    command: &Command,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<Vec<u8>> {
     let bytes = serde_json::to_vec(&Work {
         policy: policy.as_policy().clone(),
         command: command.clone(),
@@ -427,16 +457,16 @@ fn worker_with_executable(
     if bytes.len() > MAX_FRAME {
         return Err(Error::Capacity);
     }
-    let executable = match process_config.executable {
-        Some(path) => path.to_owned(),
-        None => {
-            let path = std::path::Path::new(crate::trust::HELPER);
-            filesystem::immutable_installation(path)?;
-            check_execution(deadline, stop, cancel, "filesystem_worker_start")?;
-            path.to_owned()
-        }
-    };
-    let (mut parent_input, child_input) = UnixStream::pair()?;
+    Ok(bytes)
+}
+
+/// Configure the isolated worker environment and optional credential drop.
+fn worker_process(
+    executable: &std::path::Path,
+    child_input: UnixStream,
+    policy: &ValidatedPolicy,
+    credentials: WorkerCredentials,
+) -> Process {
     let mut process = Process::new(executable);
     process
         .arg("--filesystem-worker")
@@ -447,7 +477,7 @@ fn worker_with_executable(
         .stderr(Stdio::null());
     let uid = policy.uid;
     let gid = policy.gid;
-    if matches!(process_config.credentials, WorkerCredentials::Drop) {
+    if matches!(credentials, WorkerCredentials::Drop) {
         // SAFETY: Only async-signal-safe credential calls execute between fork and exec.
         unsafe {
             process.pre_exec(move || {
@@ -462,21 +492,22 @@ fn worker_with_executable(
             });
         }
     }
-    let mut child = process.spawn()?;
-    let status = supervise(
-        &mut child,
-        Some((&mut parent_input, &bytes)),
-        deadline,
-        stop,
-        cancel,
-    )?;
+    process
+}
+
+/// Preserve failure uncertainty and decode bounded reports only after success.
+fn worker_result(
+    command: &Command,
+    child: &mut Child,
+    status: std::process::ExitStatus,
+) -> Result<ActionResult> {
     if status.success() {
         if matches!(
             command,
             Command::PrivacyAccess {} | Command::Permissions { .. } | Command::Shred { .. }
         ) {
             let uncertain = matches!(command, Command::Shred { .. });
-            let output = read_worker_report(&mut child, uncertain)?;
+            let output = read_worker_report(child, uncertain)?;
             decode_worker_result(command, &output)
         } else {
             Ok(ActionResult::Completed)
@@ -570,37 +601,67 @@ fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write)
         return Err(Error::Denied);
     }
     if matches!(work.command, Command::PrivacyAccess {}) {
-        if let Some(scope) = &work.scope {
-            scope.validate(policy.as_policy())?;
-        }
-        let home = policy.filesystem_roots.first().ok_or(Error::Denied)?;
-        let result = filesystem::privacy_access(home);
-        return serde_json::to_writer(&mut output, &result).map_err(|source| Error::ContextJson {
-            phase: "privacy_report_encode",
-            source,
-            uncertain: false,
-        });
+        return write_privacy_report(&policy, work.scope.as_ref(), &mut output);
     }
-    let paths = match &work.command {
+    validate_worker_paths(&policy, &work.command, work.scope.as_ref())?;
+    write_filesystem_report(
+        &policy,
+        work.command,
+        work.client_pid,
+        work.scope.as_ref(),
+        &mut output,
+    )
+}
+
+/// Validate filesystem path count before validating its optional mount scope.
+fn validate_worker_paths(
+    policy: &ValidatedPolicy,
+    command: &Command,
+    scope: Option<&crate::session::FilesystemScope>,
+) -> Result<()> {
+    let paths = match command {
         Command::Shred { paths, .. } | Command::Permissions { paths } => paths,
         _ => return Err(Error::Denied),
     };
     if paths.is_empty() || paths.len() > MAX_SELECTED_PATHS {
         return Err(Error::Invalid);
     }
-    if let Some(scope) = &work.scope {
+    if let Some(scope) = scope {
         scope.validate(policy.as_policy())?;
     }
-    match work.command {
+    Ok(())
+}
+
+/// Encode the privacy probe without converting its limited scope into write authority.
+fn write_privacy_report(
+    policy: &ValidatedPolicy,
+    scope: Option<&crate::session::FilesystemScope>,
+    output: &mut impl Write,
+) -> Result<()> {
+    if let Some(scope) = scope {
+        scope.validate(policy.as_policy())?;
+    }
+    let home = policy.filesystem_roots.first().ok_or(Error::Denied)?;
+    let result = filesystem::privacy_access(home);
+    serde_json::to_writer(output, &result).map_err(|source| Error::ContextJson {
+        phase: "privacy_report_encode",
+        source,
+        uncertain: false,
+    })
+}
+
+/// Encode per-command evidence while retaining mutation uncertainty on output failure.
+fn write_filesystem_report(
+    policy: &ValidatedPolicy,
+    command: Command,
+    client_pid: u32,
+    scope: Option<&crate::session::FilesystemScope>,
+    output: &mut impl Write,
+) -> Result<()> {
+    match command {
         Command::Shred { paths, force } => {
-            let report = filesystem::shred_batch_scoped(
-                &policy,
-                &paths,
-                force,
-                work.client_pid,
-                work.scope.as_ref(),
-            )?;
-            serde_json::to_writer(&mut output, &report).map_err(|source| Error::ContextJson {
+            let report = filesystem::shred_batch_scoped(policy, &paths, force, client_pid, scope)?;
+            serde_json::to_writer(output, &report).map_err(|source| Error::ContextJson {
                 phase: "worker_report_encode",
                 source,
                 uncertain: true,
@@ -608,11 +669,9 @@ fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write)
         }
         Command::Permissions { paths } => {
             let report = PermissionReport::from_result(filesystem::permissions_scoped(
-                &policy,
-                &paths,
-                work.scope.as_ref(),
+                policy, &paths, scope,
             ));
-            serde_json::to_writer(&mut output, &report).map_err(|source| Error::ContextJson {
+            serde_json::to_writer(output, &report).map_err(|source| Error::ContextJson {
                 phase: "permissions_report_encode",
                 source,
                 uncertain: false,
@@ -625,6 +684,30 @@ fn run_worker_with(uid: u32, gid: u32, input: impl Read, mut output: impl Write)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Worker command configuration strips ambient variables before any spawn.
+    #[test]
+    fn worker_command_has_only_fixed_arguments_and_clean_environment() {
+        let policy: Policy = serde_json::from_str(include_str!(
+            "../tests/fixtures/development-policy.test.json"
+        ))
+        .unwrap();
+        let policy = ValidatedPolicy::try_from(policy).unwrap();
+        let (input, _peer) = UnixStream::pair().unwrap();
+        let process = worker_process(
+            std::path::Path::new("/fixture/worker"),
+            input,
+            &policy,
+            WorkerCredentials::Drop,
+        );
+        assert_eq!(process.get_program(), "/fixture/worker");
+        assert_eq!(
+            process.get_args().collect::<Vec<_>>(),
+            [std::ffi::OsStr::new("--filesystem-worker")]
+        );
+        assert_eq!(process.get_current_dir(), Some(std::path::Path::new("/")));
+        assert_eq!(process.get_envs().count(), 0);
+    }
 
     /// Permission reports retain distinct sanitized failure categories.
     #[test]

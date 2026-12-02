@@ -444,85 +444,128 @@ mod code {
         verification.check()?;
         validate_runtime(token)?;
         let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
-        // SAFETY: All inputs and output pointers are valid; each successful Copy/Create is RAII-owned.
-        unsafe {
-            let data = Owned::<Data>::new(CFDataCreate(ptr::null(), token.as_ptr().cast(), 32))?;
-            let key = kSecGuestAttributeAudit;
-            let attrs = Owned::<Dictionary>::new(CFDictionaryCreate(
-                ptr::null(),
-                &key,
-                &data.0,
-                1,
-                ptr::null(),
-                ptr::null(),
-            ))?;
-            let mut raw = ptr::null();
-            if SecCodeCopyGuestWithAttributes(ptr::null(), attrs.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied.context("peer_guest_code"));
-            }
-            let code = Owned::<Code>::new(raw)?;
-            raw = ptr::null();
-            if SecCodeCopyPath(code.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied.context("peer_code_path"));
-            }
-            let url = Owned::<Url>::new(raw)?;
-            let mut path = [0u8; 4096];
-            if !CFURLGetFileSystemRepresentation(
-                url.0,
-                true,
-                path.as_mut_ptr(),
-                path.len() as isize,
-            ) {
-                return Err(Error::Denied.context("peer_code_path"));
-            }
-            let path = crate::bounded_c_string(&path)
-                .map_err(|error| error.context("peer_code_path"))?
-                .to_bytes();
-            use std::os::unix::ffi::OsStrExt;
-            let executable = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
-            if executable != bundle
-                && (executable.parent() != Some(bundle.join("Contents/MacOS").as_path())
-                    || executable.file_name().is_none())
-            {
-                return Err(Error::Denied.context("peer_installation_path"));
-            }
-            // Python resources and native extensions are part of the trust boundary too.
-            crate::filesystem::immutable_installation_checked(bundle, verification)
-                .map_err(|error| error.context("peer_immutable_installation"))?;
-            verification.check()?;
-            let string = Owned::<StringObject>::new(CFStringCreateWithCString(
-                ptr::null(),
-                text.as_ptr(),
-                UTF8_ENCODING,
-            ))?;
-            raw = ptr::null();
-            if SecRequirementCreateWithString(string.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied);
-            }
-            let requirement = Owned::<Requirement>::new(raw)?;
-            if SecCodeCheckValidity(code.0, 0, requirement.0) != 0 {
-                return Err(Error::Denied.context("peer_dynamic_signature"));
-            }
-            raw = ptr::null();
-            if SecCodeCopyStaticCode(code.0, 0, &mut raw) != 0 {
-                return Err(Error::Denied.context("peer_static_code"));
-            }
-            let static_code = Owned::<StaticCode>::new(raw)?;
-            verification.check()?;
-            hardened_flags(&static_code, Profile::CertificateApp)
-                .map_err(|error| error.context("peer_static_flags"))?;
-            hardened_entitlements(&static_code, Some(verification), Profile::CertificateApp)
-                .map_err(|error| error.context("peer_entitlements"))?;
-            verification.check()?;
-            if SecStaticCodeCheckValidity(static_code.0, STRICT_NESTED_VALIDATION, requirement.0)
-                != 0
-            {
-                return Err(Error::Denied.context("peer_static_signature"));
-            }
-            verification.check()?;
-        }
+        let code = audit_token_code(&token)?;
+        validate_peer_installation(&code, bundle, verification)?;
+        let requirement = runtime_requirement(&text)?;
+        validate_code_signatures(&code, &requirement, verification)?;
         // Recheck the audit-token-bound process after the potentially lengthy tree validation.
         validate_runtime(token)?;
+        verification.check()?;
+        Ok(())
+    }
+
+    /// Validate the entire app tree, including Python resources and native extensions.
+    fn validate_peer_installation(
+        code: &Owned<Code>,
+        bundle: &std::path::Path,
+        verification: &crate::filesystem::Verification<'_>,
+    ) -> Result<()> {
+        validate_code_path(code, bundle)?;
+        crate::filesystem::immutable_installation_checked(bundle, verification)
+            .map_err(|error| error.context("peer_immutable_installation"))?;
+        verification.check()?;
+        Ok(())
+    }
+
+    /// Resolve guest code using the full kernel audit token rather than a reusable PID.
+    fn audit_token_code(token: &[u32; 8]) -> Result<Owned<Code>> {
+        // SAFETY: CFData copies the live 32-byte token; all Create results are owned.
+        let data =
+            Owned::<Data>::new(unsafe { CFDataCreate(ptr::null(), token.as_ptr().cast(), 32) })?;
+        // SAFETY: Security provides a process-lifetime attribute key.
+        let key = unsafe { kSecGuestAttributeAudit };
+        // SAFETY: The non-retaining dictionary borrows a live key and owned data.
+        let attrs = Owned::<Dictionary>::new(unsafe {
+            CFDictionaryCreate(ptr::null(), &key, &data.0, 1, ptr::null(), ptr::null())
+        })?;
+        let mut raw = ptr::null();
+        // SAFETY: The borrowed token data outlives attrs and this Copy call.
+        if unsafe { SecCodeCopyGuestWithAttributes(ptr::null(), attrs.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied.context("peer_guest_code"));
+        }
+        Owned::<Code>::new(raw)
+    }
+
+    /// Require the audit-token-resolved executable to belong to the approved bundle.
+    fn validate_code_path(code: &Owned<Code>, bundle: &std::path::Path) -> Result<()> {
+        let mut raw = ptr::null();
+        // SAFETY: The live code owns the identity and raw is a valid Copy output.
+        if unsafe { SecCodeCopyPath(code.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied.context("peer_code_path"));
+        }
+        let url = Owned::<Url>::new(raw)?;
+        let mut path = [0u8; 4096];
+        // SAFETY: The URL is live and the writable buffer has the stated length.
+        if !unsafe {
+            CFURLGetFileSystemRepresentation(url.0, true, path.as_mut_ptr(), path.len() as isize)
+        } {
+            return Err(Error::Denied.context("peer_code_path"));
+        }
+        let path = crate::bounded_c_string(&path)
+            .map_err(|error| error.context("peer_code_path"))?
+            .to_bytes();
+        use std::os::unix::ffi::OsStrExt;
+        let executable = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+        if executable != bundle
+            && (executable.parent() != Some(bundle.join("Contents/MacOS").as_path())
+                || executable.file_name().is_none())
+        {
+            return Err(Error::Denied.context("peer_installation_path"));
+        }
+        Ok(())
+    }
+
+    /// Compile the exact CDHash requirement after protected-installation validation.
+    fn runtime_requirement(text: &CString) -> Result<Owned<Requirement>> {
+        // SAFETY: The NUL-terminated UTF-8 input is live and the Create result is owned.
+        let string = Owned::<StringObject>::new(unsafe {
+            CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8_ENCODING)
+        })?;
+        let mut raw = ptr::null();
+        // SAFETY: The live string and correctly sized output are valid.
+        if unsafe { SecRequirementCreateWithString(string.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied);
+        }
+        Owned::<Requirement>::new(raw)
+    }
+
+    /// Check the live signature before obtaining and validating its static code.
+    fn validate_code_signatures(
+        code: &Owned<Code>,
+        requirement: &Owned<Requirement>,
+        verification: &crate::filesystem::Verification<'_>,
+    ) -> Result<()> {
+        // SAFETY: The code and compiled requirement remain owned for both native calls.
+        if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
+            return Err(Error::Denied.context("peer_dynamic_signature"));
+        }
+        let mut raw = ptr::null();
+        // SAFETY: The code is live and raw is a valid Copy output pointer.
+        if unsafe { SecCodeCopyStaticCode(code.0, 0, &mut raw) } != 0 {
+            return Err(Error::Denied.context("peer_static_code"));
+        }
+        let static_code = Owned::<StaticCode>::new(raw)?;
+        validate_peer_static_code(&static_code, requirement, verification)
+    }
+
+    /// Preserve the flag, entitlement and nested-signature checks between deadline checks.
+    fn validate_peer_static_code(
+        code: &Owned<StaticCode>,
+        requirement: &Owned<Requirement>,
+        verification: &crate::filesystem::Verification<'_>,
+    ) -> Result<()> {
+        verification.check()?;
+        hardened_flags(code, Profile::CertificateApp)
+            .map_err(|error| error.context("peer_static_flags"))?;
+        hardened_entitlements(code, Some(verification), Profile::CertificateApp)
+            .map_err(|error| error.context("peer_entitlements"))?;
+        verification.check()?;
+        // SAFETY: Both code and requirement remain live through strict validation.
+        if unsafe { SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) }
+            != 0
+        {
+            return Err(Error::Denied.context("peer_static_signature"));
+        }
         verification.check()?;
         Ok(())
     }
