@@ -114,6 +114,9 @@ the OpenDirectory **LocalNodes** user record. The passwd/LocalNodes home must be
 a real, local directory directly under `/Users`, owned by that UID; a
 network/nonlocal account or nonstandard home fails closed. It does not trust
 `$HOME`, `USER`, or `LOGNAME`.
+Each directory attribute must be a single, runtime-type-checked Core Foundation
+string fitting the 4,096-byte UTF-8 buffer including its terminator; malformed
+native values are rejected before conversion.
 
 The runtime scope is that verified home plus genuine local mounted volumes
 directly under `/Volumes`. A candidate volume must be a real directory/mount
