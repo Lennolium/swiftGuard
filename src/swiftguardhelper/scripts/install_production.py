@@ -846,6 +846,7 @@ def install_development(source, approved_sha256):
             stderr=subprocess.DEVNULL,
             env=ENV,
             check=False,
+            timeout=10,
         )
         if active.returncode == 0:
             run("/bin/launchctl", "bootout", "system/" + LABEL)
@@ -1065,6 +1066,7 @@ def stop_production_service(service_lock):
         stderr=subprocess.DEVNULL,
         env=ENV,
         check=False,
+        timeout=10,
     )
     if active.returncode == 0:
         run("/bin/launchctl", "bootout", "system/" + LABEL)
