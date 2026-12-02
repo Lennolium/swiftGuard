@@ -27,6 +27,12 @@ type Cf = *const c_void;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    /// Return the runtime type of a live Core Foundation object.
+    fn CFGetTypeID(value: Cf) -> usize;
+    /// Return the Core Foundation string type identifier.
+    fn CFStringGetTypeID() -> usize;
+    /// Return the Core Foundation array type identifier.
+    fn CFArrayGetTypeID() -> usize;
     /// Create an owned string from NUL-terminated text.
     fn CFStringCreateWithCString(allocator: Cf, text: *const i8, encoding: u32) -> Cf;
     /// Return the length of a Core Foundation string.
@@ -410,21 +416,31 @@ fn verify_local_account(username: &str, uid: u32, gid: u32, home: &Path) -> Resu
 
 /// Read a single UTF-8 attribute from a local directory record.
 fn local_record_value(record: Cf, attribute: Cf) -> Result<String> {
-    const UTF8_ENCODING: u32 = 0x0800_0100;
     // SAFETY: The local OD record and attribute constant are valid.
     let values =
         CfObject::new(unsafe { ODRecordCopyValues(record, attribute, std::ptr::null_mut()) })?;
-    // SAFETY: ODRecordCopyValues returned a live CFArray.
+    local_attribute_string(&values)
+}
+
+/// Decode exactly one bounded UTF-8 string from an owned native attribute array.
+fn local_attribute_string(values: &CfObject) -> Result<String> {
+    const UTF8_ENCODING: u32 = 0x0800_0100;
+    // SAFETY: Type queries accept any live CF object; the owner keeps it alive.
+    if unsafe { CFGetTypeID(values.0) != CFArrayGetTypeID() } {
+        return Err(Error::Denied);
+    }
+    // SAFETY: The live object was checked to be a CFArray.
     if unsafe { CFArrayGetCount(values.0) } != 1 {
         return Err(Error::Denied);
     }
     // SAFETY: Index zero exists in the checked, live CFArray.
     let value = unsafe { CFArrayGetValueAtIndex(values.0, 0) };
-    if value.is_null() {
+    // SAFETY: A non-null element is live while its owning array remains borrowed.
+    if value.is_null() || unsafe { CFGetTypeID(value) != CFStringGetTypeID() } {
         return Err(Error::Denied);
     }
     let mut buffer = [0u8; 4096];
-    // SAFETY: Value is a CFString and buffer is writable with the provided length.
+    // SAFETY: The type-checked CFString is live and the buffer has the provided length.
     if !unsafe {
         CFStringGetCString(
             value,
@@ -578,6 +594,82 @@ fn build_policy(uid: u32, gid: u32, filesystem_roots: Vec<PathBuf>) -> Result<Po
 mod tests {
     use super::*;
     use std::fs::File;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        /// Create a fixture array borrowing its elements without callbacks.
+        fn CFArrayCreate(allocator: Cf, values: *const Cf, count: isize, callbacks: Cf) -> Cf;
+        /// Create a fixture data object that is deliberately not a string.
+        fn CFDataCreate(allocator: Cf, bytes: *const u8, count: isize) -> Cf;
+    }
+
+    /// Attribute conversion rejects wrong native types and non-singleton values.
+    #[test]
+    fn local_attributes_require_one_native_string() {
+        // SAFETY: The live byte slice is copied into an owned CFData.
+        let data =
+            CfObject::new(unsafe { CFDataCreate(std::ptr::null(), b"501".as_ptr(), 3) }).unwrap();
+        assert!(matches!(local_attribute_string(&data), Err(Error::Denied)));
+        // SAFETY: The NUL-terminated static UTF-8 input is copied into an owned string.
+        let text = CfObject::new(unsafe {
+            CFStringCreateWithCString(std::ptr::null(), c"501".as_ptr(), 0x0800_0100)
+        })
+        .unwrap();
+        for elements in [
+            vec![],
+            vec![std::ptr::null()],
+            vec![data.0],
+            vec![text.0, text.0],
+        ] {
+            // SAFETY: The slice and borrowed elements stay live until the array is dropped.
+            let values = CfObject::new(unsafe {
+                CFArrayCreate(
+                    std::ptr::null(),
+                    elements.as_ptr(),
+                    elements.len() as isize,
+                    std::ptr::null(),
+                )
+            })
+            .unwrap();
+            assert!(matches!(
+                local_attribute_string(&values),
+                Err(Error::Denied)
+            ));
+        }
+    }
+
+    /// Valid UTF-8 is preserved while oversized attribute values fail closed.
+    #[test]
+    fn local_attribute_strings_preserve_utf8_and_enforce_buffer_limit() {
+        for expected in [
+            String::new(),
+            "501".into(),
+            "/Users/alice".into(),
+            "user-\u{00e4}".into(),
+            "a".repeat(4095),
+            "a".repeat(4096),
+        ] {
+            let input = std::ffi::CString::new(expected.as_str()).unwrap();
+            // SAFETY: The NUL-free UTF-8 string remains live while CF copies it.
+            let text = CfObject::new(unsafe {
+                CFStringCreateWithCString(std::ptr::null(), input.as_ptr(), 0x0800_0100)
+            })
+            .unwrap();
+            // SAFETY: The single element remains owned by text until values is dropped.
+            let values = CfObject::new(unsafe {
+                CFArrayCreate(std::ptr::null(), &text.0, 1, std::ptr::null())
+            })
+            .unwrap();
+            if expected.len() < 4096 {
+                assert_eq!(local_attribute_string(&values).unwrap(), expected);
+            } else {
+                assert!(matches!(
+                    local_attribute_string(&values),
+                    Err(Error::Denied)
+                ));
+            }
+        }
+    }
 
     /// Passwd string pointers and their terminators must lie inside the supplied buffer.
     #[test]
