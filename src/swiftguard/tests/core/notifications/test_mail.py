@@ -480,6 +480,49 @@ class MailTests(unittest.TestCase):
                 )
             factory.return_value.__enter__.return_value.send_message.assert_not_called()
 
+    def test_validation_order_is_preserved(self) -> None:
+        """
+        Report the earliest invalid setting before later input errors.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cases = (
+            ({"smtp_host": "", "smtp_port": "bad"}, "Invalid SMTP host"),
+            (
+                {"smtp_port": "0", "smtp_security": "bad"},
+                "Invalid SMTP port",
+            ),
+            (
+                {"smtp_security": "bad", "smtp_user": ""},
+                "Unsupported SMTP encryption mode",
+            ),
+            (
+                {"smtp_user": "", "email_sender": "bad"},
+                "Missing SMTP credentials",
+            ),
+        )
+        for changes, error in cases:
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                validated_smtp({**FIELDS, **changes})
+
+        cases = (
+            ({"language": "bad", "scenario": "bad"}, "language"),
+            ({"scenario": "bad", "shred_count": -1}, "scenario"),
+            ({"shred_count": -1, "photo_size": (0, 0)}, "shredding"),
+            ({"photo_size": (0, 0)}, "photo dimensions"),
+        )
+        for options, error in cases:
+            with (
+                self.subTest(options=options),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                render_templates({}, **options)
+
     def test_html_alternative_embeds_photo_without_disk_files(self) -> None:
         """
         Submit plain and HTML alternatives with a CID JPEG attachment.
@@ -1275,6 +1318,46 @@ class MailTests(unittest.TestCase):
         finally:
             service.stop()
             service.deleteLater()
+
+    def test_rejected_configuration_preserves_signals_and_token(self) -> None:
+        """
+        Report invalid photos and settings without starting a worker.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for fields, photo in (
+            (FIELDS, b"not a jpeg"),
+            ({**FIELDS, "smtp_password": ""}, None),
+        ):
+            with self.subTest(photo=photo):
+                service = MailService(self.app)
+                completed = QSignalSpy(service.completed)
+                jobs = QSignalSpy(service.job_completed)
+                try:
+                    with (
+                        patch.object(service.process, "start") as start,
+                        self.assertLogs(
+                            "core.notifications.mail", level="ERROR"
+                        ) as logged,
+                    ):
+                        service.submit(
+                            "alarm", fields, "", "", photo=photo, token="id"
+                        )
+                    start.assert_not_called()
+                    self.assertEqual(
+                        completed.at(0), ["alarm", False, "configuration"]
+                    )
+                    self.assertEqual(
+                        jobs.at(0), ["id", False, "configuration"]
+                    )
+                    self.assertNotIn(
+                        FIELDS["smtp_password"], "\n".join(logged.output)
+                    )
+                finally:
+                    service.stop()
+                    service.deleteLater()
 
     def test_worker_submits_to_local_verified_tls_server(self) -> None:
         """

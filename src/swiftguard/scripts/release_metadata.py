@@ -296,15 +296,34 @@ def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
         ):
             raise ValueError(f"Symlink in metadata source tree: {path}")
         for node in ast.parse(path.read_text("utf-8")).body:
-            if (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-                and node.targets[0].id in expected
-                and (
-                    not isinstance(node.value, ast.Constant)
-                    or not isinstance(node.value.value, str)
-                    or node.value.value != expected[node.targets[0].id]
-                )
-            ):
-                raise ValueError(f"Inconsistent release metadata: {path}")
+            _verify_header(node, expected, path)
+
+
+def _verify_header(
+    node: ast.stmt, expected: dict[str, str], path: Path
+) -> None:
+    """
+    Reject a first-party metadata assignment with an unexpected value.
+
+    :param node: Top-level Python source statement.
+    :type node: ast.stmt
+    :param expected: Required release header values.
+    :type expected: dict[str, str]
+    :param path: Source path for the failure diagnostic.
+    :type path: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    if (
+        isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id in expected
+        and (
+            not isinstance(node.value, ast.Constant)
+            or not isinstance(node.value.value, str)
+            or node.value.value != expected[node.targets[0].id]
+        )
+    ):
+        raise ValueError(f"Inconsistent release metadata: {path}")
