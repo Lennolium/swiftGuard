@@ -312,7 +312,10 @@ def _startup_and_security_settings(
         )
     )
     window.require_defuse_auth = CheckOption(
-        QT_TRANSLATE_NOOP("swiftGuard", "Require authentication to defuse"),
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Require authentication to defuse or pause protection",
+        ),
         window,
     )
     bind(

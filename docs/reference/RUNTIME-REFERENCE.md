@@ -225,6 +225,10 @@ Before accepting native authentication results, the lifecycle reconciles the
 deadline, so a reply received after expiry cannot defuse an overdue incident.
 The timer remains event-loop driven: a blocked UI thread cannot execute actions
 until it resumes, but it no longer extends the defusal window by losing ticks.
+Long-term design proposal (not implemented): move sensor evaluation and
+incident timing into a separate **unprivileged** user process, not into the
+root helper. A missing GUI heartbeat must not authorize destructive actions;
+restarting either process must not replay an earlier response.
 The timer settings include **Play countdown sound**, enabled on fresh setup.
 Saved choices are preserved; older settings without this field remain silent.
 The editable timer ring is reachable with Tab. Arrow keys change one second,
@@ -443,8 +447,10 @@ Acknowledgement only clears the banner; it does not erase event history or
 record a successful defusal. An already defused banner needs no second challenge.
 The independent `require_access_auth` preference combines authentication when
 opening from the menu bar and when quitting (off by default, including older
-configurations without this field). The ordinary pause control does not prompt:
-it pauses future monitoring but leaves an existing alarm/countdown running.
+configurations without this field). The defusal opt-in also requires native
+authentication to pause future monitoring. Denial or cancellation leaves
+protection armed; a successful pause leaves an existing countdown running.
+Resuming in the main window does not require this authentication.
 The pause is saved in encrypted settings and restored on the next launch.
 Global shortcut authorization is described below. When `touch_id` is
 enabled for either authentication option, macOS
@@ -517,8 +523,10 @@ recorder is focused and active, existing swiftGuard shortcuts feed that recorder
 instead of invoking protection actions.
 
 Defusing uses the existing model authentication policy. The global pause/resume
-action requires the access-authentication opt-in, or either authentication opt-in
-while a countdown is active. Cancelling leaves protection unchanged; stale replies
+action retains the access-authentication policy in both directions. The defusal
+opt-in also requires authentication for every shortcut pause, and for shortcut
+resume while a countdown or committed response is active. Cancelling leaves
+protection unchanged; stale replies
 after a protection-state change, incident change or expiry cannot authorize a
 later toggle. Pausing never defuses or cancels an already running countdown.
 
@@ -1001,8 +1009,11 @@ same limits as other entries. This is not a permanent archive or a byte-size cap
 SQLite reuses freed pages, so the file need not shrink after pruning.
 For scale, 5,000 representative snapshot events occupied about 5 MiB in a local
 measurement; 5,000 groups containing 256 edits each occupied about 137 MiB.
-These are examples, not upper bounds: text lengths, grouping and SQLite page
-allocation affect storage, and no maximum byte count is enforced. Age pruning
+These are examples, not file-size limits. Each stored event or pending snapshot
+has a 64 KiB UTF-8 JSON budget. Older, oversized retained snapshots are reported
+as unavailable, not truncated. Loading decodes one row at a time. An unexpected
+row count beyond the retention limit plus one append aborts the transaction
+instead of performing an unbounded cleanup. Age pruning
 removes expired creation timestamps first; overflow removes the oldest inserted
 rows so the latest retained history remains.
 
@@ -1010,12 +1021,26 @@ When an unresolved alarm survives an application stop, the next launch records
 it once as **interrupted**, with its original trigger and protection snapshot.
 It does not invent a successful defusal or a completed response, or restart the
 countdown. The last transaction can still be lost during storage/power failure.
-Initial schema validation, recovery and history loading happen before live
-monitoring starts and still fail explicitly on invalid/inaccessible storage.
+Startup verifies settings independently. If history validation, recovery or
+loading fails, monitoring can still start with those verified settings. Failed
+recovery rolls back rather than consuming a pending alarm or replaying it.
+The writer does not open a replacement database in that session.
 All subsequent history writes use a dedicated worker-owned SQLite connection.
-The bounded queue holds at most 1,024 pending immutable jobs. Storage errors or
+The bounded queue holds at most 1,024 waiting jobs. Waiting and in-flight work
+share a 32 MiB accounting budget, including distinct pending-incident snapshots
+and an allowance for Python string and grouped-edit overhead. This is not a
+limit on total process memory or on the retained live history. Raw snapshot
+text exceeding 64 KiB of UTF-8 is rejected before enqueue or JSON encoding;
+the live history shows a bounded diagnostic instead of retaining oversized
+event text. The 64 KiB serialized limit remains independently enforced.
+Storage errors or
 queue overflow latch a visible **History not saved** footer warning and log a
-sanitized category. Protection, authorization, mail and response requests continue
+sanitized category. At startup and during monitoring, loss of persistent history
+also opens the integrity warning with a history-specific explanation. Production
+requests one fixed `HIBERNATE`, independent of user rules, using the same
+authenticated, bounded, no-replay path as a configuration checksum failure.
+This request does not trigger shredding, email or camera use. Development and
+nonmonitoring sessions do not send it. Independent protection requests continue
 even when durable history is unavailable; further writes are rejected explicitly
 until restart. A failed queue is not silently retried or replaced with a new DB.
 
@@ -1036,8 +1061,12 @@ tamper-proof, and it does not provide production-helper evidence guarantees.
 It is never used to reconstruct or grant device approvals; only authenticated
 configuration is authoritative for authorization.
 SQLite uses a local file, not a remotely authenticated database connection.
-Mode `0600` protects the database from other ordinary accounts, and newly created
-directories use `0700`. Processes running as the same user and administrators can
+The database and existing journal files must be private `0600`, owned by the
+user, regular and singly linked, in a private owned directory. An unsafe file is
+rejected rather than chmodded. On macOS, SQLite opens relative to the parent
+directory's volume/file ID; directory changes during the open invalidate the
+connection before SQL runs. The writer must reopen the startup file identity.
+Processes running as the same user and administrators can
 still alter or delete it. Encryption alone would not prove authenticity; stronger
 evidence requires a trusted writer and authenticated records, with an independent
 anchor or remote copy to detect deletion/rollback.

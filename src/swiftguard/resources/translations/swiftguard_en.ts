@@ -4,6 +4,38 @@
 <context>
     <name>swiftGuard</name>
     <message>
+        <source>Event exceeds the history text limit.</source>
+        <translation>Event exceeds the history text limit.</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse or pause</source>
+        <translation>Authentication to defuse or pause</translation>
+    </message>
+    <message>
+        <source>Event history warning</source>
+        <translation>Event history warning</translation>
+    </message>
+    <message>
+        <source>Event history unavailable</source>
+        <translation>Event history unavailable</translation>
+    </message>
+    <message>
+        <source>Affected event database</source>
+        <translation>Affected event database</translation>
+    </message>
+    <message>
+        <source>The event database could not be opened, read or updated reliably. This does not establish that the configuration was changed.</source>
+        <translation>The event database could not be opened, read or updated reliably. This does not establish that the configuration was changed.</translation>
+    </message>
+    <message>
+        <source>Monitoring continues with verified settings. Events shown during this session may not be available after restart.</source>
+        <translation>Monitoring continues with verified settings. Events shown during this session may not be available after restart.</translation>
+    </message>
+    <message>
+        <source>Check available disk space, database permissions and the application log. Preserve the database before attempting recovery. Do not reset settings or remove Keychain entries.</source>
+        <translation>Check available disk space, database permissions and the application log. Preserve the database before attempting recovery. Do not reset settings or remove Keychain entries.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="632"/>
         <location filename="../../presentation/views/status.py" line="263"/>
         <source>Connecting to helper…</source>
@@ -1054,8 +1086,8 @@ and this sensor are active. Replaces approval.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
-        <source>Require authentication to defuse</source>
-        <translation>Require authentication to defuse</translation>
+        <source>Require authentication to defuse or pause protection</source>
+        <translation>Require authentication to defuse or pause protection</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="320"/>
@@ -2411,6 +2443,10 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../core/protection/incident.py" line="345"/>
         <source>Authenticate to change protection.</source>
         <translation>Authenticate to change protection.</translation>
+    </message>
+    <message>
+        <source>Authenticate to pause protection.</source>
+        <translation>Authenticate to pause protection.</translation>
     </message>
     <message>
         <location filename="../../core/protection/incident.py" line="349"/>

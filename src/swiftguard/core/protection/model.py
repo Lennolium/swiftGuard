@@ -22,8 +22,8 @@ __status__ = "Development"
 
 # Imports.
 import logging
-import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +41,7 @@ from core.protection.incident import (
 )
 from core.protection.responses import ResponseResult
 from core.protection.usb_names import usb_display_name
-from core.storage.event_store import EventStore
+from core.storage.event_store import HISTORY_ERRORS, EventStore
 from core.storage.history_writer import HistoryWrite, HistoryWriter
 from development import SimulationKind
 from development.simulation import simulate as simulate_fixture
@@ -350,12 +350,6 @@ class ProtectionModel(QObject):
         """
 
         super().__init__()
-        seed_history = (
-            database_path is None or not Path(database_path).exists()
-        )
-        event_store = EventStore(
-            database_path, enforce_age=database_path is not None
-        )
         self._event_ids: list[int] = []
         self.unified_reactions = unified_reactions
         self.seed_demo = seed_demo
@@ -370,7 +364,7 @@ class ProtectionModel(QObject):
         self.history_error = ""
         self.local_response: ResponseResult | None = None
         self._closed = False
-        self._hotkey_armed: tuple[bool, int] | None = None
+        self._toggle_origin: tuple[bool, int] | None = None
         self._armed_revision = 0
         self.observed_sensors: set[str] = set()
         self.observation_baselines: set[str] = set()
@@ -403,21 +397,33 @@ class ProtectionModel(QObject):
         self.incidents.shutdown_authorized.connect(self.shutdown_authorized)
         self.incidents.access_authorized.connect(self.access_authorized)
         self.incidents.protection_toggle_authorized.connect(
-            self._hotkey_toggle_authorized
+            self._apply_authorized_toggle
         )
         self.incidents.acknowledged.connect(self._incident_acknowledged)
         self.incidents.response_requested.connect(self._notify_incident)
+        history: list[tuple[int, Event]] = []
+        identity = None
+        seed_history = False
         try:
-            if database_path is not None:
-                event_store.recover_pending()
-            history = event_store.load()
-        except (sqlite3.Error, ValueError, TypeError, KeyError):
-            event_store.close()
-            raise
+            seed_history = seed_demo and (
+                database_path is None or not Path(database_path).exists()
+            )
+            with closing(
+                EventStore(
+                    database_path, enforce_age=database_path is not None
+                )
+            ) as event_store:
+                history = event_store.recover_pending()
+                identity = event_store.identity
+        except HISTORY_ERRORS as error:
+            if database_path is None:
+                raise
+            self._history_failed(type(error).__name__)
         self._event_ids = [identifier for identifier, _ in history]
         self.events = [event for _, event in history]
-        event_store.close()
-        self.history_writer = HistoryWriter(database_path, history)
+        self.history_writer = HistoryWriter(
+            database_path, history, identity=identity
+        )
         self.history_writer.failed.connect(
             self._history_failed, Qt.ConnectionType.QueuedConnection
         )
@@ -425,7 +431,7 @@ class ProtectionModel(QObject):
             self._history_committed, Qt.ConnectionType.QueuedConnection
         )
         self._next_event_id = max(self._event_ids, default=0) + 1
-        self.history_writer.start()
+        self.history_writer.start(unavailable=bool(self.history_error))
         if configuration_store is not None:
             self.armed = configuration_store.preferences.armed
             self.setup_required = (
@@ -444,7 +450,10 @@ class ProtectionModel(QObject):
             from development.fixtures import seed_demo_state
 
             seed_demo_state(
-                self, seed_history=seed_history and not self.events
+                self,
+                seed_history=seed_history
+                and not self.events
+                and not self.history_error,
             )
         self.integrity_monitor: ConfigurationIntegrityMonitor | None = None
         if configuration_store is not None:
@@ -500,16 +509,28 @@ class ProtectionModel(QObject):
         if index is None:
             identifier = self._next_event_id
             self._next_event_id += 1
+        else:
+            identifier = self._event_ids[index]
+        write = HistoryWrite(
+            identifier, event, self.active_event if self.alarm else None
+        )
+        if write.event_charge is None:
+            event = Event(
+                event.time,
+                QT_TRANSLATE_NOOP("swiftGuard", "History not saved"),
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard", "Event exceeds the history text limit."
+                ),
+                "System",
+                "",
+                alert=True,
+            )
+        if index is None:
             self._event_ids.append(identifier)
             self.events.append(event)
         else:
-            identifier = self._event_ids[index]
             self.events[index] = event
-        self.history_writer.submit(
-            HistoryWrite(
-                identifier, event, self.active_event if self.alarm else None
-            )
-        )
+        self.history_writer.submit(write)
         if len(self.events) > MAX_EVENTS:
             overflow = len(self.events) - MAX_EVENTS
             del self._event_ids[:overflow]
@@ -527,7 +548,7 @@ class ProtectionModel(QObject):
         :rtype: None
         """
 
-        if self._closed:
+        if self._closed or self.history_error:
             return
         LOGGER.error(f"Live history incomplete: reason={reason}")
         self.history_error = QT_TRANSLATE_NOOP(
@@ -1275,7 +1296,10 @@ class ProtectionModel(QObject):
                 ),
             )
             return
-        self._apply_armed(armed)
+        if not armed and self.armed and self._authentication_required():
+            self._request_toggle("pause")
+        else:
+            self._apply_armed(armed)
 
     def complete_setup(self) -> None:
         """
@@ -1301,10 +1325,27 @@ class ProtectionModel(QObject):
         if self.setup_required:
             self.set_armed(True)
             return
-        self._hotkey_armed = (self.armed, self._armed_revision)
-        self.incidents.request("toggle_protection")
+        self._request_toggle(
+            "hotkey_pause" if self.armed else "toggle_protection"
+        )
 
-    def _hotkey_toggle_authorized(self) -> None:
+    def _request_toggle(
+        self, operation: Literal["pause", "hotkey_pause", "toggle_protection"]
+    ) -> None:
+        """
+        Bind a requested change to the original protection revision.
+
+        :param operation: Pause or global shortcut authorization policy.
+        :type operation: str
+        :return: None.
+        :rtype: None
+        """
+
+        if not self._closed and not self.incidents.authentication_pending:
+            self._toggle_origin = (self.armed, self._armed_revision)
+            self.incidents.request(operation)
+
+    def _apply_authorized_toggle(self) -> None:
         """
         Reject a stale toggle when protection changed during the prompt.
 
@@ -1312,13 +1353,13 @@ class ProtectionModel(QObject):
         :rtype: None
         """
 
-        original, self._hotkey_armed = self._hotkey_armed, None
+        original, self._toggle_origin = self._toggle_origin, None
         if (
             not self._closed
             and original is not None
             and original == (self.armed, self._armed_revision)
         ):
-            self.set_armed(not original[0])
+            self._apply_armed(not original[0])
 
     def _apply_armed(
         self, armed: bool, *, complete_setup: bool = False
@@ -1586,7 +1627,7 @@ class ProtectionModel(QObject):
         }
         security_labels = {
             "require_auth": QT_TRANSLATE_NOOP(
-                "swiftGuard", "Authentication to defuse"
+                "swiftGuard", "Authentication to defuse or pause"
             ),
             "require_access_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authentication to open or quit"

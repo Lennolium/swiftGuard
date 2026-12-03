@@ -329,6 +329,8 @@ class SwiftGuardWindow(Box):
         )
         self.appearance_mode = theme
         self.developer_mode = developer_mode
+        self.history_path = history_path
+        self.history_alert: IntegrityAlert | None = None
         self.boxes: dict[str, Box] = {}
         self.positioning = False
         self.session = ProtectionSession(
@@ -398,9 +400,6 @@ class SwiftGuardWindow(Box):
         self.model.countdown_changed.connect(self.refresh_countdown)
         self.model.event_added.connect(self.follow_latest)
         self.model.configuration_failed.connect(self.configuration_failed)
-        self.model.history_failed.connect(
-            lambda _: self.refresh_notification()
-        )
         self.session.helper.changed.connect(self.refresh_status)
         self.maintenance.changed.connect(self.refresh_status)
         self.model.shutdown_authorized.connect(self._finish_quit)
@@ -474,6 +473,9 @@ class SwiftGuardWindow(Box):
         )
         self.updates = UpdateController(self, self.preferences.writer)
         self.autostart_controller = AutostartController(self)
+        self.model.history_failed.connect(self.show_history_failure)
+        if self.model.history_error:
+            self.show_history_failure()
         self.session.start()
 
     def build_main_window(self) -> None:
@@ -2179,6 +2181,32 @@ class SwiftGuardWindow(Box):
         dialog.finished.connect(finished)
         dialog.open()
 
+    def show_history_failure(self) -> None:
+        """
+        Present one history warning without changing verified settings.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.refresh_notification()
+        if self.history_alert is not None or self.history_path is None:
+            return
+        self.history_alert = IntegrityAlert(
+            self.theme,
+            parent=self,
+            path=self.history_path,
+            reason="history",
+            emergency=(
+                not self.developer_mode
+                and self.session.helper.enabled
+                and not (
+                    self.integrity_alert and self.integrity_alert.emergency
+                )
+            ),
+        )
+        self.history_alert.present()
+
     def configuration_failed(self, detail: str) -> None:
         """
         Keep a persistent configuration error on the main window.
@@ -2204,6 +2232,9 @@ class SwiftGuardWindow(Box):
                 emergency=(
                     not self.developer_mode
                     and self.session.helper.enabled
+                    and not (
+                        self.history_alert and self.history_alert.emergency
+                    )
                     and store is not None
                     and store.emergency_reason is not None
                 ),
@@ -2369,6 +2400,11 @@ class SwiftGuardWindow(Box):
             self.autostart_controller.stop,
             self.maintenance.stop,
             self.updates.stop,
+            *(
+                [self.history_alert.sound.stop, self.history_alert.close]
+                if self.history_alert is not None
+                else []
+            ),
             *(
                 [
                     self.integrity_alert.sound.stop,

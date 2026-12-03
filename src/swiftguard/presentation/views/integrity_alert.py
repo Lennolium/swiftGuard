@@ -40,6 +40,11 @@ from presentation.styling.styles import style, stylesheet
 from presentation.styling.themes import THEMES
 
 FAILURE_DETAILS = {
+    "history": QT_TRANSLATE_NOOP(
+        "swiftGuard",
+        "The event database could not be opened, read or updated reliably. "
+        "This does not establish that the configuration was changed.",
+    ),
     "hash": QT_TRANSLATE_NOOP(
         "swiftGuard",
         "The BLAKE2 checksum of the encrypted file differs from the "
@@ -156,7 +161,8 @@ class IntegrityAlert(QDialog):
         super().__init__(
             parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
         )
-        self.emergency = emergency and reason in ("hash", "missing")
+        history = reason == "history"
+        self.emergency = emergency and reason in ("hash", "missing", "history")
         self.sleep_task: IntegritySleepTask | None = None
         self.sleep_pending = False
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -166,7 +172,9 @@ class IntegrityAlert(QDialog):
         bind(
             self,
             "windowTitle",
-            QT_TRANSLATE_NOOP("swiftGuard", "Configuration warning"),
+            QT_TRANSLATE_NOOP("swiftGuard", "Event history warning")
+            if history
+            else QT_TRANSLATE_NOOP("swiftGuard", "Configuration warning"),
         )
         surface = QFrame()
         surface.setObjectName("integritySurface")
@@ -190,7 +198,9 @@ class IntegrityAlert(QDialog):
         body.addWidget(mark)
         body.addWidget(
             caption(
-                QT_TRANSLATE_NOOP(
+                QT_TRANSLATE_NOOP("swiftGuard", "Event history unavailable")
+                if history
+                else QT_TRANSLATE_NOOP(
                     "swiftGuard", "Configuration could not be verified"
                 ),
                 19,
@@ -199,6 +209,12 @@ class IntegrityAlert(QDialog):
         )
         self.detail = caption(
             QT_TRANSLATE_NOOP(
+                "swiftGuard",
+                "Monitoring continues with verified settings. Events shown "
+                "during this session may not be available after restart.",
+            )
+            if history
+            else QT_TRANSLATE_NOOP(
                 "swiftGuard",
                 "Monitoring was not started. No settings were reset. "
                 "Review the application log before restarting.",
@@ -229,7 +245,9 @@ class IntegrityAlert(QDialog):
         body.addWidget(self.sleep_status)
         body.addWidget(
             caption(
-                QT_TRANSLATE_NOOP("swiftGuard", "Affected configuration"),
+                QT_TRANSLATE_NOOP("swiftGuard", "Affected event database")
+                if history
+                else QT_TRANSLATE_NOOP("swiftGuard", "Affected configuration"),
                 13,
                 True,
             )
@@ -263,6 +281,13 @@ class IntegrityAlert(QDialog):
         )
         self.recovery = caption(
             QT_TRANSLATE_NOOP(
+                "swiftGuard",
+                "Check available disk space, database permissions and the "
+                "application log. Preserve the database before attempting "
+                "recovery. Do not reset settings or remove Keychain entries.",
+            )
+            if history
+            else QT_TRANSLATE_NOOP(
                 "swiftGuard",
                 "Quit all swiftGuard instances. First check "
                 "the log, file permissions and Keychain access. If access "
