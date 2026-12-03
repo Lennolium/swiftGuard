@@ -31,7 +31,7 @@ from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from core.exceptions import ConfigurationIntegrityError
-from core.protection.model import Device, DeviceIdentity, Rule
+from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.storage.preference_writer import PreferenceWriter
 from core.storage.preferences import Preferences
 from core.storage.settings import ConfigurationStore
@@ -145,6 +145,83 @@ class PreferenceWriterTests(unittest.TestCase):
             update.assert_not_called()
         self.assertFalse(self.path.exists())
         self.assertEqual(self.passwords.writes, [])
+
+    def test_audit_preserves_toggles_after_commit_without_private_data(
+        self,
+    ) -> None:
+        """
+        Publish every approved transition only after successful storage.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = ProtectionModel(unified_reactions=True)
+        self.addCleanup(model.close)
+        self.writer.audited.connect(model.record_preference)
+        changes = QSignalSpy(self.writer.audited)
+        initial = self.writer.preferences.countdown_sound
+        self.writer.edit(countdown_sound=not initial)
+        self.writer.edit(countdown_sound=initial)
+        self.writer.edit(countdown_sound=not initial)
+        self.writer.edit(countdown_volume=40)
+        self.writer.edit(shred_enabled=True, shred_force=True)
+        self.writer.edit(
+            shred_paths=("/private/user/secret.txt",),
+            check_updates=not self.writer.preferences.check_updates,
+        )
+        self.assertEqual(changes.count(), 0)
+        self.assertTrue(self.writer.flush())
+        self.assertEqual(changes.count(), 6)
+        self.assertEqual(len(model.events), 1)
+        event = model.events[0]
+        self.assertEqual(event.category, "responses")
+        self.assertEqual(len(event.changes), 6)
+        self.assertEqual(
+            [change[2] for change in event.changes[:3]],
+            ["Off", "On", "Off"] if initial else ["On", "Off", "On"],
+        )
+        self.assertEqual(
+            [change[0] for change in event.changes],
+            sorted(change[0] for change in event.changes),
+        )
+        self.assertNotIn("secret", repr(event))
+        self.assertNotIn("/private", repr(event))
+        self.writer.edit(countdown_sound=not initial)
+        self.assertTrue(self.writer.flush())
+        self.assertEqual(changes.count(), 6)
+
+    def test_security_audit_is_separate_and_failed_edits_are_not_logged(
+        self,
+    ) -> None:
+        """
+        Audit policy flags but never publish failed or discarded writes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = ProtectionModel(unified_reactions=True)
+        self.addCleanup(model.close)
+        self.writer.audited.connect(model.record_preference)
+        current = self.writer.preferences
+        self.writer.edit(
+            require_auth=not current.require_auth,
+            require_access_auth=not current.require_access_auth,
+            touch_id=not current.touch_id,
+        )
+        self.assertTrue(self.writer.flush())
+        self.assertEqual(model.events[-1].category, "security")
+        self.assertEqual(len(model.events[-1].changes), 3)
+        self.writer.edit(countdown_volume=50)
+        with (
+            patch.object(self.store, "update", side_effect=OSError()),
+            self.assertLogs("core.storage.preference_writer", level="ERROR"),
+        ):
+            self.assertFalse(self.writer.flush())
+        self.assertEqual(len(model.events), 1)
+        with self.assertRaises(ValueError):
+            model.record_preference("shred_paths", (), model.events[0].time)
 
     def test_countdown_volume_persists_and_can_be_reset(self) -> None:
         """

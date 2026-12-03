@@ -66,6 +66,7 @@ from PySide6.QtWidgets import (
     QListView,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStyle,
     QStyleOptionViewItem,
     QSystemTrayIcon,
@@ -1279,6 +1280,37 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertEqual(
             s.countdown_ring.focusPolicy(), Qt.FocusPolicy.NoFocus
         )
+
+    def test_response_preferences_join_history_without_selected_paths(
+        self,
+    ) -> None:
+        """
+        Connect response controls to grouped, privacy-safe history.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        initial = len(s.model.events)
+        sound = s.countdown_sound.isChecked()
+        for enabled in (not sound, sound, not sound):
+            s.countdown_sound.setChecked(enabled)
+        s.rule_shred.setChecked(not s.rule_shred.isChecked())
+        s.rule_shred_force.setChecked(not s.rule_shred_force.isChecked())
+        self.assertTrue(s.session.preferences.flush())
+        self.assertEqual(len(s.model.events), initial + 1)
+        event = s.model.events[-1]
+        self.assertEqual(event.category, "responses")
+        self.assertEqual(
+            [field for _, field, _ in event.changes[:3]],
+            ["Play countdown sound"] * 3,
+        )
+        self.assertIn("Shred selected files", repr(event.changes))
+        self.assertIn("Close file-blocking apps", repr(event.changes))
+        details = s.event_details(event)
+        self.assertTrue(details)
+        self.assertNotIn("shred_paths", details)
 
     def test_grouped_settings_keep_categories_history_and_time_range(
         self,
@@ -2816,6 +2848,58 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertTrue(
             area.contains(clamp_rect(QRect(-800, -200, 700, 500), area))
         )
+
+    def test_responses_fit_content_and_scroll_on_small_screens(self) -> None:
+        """
+        Fit response controls and retain scrolling on small screens.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        with patch.object(s, "screen") as screen:
+            screen.return_value.availableGeometry.return_value = QRect(
+                0, 0, 1440, 1200
+            )
+            s.move(50, 50)
+            s.reveal_box("responses")
+            box = s.boxes["responses"]
+            scroll = box.findChild(QScrollArea)
+            self.assertIsNotNone(scroll)
+            assert scroll is not None
+            for language in ("en", "de"):
+                s.languages.set_language(language)
+                for sound in (False, True):
+                    with self.subTest(language=language, sound=sound):
+                        s.countdown_sound.setChecked(sound)
+                        s.camera_status.setText("Camera access granted")
+                        s.camera_status.show()
+                        s.notification_status.setText(
+                            "Notification permission granted\n"
+                            "System notification settings"
+                        )
+                        s.notification_status.show()
+                        self.app.processEvents()
+                        s.arrange()
+                        self.app.processEvents()
+                        self.assertEqual(
+                            scroll.verticalScrollBar().maximum(), 0
+                        )
+            screen.return_value.availableGeometry.return_value = QRect(
+                0, 0, 800, 600
+            )
+            s.arrange()
+            self.app.processEvents()
+            self.assertTrue(
+                screen.return_value.availableGeometry().contains(
+                    box.geometry()
+                )
+            )
+            scrollbar = scroll.verticalScrollBar()
+            self.assertGreater(scrollbar.maximum(), 0)
+            scrollbar.setValue(scrollbar.maximum())
+            self.assertEqual(scrollbar.value(), scrollbar.maximum())
 
     def test_dismiss_preserves_live_settings_countdown_and_reopens_compact(
         self,
@@ -7392,7 +7476,13 @@ controller.close()
         self.assertFalse(s.require_defuse_auth.isChecked())
         before = (s.model.rule, list(s.model.events))
         s.require_defuse_auth.setChecked(True)
-        self.assertEqual((s.model.rule, s.model.events), before)
+        self.assertEqual(s.model.rule, before[0])
+        self.assertEqual(s.model.events[:-1], before[1])
+        self.assertEqual(s.model.events[-1].category, "security")
+        self.assertEqual(
+            s.model.events[-1].changes[-1][1:],
+            ("Authentication to defuse", "On"),
+        )
         s.languages.set_language("de")
         self.assertTrue(s.require_defuse_auth.isChecked())
         self.assertEqual(

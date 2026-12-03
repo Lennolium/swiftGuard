@@ -142,6 +142,23 @@ Run regression tests from this directory with
 
 ### Test coverage
 
+History persistence closes asynchronously during normal UI shutdown. At
+interpreter exit, it first retires Qt notifications and then waits at most its
+two-second drain budget, before Qt destroys signal sources. Incomplete draining
+is logged explicitly; the GUI shutdown path never joins the worker.
+
+The local Semgrep worker-environment checks follow the split between
+`worker_with_executable` and `worker_process`: direct command construction must
+clear its environment, and delegation to the factory is checked alongside a
+separate factory rule. These are structural checks, not interprocedural proofs.
+
+Response and authentication preference edits join the existing 60-second
+history groups only after successful persistence. Repeated switch transitions
+retain their original edit times, even when persistence coalesces them into one
+write. Auditing is allowlisted to countdown sound/volume, shredding enablement,
+closing file-blocking apps, and the three authentication switches. Selected
+paths, SMTP fields and unrelated preferences are never included in this audit.
+
 The badge workflow publishes changed coverage and analysis counts through a
 pull request after a successful full CI run on `main`. It validates that only
 the four generated CI marker sections in `README.md` and `README.de.md` changed.

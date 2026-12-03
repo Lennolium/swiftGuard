@@ -17,9 +17,13 @@ __status__ = "Development"
 
 # Imports.
 import sqlite3
+import subprocess
+import sys
+import textwrap
 import unittest
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from threading import Event as ThreadEvent
 from time import monotonic
 from typing import ClassVar
@@ -148,6 +152,131 @@ class HistoryWriterTests(unittest.TestCase):
             writer.start()
             writer.close()
             self.assertTrue(writer.finished.wait(5))
+
+    def test_interpreter_exit_drains_before_qt_teardown(self) -> None:
+        """
+        Finish pending writes before Qt destroys worker signal sources.
+
+        :return: None.
+        :rtype: None
+        """
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                textwrap.dedent(
+                    """
+                    import atexit
+                    from datetime import datetime
+                    from threading import Event as ThreadEvent
+                    from time import sleep
+                    from PySide6.QtCore import QCoreApplication
+                    from core.protection.model import Event
+                    from core.storage.event_store import EventStore
+                    from core.storage.history_writer import (
+                        HistoryWrite, HistoryWriter,
+                    )
+
+                    app = QCoreApplication([])
+                    entered = ThreadEvent()
+                    original = EventStore.save
+                    def delayed_save(store, *args, **kwargs):
+                        entered.set()
+                        sleep(0.1)
+                        return original(store, *args, **kwargs)
+                    EventStore.save = delayed_save
+                    atexit.register(
+                        lambda: print("finished", writer.finished.is_set())
+                    )
+                    writer = HistoryWriter(None, [])
+                    writer.start()
+                    writer.submit(HistoryWrite(
+                        1, Event(datetime.now(), "One", "Fixture",
+                                 "USB", "Observed"), None,
+                    ))
+                    assert entered.wait(5)
+                    """
+                ),
+            ],
+            check=False,
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("finished True", result.stdout)
+        self.assertNotIn("Exception", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_exit_timeout_retires_late_worker_signals(self) -> None:
+        """
+        Bound exit waiting and retire signals before Qt destruction.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from shiboken6 import delete
+
+        writer = HistoryWriter(None, [])
+        writer.DRAIN_SECONDS = 0.01
+        entered, release = ThreadEvent(), ThreadEvent()
+        errors: list[object] = []
+        original_save = EventStore.save
+
+        def delayed_save(
+            store: EventStore,
+            event: Event,
+            pending: Event | None,
+            event_id: int | None = None,
+        ) -> tuple[int, tuple[int, ...]]:
+            """
+            Hold an in-flight write across Qt destruction.
+
+            :return: Persisted row and removed identifiers.
+            :rtype: tuple[int, tuple[int, ...]]
+            """
+
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("Test did not release storage")
+            return original_save(store, event, pending, event_id)
+
+        with (
+            patch.object(EventStore, "save", delayed_save),
+            patch("threading.excepthook", errors.append),
+        ):
+            writer.start()
+            try:
+                writer.submit(
+                    HistoryWrite(
+                        1,
+                        Event(
+                            datetime.now(), "One", "Fixture", "USB", "Observed"
+                        ),
+                        None,
+                    )
+                )
+                self.assertTrue(entered.wait(5))
+                before = monotonic()
+                with self.assertLogs(
+                    "core.storage.history_writer", level="WARNING"
+                ) as logs:
+                    writer._finish_at_exit()
+                self.assertLess(monotonic() - before, 0.5)
+                self.assertTrue(
+                    any("did not finish" in line for line in logs.output)
+                )
+                delete(writer)
+            finally:
+                release.set()
+                writer.close()
+                writer.worker_thread.join(timeout=5)
+            self.assertFalse(writer.worker_thread.is_alive())
+            self.assertTrue(writer.finished.is_set())
+            self.assertEqual(errors, [])
 
     def test_failed_storage_does_not_prevent_defusal_or_next_response(
         self,

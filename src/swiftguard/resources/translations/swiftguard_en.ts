@@ -823,6 +823,22 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Countdown volume</translation>
     </message>
     <message>
+        <source>Security settings changed</source>
+        <translation>Security settings changed</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse</source>
+        <translation>Authentication to defuse</translation>
+    </message>
+    <message>
+        <source>Authentication to open or quit</source>
+        <translation>Authentication to open or quit</translation>
+    </message>
+    <message>
+        <source>Touch ID</source>
+        <translation>Touch ID</translation>
+    </message>
+    <message>
         <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
         <translation>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</translation>
     </message>
@@ -2782,8 +2798,8 @@ and this sensor are active. Replaces approval.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="181"/>
-        <source>2. Click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
-        <translation>2. Click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</translation>
+        <source>2. If swiftGuardhelper is already listed, skip to step 3. Otherwise, click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
+        <translation>2. If swiftGuardhelper is already listed, skip to step 3. Otherwise, click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="219"/>

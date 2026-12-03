@@ -295,9 +295,14 @@ flowchart TD
 
 Approvals are stored separately from event history. USB matching uses observed
 vendor/product and serial when available, independently of bus location.
-Devices without serial numbers are matched by vendor/product only. Bluetooth uses
-the reported address, and Wi-Fi uses the visible exact SSID. None of these
-is a cryptographic authentication of the device or network.
+Devices without serial numbers are matched by vendor/product only. Bluetooth
+approvals match the reported name, address, vendor and product IDs, serial
+number and device type. If those attributes change while a device remains
+connected under the same name and address, swiftGuard reassesses the new
+identity through the normal approval and incident policy; loss of a previous
+dead-man-switch identity is also evaluated. Wi-Fi uses the visible exact SSID.
+These reported attributes are device or network claims, not cryptographic
+authentication, and can be spoofed.
 
 The security-relevant authorities are separate:
 

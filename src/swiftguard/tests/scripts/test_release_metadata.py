@@ -32,6 +32,17 @@ class ReleaseMetadataTests(unittest.TestCase):
     Keep ARM and Intel releases on one persisted build identity.
     """
 
+    def test_repository_headers_match_existing_release_metadata(self) -> None:
+        """
+        Keep new modules compatible with existing-metadata builds.
+
+        :return: None.
+        :rtype: None
+        """
+
+        root = Path(__file__).resolve().parents[2]
+        verify_metadata_headers(root, read_metadata(root))
+
     def setUp(self) -> None:
         """
         Create first-party headers and excluded dependency fixtures.

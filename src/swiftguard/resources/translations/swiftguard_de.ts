@@ -823,6 +823,22 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Countdown-Lautstärke</translation>
     </message>
     <message>
+        <source>Security settings changed</source>
+        <translation>Sicherheitseinstellungen geändert</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse</source>
+        <translation>Authentifizierung zum Entschärfen</translation>
+    </message>
+    <message>
+        <source>Authentication to open or quit</source>
+        <translation>Authentifizierung beim Öffnen oder Beenden</translation>
+    </message>
+    <message>
+        <source>Touch ID</source>
+        <translation>Touch ID</translation>
+    </message>
+    <message>
         <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
         <translation>Ändert Lautstärke und Stummschaltung vorübergehend für alle Tonausgaben. Änderungen gelten ab dem nächsten Countdown.</translation>
     </message>
@@ -2782,8 +2798,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="181"/>
-        <source>2. Click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
-        <translation>2. Klicke auf +, drücke Umschalt (⇧)-Befehl (⌘)-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
+        <source>2. If swiftGuardhelper is already listed, skip to step 3. Otherwise, click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
+        <translation>2. Falls swiftGuardhelper bereits aufgelistet ist, gehe zu Schritt 3. Andernfalls klicke auf +, drücke Umschalt (⇧)-Befehl (⌘)-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="219"/>

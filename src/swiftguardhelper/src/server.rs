@@ -65,8 +65,7 @@ fn runtime(
     policy: &Policy,
     privileged: bool,
 ) -> Result<(Runtime, UnixListener, Journal)> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let owner = unsafe { libc::geteuid() };
+    let owner = rustix::process::geteuid().as_raw();
     let directory = runtime_directory(path, privileged, owner)?;
     let lock = runtime_lock(&directory, owner)?;
     let state = runtime_state(&directory, privileged)?;
@@ -762,8 +761,7 @@ fn encode_response(request: &Request, response: &Response) -> Result<Vec<u8>> {
 /// Rejects missing or unsafe trust pins, invalid installed code or ineligible sessions.
 /// Production mode never falls back to same-user development trust.
 pub fn serve_production() -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
     let trust = crate::trust::Trust::load()?;
@@ -819,8 +817,7 @@ fn wait_for_approved_console(
 /// Returns an error when there is no eligible local console user or startup fails.
 #[cfg(feature = "development-service")]
 pub fn serve_development() -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
     let session = crate::session::runtime_identity()?;
@@ -833,8 +830,7 @@ pub fn serve_development() -> Result<()> {
 /// # Errors
 /// Returns an error for root execution, an invalid policy, or service failures.
 pub fn serve(policy: Policy, directory: &Path) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if uid == 0 || policy.uid != uid {
         return Err(Error::Denied);
     }
@@ -878,8 +874,7 @@ fn run(
 
 /// Validate the privilege mode and immutable service policy.
 fn validate_runtime_policy(policy: Policy, privileged: bool) -> Result<ValidatedPolicy> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if privileged != (uid == 0) {
         return Err(Error::Denied);
     }
@@ -1058,8 +1053,10 @@ mod tests {
 
     /// Construct a bounded development policy for the current unprivileged user.
     fn simulation_policy(directory: &Path, allow_shutdown: bool) -> Policy {
-        // SAFETY: Identity queries have no preconditions or side effects.
-        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(uid, 0, "Never run the test suite as root");
         Policy {
             version: 1,

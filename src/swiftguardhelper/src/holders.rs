@@ -247,8 +247,7 @@ pub fn terminate(
     excluded: &HashSet<i32>,
     deadline: Instant,
 ) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if uid == 0 || unsafe { libc::geteuid() } != uid {
+    if uid == 0 || rustix::process::geteuid().as_raw() != uid {
         return Err(Error::Denied);
     }
     require_deadline(deadline)?;
@@ -516,8 +515,7 @@ mod tests {
     impl Fixture {
         /// Build and start the holder, waiting until it has opened the file.
         fn new() -> Self {
-            // SAFETY: geteuid has no preconditions or side effects.
-            let uid = unsafe { libc::geteuid() };
+            let uid = rustix::process::geteuid().as_raw();
             assert_ne!(uid, 0, "Never run process termination tests as root");
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
@@ -655,8 +653,7 @@ mod tests {
         ))
         .unwrap();
         policy.uid = fixture.uid;
-        // SAFETY: getegid has no preconditions or side effects.
-        policy.gid = unsafe { libc::getegid() };
+        policy.gid = rustix::process::getegid().as_raw();
         policy.filesystem_roots = vec![fixture.directory.path().to_owned()];
         policy.action_timeout_seconds = 5;
         let other = fixture.directory.path().join("other");

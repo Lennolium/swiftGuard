@@ -16,6 +16,7 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import atexit
 import logging
 import sqlite3
 from collections import deque
@@ -87,6 +88,7 @@ class HistoryWriter(QObject):
         self._closing = False
         self._close_deadline = float("inf")
         self._failed = False
+        self._retired = False
         self.idle = ThreadEvent()
         self.idle.set()
         self.finished = ThreadEvent()
@@ -102,6 +104,7 @@ class HistoryWriter(QObject):
         :rtype: None
         """
 
+        atexit.register(self._finish_at_exit)
         self.worker_thread.start()
 
     def submit(self, write: HistoryWrite) -> None:
@@ -203,7 +206,11 @@ class HistoryWriter(QObject):
                 )
                 for key in discarded:
                     del mapped[key]
-                self.committed.emit(write.identifier, removed_snapshots)
+                with self._condition:
+                    if not self._retired:
+                        self.committed.emit(
+                            write.identifier, removed_snapshots
+                        )
         except (
             OSError,
             sqlite3.Error,
@@ -217,10 +224,33 @@ class HistoryWriter(QObject):
                 self._queue.clear()
             reason = type(error).__name__
             LOGGER.error(f"History persistence failed: reason={reason}")
-            self.failed.emit(reason)
+            with self._condition:
+                if not self._retired:
+                    self.failed.emit(reason)
         finally:
             if store is not None:
                 store.close()
             self.idle.set()
+            with self._condition:
+                if not self._retired:
+                    self.stopped.emit()
             self.finished.set()
-            self.stopped.emit()
+            atexit.unregister(self._finish_at_exit)
+
+    def _finish_at_exit(self) -> None:
+        """
+        Retire Qt notifications before bounded exit-only draining.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with self._condition:
+            self._retired = True
+        self.close()
+        self.worker_thread.join(timeout=self.DRAIN_SECONDS)
+        if self.worker_thread.is_alive():
+            LOGGER.error(
+                "History worker did not finish before interpreter shutdown; "
+                "durability not guaranteed"
+            )

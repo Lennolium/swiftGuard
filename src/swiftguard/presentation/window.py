@@ -1630,9 +1630,23 @@ class SwiftGuardWindow(Box):
                 if not box.isVisible() and key not in opening:
                     continue
                 top = self.geometry().bottom() + 2
+                preferred_height = box.sizeHint().height()
+                if key == "responses":
+                    scroll = box.findChild(QScrollArea)
+                    if (
+                        scroll is not None
+                        and (content := scroll.widget()) is not None
+                    ):
+                        preferred_height += (
+                            content.sizeHint().height()
+                            + 2 * scroll.frameWidth()
+                            - scroll.sizeHint().height()
+                        )
                 height = min(
-                    box.sizeHint().height()
+                    preferred_height
                     if key in ("about", "sensors")
+                    else max(440, preferred_height)
+                    if key == "responses"
                     else 500
                     if key in ("events", "devices")
                     else 440,

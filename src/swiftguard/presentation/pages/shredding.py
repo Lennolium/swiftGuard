@@ -180,7 +180,9 @@ class FullDiskAccessDialog(QDialog):
             caption(
                 QT_TRANSLATE_NOOP(
                     "swiftGuard",
-                    "2. Click +, then press Shift (⇧)-Command (⌘)-G and paste "
+                    "2. If swiftGuardhelper is already listed, "
+                    "skip to step 3. Otherwise, click +, then press "
+                    "Shift (⇧)-Command (⌘)-G and paste "
                     "this path to add the helper.",
                 )
             )

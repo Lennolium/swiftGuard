@@ -6,7 +6,7 @@ use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::ffi::{CStr, CString, OsStr, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -231,38 +231,14 @@ fn names_checked(
     limit: usize,
     verification: Option<&Verification<'_>>,
 ) -> Result<Vec<OsString>> {
-    let directory = open_directory_stream(directory)?;
-    read_directory_entries(&directory, limit, verification)
-}
-
-/// Own a directory stream and its descriptor after successful `fdopendir`.
-struct DirectoryStream(*mut libc::DIR);
-
-impl Drop for DirectoryStream {
-    /// Close the directory stream and its owned descriptor.
-    fn drop(&mut self) {
-        // SAFETY: This unique DIR pointer came from a successful fdopendir.
-        unsafe {
-            libc::closedir(self.0);
-        }
-    }
-}
-
-/// Duplicate a directory descriptor and transfer that duplicate to `fdopendir`.
-fn open_directory_stream(directory: &File) -> Result<DirectoryStream> {
-    let duplicate = directory.try_clone()?;
-    // SAFETY: fdopendir takes ownership only on success; forget is used only then.
-    let raw = unsafe { libc::fdopendir(duplicate.as_raw_fd()) };
-    if raw.is_null() {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    std::mem::forget(duplicate);
-    Ok(DirectoryStream(raw))
+    let mut directory =
+        rustix::fs::Dir::new(directory.try_clone()?).map_err(std::io::Error::from)?;
+    read_directory_entries(&mut directory, limit, verification)
 }
 
 /// Consume directory entries until EOF, cancellation, error or the supplied bound.
 fn read_directory_entries(
-    directory: &DirectoryStream,
+    directory: &mut rustix::fs::Dir,
     limit: usize,
     verification: Option<&Verification<'_>>,
 ) -> Result<Vec<OsString>> {
@@ -271,21 +247,11 @@ fn read_directory_entries(
         if let Some(verification) = verification {
             verification.check()?;
         }
-        // SAFETY: __error returns the calling thread's errno location on macOS.
-        unsafe {
-            *libc::__error() = 0;
-        }
-        // SAFETY: DIR is live; entry is consumed before calling readdir again.
-        let entry = unsafe { libc::readdir(directory.0) };
-        if entry.is_null() {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() != Some(0) {
-                return Err(error.into());
-            }
+        let Some(entry) = directory.read() else {
             break;
-        }
-        // SAFETY: readdir provides a NUL-terminated d_name for a non-null entry.
-        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+        };
+        let entry = entry.map_err(std::io::Error::from)?;
+        let name = entry.file_name().to_bytes();
         if name != b"." && name != b".." {
             if entries.len() >= limit {
                 return Err(Error::Capacity);
@@ -501,8 +467,17 @@ impl Plan<'_> {
                 return Err(Error::Denied);
             }
             if self.lock
-                && rustix::fs::flock(&writable, FlockOperation::NonBlockingLockExclusive).is_err()
+                && let Err(error) =
+                    rustix::fs::flock(&writable, FlockOperation::NonBlockingLockExclusive)
             {
+                let source = std::io::Error::from(error);
+                logging::event(&format!(
+                    "filesystem_lock_failed operation=exclusive_nonblocking errno={} \
+                         io_kind={:?} lock_conflict={}",
+                    source.raw_os_error().unwrap_or(0),
+                    source.kind(),
+                    source.kind() == std::io::ErrorKind::WouldBlock
+                ));
                 return Err(Error::Busy);
             }
             let bytes = self
@@ -1440,6 +1415,34 @@ mod tests {
         assert_eq!(names(&descriptor, 1).unwrap(), vec![OsString::from("one")]);
     }
 
+    /// Enumeration remains bound to the open directory after its path is replaced.
+    #[test]
+    fn directory_enumeration_uses_open_descriptor_after_rename() {
+        let parent = tempfile::tempdir_in("target").unwrap();
+        let original = parent.path().join("original");
+        let moved = parent.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        std::fs::write(original.join("old"), b"fixture").unwrap();
+        let descriptor = File::open(&original).unwrap();
+        std::fs::rename(&original, &moved).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        std::fs::write(original.join("replacement"), b"fixture").unwrap();
+        assert_eq!(names(&descriptor, 1).unwrap(), vec![OsString::from("old")]);
+    }
+
+    /// A failed stream creation must leave the caller's file descriptor usable.
+    #[test]
+    fn directory_enumeration_rejects_regular_file_without_closing_caller() {
+        let parent = tempfile::tempdir_in("target").unwrap();
+        let path = parent.path().join("file");
+        std::fs::write(&path, b"fixture").unwrap();
+        let file = File::open(path).unwrap();
+        for _ in 0..64 {
+            assert!(names(&file, 1).is_err());
+            assert_eq!(file.metadata().unwrap().len(), 7);
+        }
+    }
+
     /// Recovery reports a name conflict without replacing either file.
     #[test]
     fn explicit_quarantine_recovery_reports_conflicts_without_replacement() {
@@ -1460,8 +1463,10 @@ mod tests {
             "../tests/fixtures/development-policy.test.json"
         ))
         .unwrap();
-        // SAFETY: Identity queries have no preconditions or side effects.
-        (policy.uid, policy.gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        (policy.uid, policy.gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(policy.uid, 0, "Never run filesystem tests as root");
         policy.filesystem_roots = vec![directory.path().to_owned()];
         let path = directory.path().join("selected");

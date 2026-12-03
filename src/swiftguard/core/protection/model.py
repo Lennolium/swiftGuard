@@ -1089,6 +1089,35 @@ class ProtectionModel(QObject):
             and device.connected
             and name not in self.simulation_devices
         }
+        connected_now = {
+            name for name, device in current.items() if device.connected
+        }
+        replacements: set[str] = set()
+        if sensor == "Bluetooth":
+            from core.storage.preferences import same_approval
+
+            replacements = {
+                name
+                for name in previous & connected_now
+                if self.devices[name].identity != current[name].identity
+                and not same_approval(
+                    self.devices[name].identity, current[name].identity
+                )
+            }
+        if record_changes and sensor in self.observation_baselines:
+            for name in sorted(replacements & self.dead_man_switches):
+                old = self.devices[name]
+                self.devices[name] = replace(old, connected=False)
+                self.handle_change(
+                    QT_TRANSLATE_NOOP(
+                        "swiftGuard", "Dead-man switch disconnected"
+                    ),
+                    old.display_name
+                    + " · "
+                    + QT_TRANSLATE_NOOP("swiftGuard", "Dead-man switch"),
+                    sensor,
+                    device=name,
+                )
         updated = {
             name: (
                 replace(device, connected=False)
@@ -1100,6 +1129,9 @@ class ProtectionModel(QObject):
         }
         updated.update(current)
         self.devices = updated
+        if self.configuration_store is None:
+            self.trusted.difference_update(replacements)
+            self.dead_man_switches.difference_update(replacements)
         self.refresh_approvals()
         self.observation_failures.discard(sensor)
         self.observation_messages[sensor] = (
@@ -1107,12 +1139,9 @@ class ProtectionModel(QObject):
             if sensor == "USB"
             else QT_TRANSLATE_NOOP("swiftGuard", "Observation only")
         )
-        connected_now = {
-            name for name, device in current.items() if device.connected
-        }
         if record_changes:
             transitions = sorted(
-                previous ^ connected_now
+                (previous ^ connected_now) | replacements
                 if sensor in self.observation_baselines
                 else connected_now - self.trusted - self.dead_man_switches
             )
@@ -1528,12 +1557,77 @@ class ProtectionModel(QObject):
                 QT_TRANSLATE_NOOP("swiftGuard", "Rule updated"), self.rule.name
             )
 
+    def record_preference(
+        self, name: str, value: object, timestamp: datetime
+    ) -> None:
+        """
+        Record only approved non-sensitive preference changes.
+
+        :param name: Allowlisted preference field.
+        :param value: Boolean switch or countdown volume.
+        :param timestamp: Time of the accepted user edit.
+        :return: None.
+        :rtype: None
+        """
+
+        response_labels = {
+            "shred_enabled": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Shred selected files"
+            ),
+            "shred_force": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Close file-blocking apps"
+            ),
+            "countdown_sound": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Play countdown sound"
+            ),
+            "countdown_volume": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Countdown volume"
+            ),
+        }
+        security_labels = {
+            "require_auth": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authentication to defuse"
+            ),
+            "require_access_auth": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authentication to open or quit"
+            ),
+            "touch_id": QT_TRANSLATE_NOOP("swiftGuard", "Touch ID"),
+        }
+        if name not in response_labels and name not in security_labels:
+            raise ValueError("Unsupported audited preference")
+        if name == "countdown_volume":
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= 100
+            ):
+                raise ValueError("Invalid audited countdown volume")
+            description = (
+                QT_TRANSLATE_NOOP("swiftGuard", "Keep system volume")
+                if value is None
+                else f"{value}%"
+            )
+        else:
+            if type(value) is not bool:
+                raise TypeError("Invalid audited preference switch")
+            description = (
+                QT_TRANSLATE_NOOP("swiftGuard", "On")
+                if value
+                else QT_TRANSLATE_NOOP("swiftGuard", "Off")
+            )
+        self.record_setting(
+            "responses" if name in response_labels else "security",
+            (response_labels | security_labels)[name],
+            description,
+            timestamp=timestamp,
+        )
+
     def record_setting(
         self,
-        category: Literal["responses", "sensors", "approvals"],
+        category: Literal["responses", "sensors", "approvals", "security"],
         field: str,
         value: str,
         device: str | None = None,
+        *,
+        timestamp: datetime | None = None,
     ) -> None:
         """
         Append or merge a settings edit into a matching 60-second
@@ -1545,9 +1639,9 @@ class ProtectionModel(QObject):
         event instead of growing indefinitely; both rows remain subject
         to 30-day/5,000-event retention.
 
-        :param category: One of ``responses``, ``sensors``, or
-            ``approvals``.
-        :type category: Literal["responses", "sensors", "approvals"]
+        :param category: Response, sensor, approval or security group.
+        :type category: Literal["responses", "sensors", "approvals",
+            "security"]
         :param field: Canonical name of the edited setting.
         :type field: str
         :param value: Displayable canonical value of the setting.
@@ -1555,11 +1649,13 @@ class ProtectionModel(QObject):
         :param device: Device identity for approval edits, otherwise
             absent.
         :type device: str or None
+        :param timestamp: Original time of the persisted edit.
+        :type timestamp: datetime or None
         :return: None.
         :rtype: None
         """
 
-        now = datetime.now()
+        now = timestamp if timestamp is not None else datetime.now()
         # End bursts after 60 seconds or a non-settings event.
         index: int | None = None
         for candidate in reversed(range(len(self.events))):
@@ -1583,6 +1679,9 @@ class ProtectionModel(QObject):
             "sensors": QT_TRANSLATE_NOOP("swiftGuard", "Sensors changed"),
             "approvals": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Device approval changed"
+            ),
+            "security": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Security settings changed"
             ),
         }[category]
         if index is None:
