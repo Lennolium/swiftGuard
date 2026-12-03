@@ -185,6 +185,7 @@ inside the explicitly trusted development UID are outside this boundary. There
 is no TCP listener or plaintext/key fallback.
 
 <a id="commands-and-deliberate-corrections"></a>
+
 ## Commands and filesystem behavior
 
 | Command | Behavior |
@@ -636,9 +637,9 @@ passing in another terminal does not establish that the original issue is fixed.
 
 Canonical locations:
 
-* App: `/Library/Application Support/dev.lennolium.swiftguard/swiftGuard.app`
-* Helper: `/Library/PrivilegedHelperTools/swiftGuardhelper`
-* Trust: `/Library/Application Support/dev.lennolium.swiftguard/production-trust.json`
+- App: `/Library/Application Support/dev.lennolium.swiftguard/swiftGuard.app`
+- Helper: `/Library/PrivilegedHelperTools/swiftGuardhelper`
+- Trust: `/Library/Application Support/dev.lennolium.swiftguard/production-trust.json`
 
 `/Applications` is commonly group-admin-writable and therefore is intentionally
 not the canonical trusted location. The installer does not chmod system-wide
@@ -891,12 +892,12 @@ are in `tests/fixtures/request-signing.json`; they contain no production key.
 
 Outcomes distinguish:
 
-* `completed`: the helper/worker finished the operation.
-* `submitted`: the power command returned success, **not proof** that power-off
+- `completed`: the helper/worker finished the operation.
+- `submitted`: the power command returned success, **not proof** that power-off
   or sleep occurred. A sleeping host may not deliver a reply until resume.
-* `simulated`: execution was not attempted.
-* `failed`: a request/policy/transport prerequisite failed.
-* `unknown`: action may be partial, timed out, or the ID was previously used.
+- `simulated`: execution was not attempted.
+- `failed`: a request/policy/transport prerequisite failed.
+- `unknown`: action may be partial, timed out, or the ID was previously used.
 
 IDs for `SHUTDOWN`, `HIBERNATE`, `SHRED`, and `EXIT` are durably reserved
 **before** dispatch. Reservations survive restarts. `PERMISSIONS` and

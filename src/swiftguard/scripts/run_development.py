@@ -69,6 +69,26 @@ def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
         shutil.copy2(source, target)
         changed = True
     target.chmod(0o700)
+    if _update_metadata(contents, config, digest):
+        changed = True
+    if _update_environment_links(contents, prefix):
+        changed = True
+    _sign_or_verify(bundle, changed)
+    return target
+
+
+def _update_metadata(contents: Path, config: Path, digest: bytes) -> bool:
+    """
+    Write changed development bundle metadata before signing.
+
+    :param contents: Bundle contents directory.
+    :param config: Virtual environment configuration file.
+    :param digest: Interpreter fingerprint in ASCII hex.
+    :return: Whether any file was updated.
+    :rtype: bool
+    """
+
+    changed = False
     for relative, payload in (
         ("Resources/pyvenv.cfg", config.read_bytes()),
         ("Resources/interpreter.sha256", digest),
@@ -128,6 +148,20 @@ def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
             path.write_bytes(payload)
             path.chmod(0o600)
             changed = True
+    return changed
+
+
+def _update_environment_links(contents: Path, prefix: Path) -> bool:
+    """
+    Point the bundle at the development environment's libraries.
+
+    :param contents: Bundle contents directory.
+    :param prefix: Virtual environment root.
+    :return: Whether a link was changed.
+    :rtype: bool
+    """
+
+    changed = False
     libraries = contents / "lib"
     expected = (prefix / "lib").resolve(strict=True)
     if libraries.is_symlink():
@@ -145,6 +179,20 @@ def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
             alias.unlink()
         alias.symlink_to("Resources/pyvenv.cfg")
         changed = True
+    return changed
+
+
+def _sign_or_verify(bundle: Path, changed: bool) -> None:
+    """
+    Sign a changed development bundle or verify an unchanged one.
+
+    :param bundle: Development application bundle.
+    :param changed: Whether an input to signing was modified.
+    :return: None.
+    :rtype: None
+    :raises subprocess.CalledProcessError: If codesign rejects it.
+    """
+
     if changed:
         subprocess.run(  # noqa: S603 -- Fixed codesign; owned dev bundle.
             [
@@ -162,7 +210,6 @@ def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
         subprocess.run(  # noqa: S603 -- Fixed codesign; owned dev bundle.
             ["/usr/bin/codesign", "--verify", str(bundle)], check=True
         )
-    return target
 
 
 def run_child(

@@ -49,7 +49,37 @@ from presentation.styling.icons import icon_pixmap
 from presentation.styling.themes import THEMES
 
 if TYPE_CHECKING:
+    from presentation.styling.themes import Theme
     from presentation.window import SwiftGuardWindow
+
+
+def _event_palette(event: Event, theme: Theme) -> tuple[bool, str, str]:
+    """
+    Resolve reaction styling independently of selection and expansion.
+
+    :param event: History entry to render.
+    :param theme: Active palette.
+    :return: Reaction flag, background color and foreground accent.
+    :rtype: tuple[bool, str, str]
+    """
+
+    tone = event_tone(event)
+    reaction = event.title.startswith("Demo response:") or event.title in (
+        "Local protection response",
+        "Protection response",
+        "Shredding response",
+        "Live developer response",
+        "Live developer shredding",
+    )
+    if tone == "alarm":
+        background = "#3b252b" if theme.dark else "#fff2f1"
+        color = "#c45656"
+    elif tone == "defused":
+        background = "#20382f" if theme.dark else "#edf7f0"
+        color = "#398160"
+    else:
+        background, color = theme.card, theme.accent
+    return reaction, theme.card if reaction else background, color
 
 
 class EventDelegate(QStyledItemDelegate):
@@ -97,38 +127,15 @@ class EventDelegate(QStyledItemDelegate):
         event: Event = index.data(Qt.ItemDataRole.UserRole)
         rect = QRectF(option.rect).adjusted(1, 3, -1, -3)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        border = QColor(theme.accent if hovered else theme.line)
-        border.setAlpha(150 if hovered else 180)
-        painter.setPen(QPen(border, 1.2 if hovered else 0.7))
-        tone = event_tone(event)
-        reaction = event.title.startswith("Demo response:") or (
-            event.title
-            in (
-                "Local protection response",
-                "Protection response",
-                "Shredding response",
-                "Live developer response",
-                "Live developer shredding",
-            )
-        )
-        background = (
-            theme.card
-            if reaction
-            else ("#3b252b" if theme.dark else "#fff2f1")
-            if tone == "alarm"
-            else ("#20382f" if theme.dark else "#edf7f0")
-            if tone == "defused"
-            else theme.card
-        )
+        if hovered:
+            border, alpha, width = QColor(theme.accent), 150, 1.2
+        else:
+            border, alpha, width = QColor(theme.line), 180, 0.7
+        border.setAlpha(alpha)
+        painter.setPen(QPen(border, width))
+        reaction, background, color = _event_palette(event, theme)
         painter.setBrush(QColor(background))
         painter.drawRoundedRect(rect, 13, 13)
-        color = (
-            "#c45656"
-            if tone == "alarm"
-            else "#398160"
-            if (tone == "defused")
-            else theme.accent
-        )
         symbol = {
             "USB": "usb",
             "Bluetooth": "bluetooth",

@@ -73,6 +73,13 @@ class DevelopmentStarterTests(unittest.TestCase):
                     ],
                     check=True,
                 )
+                executable.write_bytes(b"changed interpreter fixture")
+                run.reset_mock()
+                run.side_effect = subprocess.CalledProcessError(1, "codesign")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_bundle(root, executable, prefix)
+                self.assertEqual(run.call_args.args[0], arguments)
+                self.assertEqual(target.read_bytes(), executable.read_bytes())
 
     def test_exit_status_and_signal_handler_restoration(self) -> None:
         """

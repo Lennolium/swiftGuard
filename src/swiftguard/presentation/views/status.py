@@ -382,6 +382,39 @@ def _render_incident(
     window.message_box.setVisible(
         alarm or critical or defused or window.model.response_unacknowledged
     )
+    _render_incident_message(window, alarm, critical)
+    background, message_color = (
+        ("#f9e6db", "#8e4027")
+        if alarm
+        else ("#f9e5e5", "#9c3333")
+        if critical
+        else ("#e6f1e9", "#2f6150")
+    )
+    window.message_box.setStyleSheet(
+        style("incident-banner", background=background)
+    )
+    window.alarm_message.setStyleSheet(
+        style("incident-message", color=message_color)
+    )
+    window.outcome_ack.setIcon(icon("close", message_color, 15))
+    window.outcome_ack.setVisible(
+        critical or defused or window.model.response_unacknowledged
+    )
+
+
+def _render_incident_message(
+    window: SwiftGuardWindow, alarm: bool, critical: bool
+) -> None:
+    """
+    Show the trigger, expired response or defused outcome.
+
+    :param window: Window displaying the incident.
+    :param alarm: Whether the countdown is active.
+    :param critical: Whether to include the local response outcome.
+    :return: None.
+    :rtype: None
+    """
+
     device_name = interface_text(
         window.model.active_device or window.model.active_rule.sensor
     )
@@ -412,23 +445,6 @@ def _render_incident(
             f"{window.alarm_message.text()} "
             f"· {display(window.model.local_response_text)}"
         )
-    background, message_color = (
-        ("#f9e6db", "#8e4027")
-        if alarm
-        else ("#f9e5e5", "#9c3333")
-        if critical
-        else ("#e6f1e9", "#2f6150")
-    )
-    window.message_box.setStyleSheet(
-        style("incident-banner", background=background)
-    )
-    window.alarm_message.setStyleSheet(
-        style("incident-message", color=message_color)
-    )
-    window.outcome_ack.setIcon(icon("close", message_color, 15))
-    window.outcome_ack.setVisible(
-        critical or defused or window.model.response_unacknowledged
-    )
 
 
 def _render_rule_summary(window: SwiftGuardWindow) -> None:
