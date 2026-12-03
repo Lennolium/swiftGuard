@@ -1573,14 +1573,7 @@ def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
         or getattr(window, "_resources_closed", False)
     ):
         return
-    if any(not Path(path).is_absolute() or "\x00" in path for path in paths):
-        logging.getLogger(__name__).error("Invalid shredding picker result")
-        window.shred_error.setText(
-            translate(
-                "swiftGuard", "Select files or folders using an absolute path."
-            )
-        )
-        reveal_notice(window.shred_error, True)
+    if not picker_paths_valid(window, paths):
         return
     candidates = tuple(
         path for path in dict.fromkeys(paths) if path not in window.shred_paths
@@ -1606,6 +1599,30 @@ def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
         permissions_received(
             window, window.shred_paths, (), candidates, "unavailable"
         )
+
+
+def picker_paths_valid(window: SwiftGuardWindow, paths: list[str]) -> bool:
+    """
+    Reject malformed picker results before contacting the helper.
+
+    :param window: Controller receiving validation errors.
+    :type window: SwiftGuardWindow
+    :param paths: Candidate paths supplied by the picker.
+    :type paths: list[str]
+    :return: Whether every path is absolute and contains no NUL.
+    :rtype: bool
+    """
+
+    if all(Path(path).is_absolute() and "\x00" not in path for path in paths):
+        return True
+    logging.getLogger(__name__).error("Invalid shredding picker result")
+    window.shred_error.setText(
+        translate(
+            "swiftGuard", "Select files or folders using an absolute path."
+        )
+    )
+    reveal_notice(window.shred_error, True)
+    return False
 
 
 def permissions_received(
@@ -1662,91 +1679,103 @@ def permissions_received(
     ):
         return
     if rejected:
-        logging.getLogger(__name__).warning(
-            f"Shredding additions rejected: count={len(rejected)} "
-            f"category={reason}"
-        )
-        if reason == "timeout":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The permission check timed out "
-                "after 2 minutes. Confirm the macOS access request, then "
-                "select the targets again.",
-            )
-        elif reason == "file_busy":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. A selected file is locked by "
-                "another process. Close the file in that app, then click "
-                "Add files or Add folder to select it again.",
-            )
-        elif reason == "busy":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The helper is busy or the "
-                "check was interrupted to give an alarm action priority. "
-                "Select the targets again when it has finished.",
-            )
-        elif reason == "size_limit":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The combined size of the "
-                "selected files and folders exceeds 1 GiB.",
-            )
-        elif reason == "entry_limit":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The selection contains more "
-                "than 256 files and folders (including nested entries).",
-            )
-        elif reason == "depth_limit":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. A selected folder is nested "
-                "more than 64 levels deep.",
-            )
-        elif reason == "path_limit":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. You can select at most "
-                "32 top-level files or folders.",
-            )
-        elif reason == "capacity":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The selection exceeds the "
-                "helper's safety limits.",
-            )
-        elif reason == "io_error":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The helper could not access "
-                "the filesystem. Check that the targets are available, "
-                "then select them again.",
-            )
-        elif reason == "unsupported":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Nothing added: update the installed helper to support "
-                "permission checks that give alarm actions priority.",
-            )
-        elif reason == "unavailable":
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Nothing added: the helper could not confirm deletion "
-                "permissions. Check the helper connection and try again.",
-            )
-        else:
-            text = QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Targets not added: {count}. The helper rejected the "
-                "selection. Check access rights, links and safety limits.",
-            )
-        window.shred_error.setText(
-            translate("swiftGuard", text).format(count=len(rejected))
-        )
-        window.shred_error.setToolTip("\n".join(rejected))
-        reveal_notice(window.shred_error, True)
+        show_permission_rejections(window, rejected, reason)
+
+
+def show_permission_rejections(
+    window: SwiftGuardWindow, rejected: tuple[str, ...], reason: str
+) -> None:
+    """
+    Present helper rejection categories without exposing raw errors.
+
+    :param window: Controller receiving the rejection notice.
+    :type window: SwiftGuardWindow
+    :param rejected: Targets that were not approved.
+    :type rejected: tuple[str, ...]
+    :param reason: Sanitized rejection category.
+    :type reason: str
+    :return: None.
+    :rtype: None
+    """
+
+    logging.getLogger(__name__).warning(
+        f"Shredding additions rejected: count={len(rejected)} "
+        f"category={reason}"
+    )
+    messages = {
+        "timeout": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The permission check timed out "
+            "after 2 minutes. Confirm the macOS access request, then "
+            "select the targets again.",
+        ),
+        "file_busy": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. A selected file is locked by "
+            "another process. Close the file in that app, then click "
+            "Add files or Add folder to select it again.",
+        ),
+        "busy": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The helper is busy or the "
+            "check was interrupted to give an alarm action priority. "
+            "Select the targets again when it has finished.",
+        ),
+        "size_limit": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The combined size of the "
+            "selected files and folders exceeds 1 GiB.",
+        ),
+        "entry_limit": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The selection contains more "
+            "than 256 files and folders (including nested entries).",
+        ),
+        "depth_limit": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. A selected folder is nested "
+            "more than 64 levels deep.",
+        ),
+        "path_limit": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. You can select at most "
+            "32 top-level files or folders.",
+        ),
+        "capacity": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The selection exceeds the "
+            "helper's safety limits.",
+        ),
+        "io_error": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The helper could not access "
+            "the filesystem. Check that the targets are available, "
+            "then select them again.",
+        ),
+        "unsupported": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Nothing added: update the installed helper to support "
+            "permission checks that give alarm actions priority.",
+        ),
+        "unavailable": QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Nothing added: the helper could not confirm deletion "
+            "permissions. Check the helper connection and try again.",
+        ),
+    }
+    text = messages.get(
+        reason,
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Targets not added: {count}. The helper rejected the "
+            "selection. Check access rights, links and safety limits.",
+        ),
+    )
+    window.shred_error.setText(
+        translate("swiftGuard", text).format(count=len(rejected))
+    )
+    window.shred_error.setToolTip("\n".join(rejected))
+    reveal_notice(window.shred_error, True)
 
 
 def choose_files(window: SwiftGuardWindow) -> None:

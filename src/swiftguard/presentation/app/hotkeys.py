@@ -169,17 +169,7 @@ class GlobalHotkeys(QObject):
             self.errors[action] = "duplicate"
             self.changed.emit()
             return False
-        registered = self._registered.get(action, "")
-        if (
-            (not shortcut and not registered)
-            or (
-                shortcut
-                and registered
-                and shortcut_parts(shortcut) == shortcut_parts(registered)
-            )
-        ) and registered == getattr(
-            self.writer.preferences, f"hotkey_{action}"
-        ):
+        if self._selection_unchanged(action, shortcut):
             self.errors.pop(action, None)
             self.changed.emit()
             return True
@@ -194,6 +184,50 @@ class GlobalHotkeys(QObject):
                 LOGGER.warning("Global hotkey registration failed")
                 self.changed.emit()
                 return False
+        return self._commit_registration(action, shortcut, new_handle)
+
+    def _selection_unchanged(self, action: Action, shortcut: str) -> bool:
+        """
+        Compare the candidate with the registered and persisted choice.
+
+        :param action: Model operation being configured.
+        :type action: Action
+        :param shortcut: Candidate key chord, or empty to disable.
+        :type shortcut: str
+        :return: Whether registration and persistence already agree.
+        :rtype: bool
+        """
+
+        registered = self._registered.get(action, "")
+        return bool(
+            (
+                (not shortcut and not registered)
+                or (
+                    shortcut
+                    and registered
+                    and shortcut_parts(shortcut) == shortcut_parts(registered)
+                )
+            )
+            and registered
+            == getattr(self.writer.preferences, f"hotkey_{action}")
+        )
+
+    def _commit_registration(
+        self, action: Action, shortcut: str, new_handle: object | None
+    ) -> bool:
+        """
+        Persist a registered choice before retiring its predecessor.
+
+        :param action: Model operation being configured.
+        :type action: Action
+        :param shortcut: Candidate key chord, or empty to disable.
+        :type shortcut: str
+        :param new_handle: Candidate native registration, if any.
+        :type new_handle: object or None
+        :return: Whether persistence succeeded.
+        :rtype: bool
+        """
+
         if action == "defuse":
             self.writer.edit(hotkey_defuse=shortcut)
         else:

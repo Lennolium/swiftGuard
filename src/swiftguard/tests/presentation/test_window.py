@@ -1395,6 +1395,47 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.search.setText("Defuse period")
         self.assertEqual(len(s.rows), 1)
 
+    def test_event_details_distinguishes_group_and_response_snapshots(
+        self,
+    ) -> None:
+        """
+        Preserve grouped approval and response snapshot formatting.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        source = s.model.events[0]
+        approval = replace(
+            source,
+            category="approvals",
+            device="unknown device",
+            changes=(),
+            armed=False,
+        )
+        details = s.event_details(approval)
+        self.assertIn("unknown device", details)
+        self.assertIn("Protection at the time: paused", details)
+        with self.assertRaisesRegex(
+            ValueError, "Approval event has no device"
+        ):
+            s.event_details(replace(approval, device=None))
+        incident = replace(
+            source,
+            category=None,
+            device=None,
+            title="Protection response",
+            rule=Rule(grace_seconds=0, email=True, webcam=True),
+        )
+        details = s.event_details(incident)
+        for text in ("Instant response", "Email enabled", "Webcam photo"):
+            self.assertIn(text, details)
+        self.assertIn(
+            "No response snapshot",
+            s.event_details(replace(incident, rule=None)),
+        )
+
     def test_custom_controls_expose_accessible_values(self) -> None:
         """
         Expose values and forward edits without changing the countdown.
@@ -5476,6 +5517,9 @@ with tempfile.TemporaryDirectory() as directory:
                     ("depth_limit", "64 levels"),
                     ("path_limit", "32 top-level"),
                     ("io_error", "filesystem"),
+                    ("unsupported", "update the installed helper"),
+                    ("unavailable", "could not confirm"),
+                    ("unknown category", "helper rejected"),
                 ),
             ),
             (
@@ -5510,8 +5554,66 @@ with tempfile.TemporaryDirectory() as directory:
                     )
                     self.assertIn(phrase, window.shred_error.text())
                     self.assertEqual(window.shred_paths, ())
+                    self.assertEqual(
+                        window.shred_error.toolTip(), "/fixture/rejected"
+                    )
+                    self.assertTrue(window.shred_add_files.isEnabled())
+                    self.assertIsNone(window.shred_check_revision)
                     self.assertFalse(hasattr(window, "shred_retry"))
                     check.assert_called_once()
+
+    def test_shredding_picker_rejects_malformed_paths_before_helper(
+        self,
+    ) -> None:
+        """
+        Relative and NUL-containing paths never reach the helper.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from presentation.pages.shredding import add_paths
+
+        window = self.controller
+        with patch.object(window.session.helper, "check_paths") as check:
+            for path in ("relative/file", "/fixture/\x00bad"):
+                with (
+                    self.subTest(path=path),
+                    self.assertLogs("presentation.pages.shredding", "ERROR"),
+                ):
+                    add_paths(window, ["/fixture/valid", path])
+                    self.assertEqual(window.shred_paths, ())
+                    self.assertIsNone(window.shred_check_revision)
+                    self.assertIn("absolute path", window.shred_error.text())
+            check.assert_not_called()
+
+    def test_shredding_stale_mixed_result_cannot_admit_or_report(
+        self,
+    ) -> None:
+        """
+        Discard accepted and rejected results from a stale revision.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from presentation.pages.shredding import add_paths, save_selection
+
+        window = self.controller
+        with patch.object(
+            window.session.helper, "check_paths", return_value=True
+        ):
+            add_paths(window, ["/fixture/a", "/fixture/b"])
+            save_selection(window, enabled=False, paths=("/fixture/other",))
+            window.session.helper.permissions_result.emit(
+                (), ("/fixture/a",), ("/fixture/b",), "timeout"
+            )
+        self.assertEqual(window.shred_paths, ("/fixture/other",))
+        self.assertIn("Selection changed", window.shred_error.text())
+        self.assertNotIn("timed out", window.shred_error.text())
+        self.assertTrue(window.shred_add_files.isEnabled())
+        self.assertTrue(window.shred_check_note.isHidden())
+        self.assertIsNone(window.shred_check_revision)
 
     def test_shredding_picker_excludes_denied_targets(self) -> None:
         """
@@ -6584,6 +6686,37 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(s.event_list.count(), 1)
         s.search.clear()
         self.assertEqual(s.event_list.count(), 100)
+
+    def test_history_refresh_preserves_selected_row_and_scroll_anchor(
+        self,
+    ) -> None:
+        """
+        Reconcile new events without moving the viewed selection.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        with QSignalBlocker(s.model):
+            for index in range(40):
+                s.model.add_event(f"Anchor {index}", "Details", "USB")
+        s.refresh()
+        s.reveal_box("events")
+        self.app.processEvents()
+        bar = s.event_list.verticalScrollBar()
+        bar.setValue(275)
+        item = s.event_list.itemAt(QPoint(2, 1))
+        self.assertIsNotNone(item)
+        event = item.data(Qt.ItemDataRole.UserRole)
+        s.selected = s.model.events.index(event)
+        s.refresh_events()
+        top = s.event_list.visualItemRect(item).top()
+        self.assertIs(s.event_list.currentItem(), item)
+        s.model.add_event("New event", "Details", "USB")
+        self.assertIs(s.event_list.currentItem(), item)
+        self.assertIs(s.model.events[s.selected], event)
+        self.assertEqual(s.event_list.visualItemRect(item).top(), top)
 
     def test_grain_texture_is_shared_across_window_sizes(self) -> None:
         """

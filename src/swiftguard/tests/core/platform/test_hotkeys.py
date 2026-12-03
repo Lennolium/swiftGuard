@@ -191,6 +191,25 @@ class HotkeyTests(unittest.TestCase):
         self.assertFalse(self.owner.select("pause", "Ctrl+Alt+Cmd+F5"))
         self.assertEqual(self.writer.preferences.hotkey_pause, "")
 
+    def test_selecting_current_shortcut_does_not_reregister(self) -> None:
+        """
+        An already committed selection retains its native registration.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertTrue(self.owner.select("defuse", F1))
+        callback = self.backend.callbacks[F1]
+        with patch.object(
+            self.backend, "register", wraps=self.backend.register
+        ) as register:
+            self.assertTrue(self.owner.select("defuse", F1))
+            register.assert_not_called()
+        self.assertIs(self.backend.callbacks[F1], callback)
+        callback()
+        self.defuse.assert_called_once()
+
     def test_startup_error_and_disable_failed_registration(self) -> None:
         """
         Expose a stored collision and permit clearing that choice.
@@ -249,6 +268,44 @@ class HotkeyTests(unittest.TestCase):
         self.assertNotIn(F2, self.backend.callbacks)
         self.backend.callbacks[F1]()
         self.defuse.assert_called_once()
+
+    def test_candidate_remains_inactive_during_failed_rollback(self) -> None:
+        """
+        Failed commit and rollback leave only the old action live.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertTrue(self.owner.select("defuse", F1))
+
+        def fail_flush() -> bool:
+            """
+            Exercise callbacks before rejecting the candidate.
+
+            :return: Unsuccessful persistence.
+            :rtype: bool
+            """
+
+            self.backend.callbacks[F2]()
+            self.defuse.assert_not_called()
+            self.backend.callbacks[F1]()
+            self.defuse.assert_called_once()
+            return False
+
+        with (
+            patch.object(self.writer, "flush", side_effect=fail_flush),
+            patch.object(
+                self.backend, "unregister", side_effect=HotkeyError("busy")
+            ),
+            self.assertLogs("presentation.app.hotkeys", "ERROR"),
+        ):
+            self.assertFalse(self.owner.select("defuse", F2))
+        self.assertEqual(self.owner.errors["defuse"], "cleanup")
+        self.backend.callbacks[F2]()
+        self.defuse.assert_called_once()
+        self.backend.callbacks[F1]()
+        self.assertEqual(self.defuse.call_count, 2)
 
     def test_schema_round_trip_and_reject_other_chords(self) -> None:
         """
