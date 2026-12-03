@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          persist-credentials: true
+          persist-credentials: false
       - name: Reject stale results
         id: freshness
         env:
@@ -77,7 +77,7 @@ jobs:
       - name: Open a pull request if metrics changed
         if: steps.freshness.outputs.current == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.BADGE_UPDATE_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -86,6 +86,32 @@ jobs:
             echo "Badge values did not change."
             exit 0
           fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::BADGE_UPDATE_TOKEN is required to publish badge updates."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "src/swiftguard")
+          from scripts.ci_badges import validate_badge_update
+
+          allowed = {"README.md", "README.de.md"}
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "-z", "HEAD", "--"]
+          ).decode().split("\0")
+          if set(filter(None, changed)) - allowed:
+              raise ValueError("Badge update changed unexpected files")
+          for name in sorted(allowed):
+              original = subprocess.check_output(
+                  ["git", "show", f"HEAD:{name}"]
+              ).decode("utf-8")
+              validate_badge_update(
+                  original, Path(name).read_text(encoding="utf-8")
+              )
+          PY
           if [ -n "$(gh pr list --state open --limit 100 --json headRefName --jq '.[] | select(.headRefName | startswith("automation/badge-snapshot-")) | .headRefName')" ]; then
             echo "A badge update pull request is already open."
             exit 0
@@ -101,7 +127,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md README.de.md
           git commit -m "Update CI badge snapshots"
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" \
+          git -c credential.helper= \
+            -c 'credential.helper=!gh auth git-credential' push origin "$branch"
+          pr_url=$(gh pr create --base main --head "$branch" \
             --title "Update CI badge snapshots" \
-            --body "Updates coverage and advisory finding counts from CI run $RUN_ID."
+            --body "Updates coverage and advisory finding counts from CI run $RUN_ID.")
+          gh pr merge "$pr_url" --auto --merge --delete-branch \
+            --match-head-commit "$(git rev-parse HEAD)"

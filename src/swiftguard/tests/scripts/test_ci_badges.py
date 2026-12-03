@@ -17,7 +17,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci_badges import SCANS, render, update_readmes
+from scripts.ci_badges import (
+    SCANS,
+    render,
+    update_readmes,
+    validate_badge_update,
+)
 
 
 class CIBadgeTests(unittest.TestCase):
@@ -130,6 +135,30 @@ class CIBadgeTests(unittest.TestCase):
         self.scans.write_text('{"Semgrep": 0, "Semgrep": 1}')
         with self.assertRaisesRegex(ValueError, "Duplicate report key"):
             self.refresh()
+
+    def test_only_generated_badge_sections_may_change(self) -> None:
+        """
+        Reject unrelated edits and missing or duplicated badge markers.
+
+        :return: None.
+        :rtype: None
+        """
+
+        original = self.readme.read_text()
+        self.assertTrue(self.refresh())
+        updated = self.readme.read_text()
+        validate_badge_update(original, updated)
+        for invalid in (
+            updated + "\nUnrelated text",
+            updated.replace("<!-- ci:date -->", ""),
+            updated + "<!-- ci:date -->duplicate<!-- /ci:date -->",
+        ):
+            with self.subTest(updated=invalid), self.assertRaises(ValueError):
+                validate_badge_update(original, invalid)
+        with self.assertRaises(ValueError):
+            validate_badge_update(
+                original.replace("<!-- ci:date -->", ""), updated
+            )
 
     def test_quality_badges_share_a_line_and_coverage_snapshot(self) -> None:
         """
