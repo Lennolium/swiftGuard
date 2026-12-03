@@ -1768,28 +1768,68 @@ mod tests {
         assert!(matches!(preflight(&policy, &[path]), Err(Error::Busy)));
     }
 
-    /// Extended ACLs are considered when checking installation write access.
+    /// Every write-like ACL bit is rejected independently, on files and directories.
     #[test]
     fn extended_acls_cannot_bypass_installation_write_checks() {
-        let (_directory, _policy, path) = fixture();
-        let file = File::open(&path).unwrap();
-        no_write_acl(&file, None).unwrap();
-        assert!(
-            std::process::Command::new("/bin/chmod")
-                .args(["+a", "everyone allow read", &path])
-                .status()
-                .unwrap()
-                .success()
-        );
-        no_write_acl(&file, None).unwrap();
-        assert!(
-            std::process::Command::new("/bin/chmod")
-                .args(["+a", "everyone allow write", &path])
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert!(matches!(no_write_acl(&file, None), Err(Error::Denied)));
+        let (directory, _policy, path) = fixture();
+        for path in [Path::new(&path), directory.path()] {
+            let file = File::open(path).unwrap();
+            no_write_acl(&file, None).unwrap();
+            for permission in [
+                "read",
+                "write",
+                "delete",
+                "append",
+                "delete_child",
+                "writeattr",
+                "writeextattr",
+                "writesecurity",
+                "chown",
+            ] {
+                assert!(
+                    std::process::Command::new("/bin/chmod")
+                        .arg("-N")
+                        .arg(path)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+                let result = std::process::Command::new("/bin/chmod")
+                    .args(["+a", &format!("everyone allow {permission}")])
+                    .arg(path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{permission}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                let result = no_write_acl(&file, None);
+                if permission == "read" {
+                    result.unwrap();
+                    let stop = AtomicBool::new(true);
+                    let cancelled = Verification {
+                        deadline: Instant::now() + Duration::from_secs(30),
+                        stop: &stop,
+                    };
+                    assert!(matches!(
+                        no_write_acl(&file, Some(&cancelled)),
+                        Err(Error::Denied)
+                    ));
+                    stop.store(false, Ordering::Release);
+                    let expired = Verification {
+                        deadline: Instant::now(),
+                        stop: &stop,
+                    };
+                    assert!(matches!(
+                        no_write_acl(&file, Some(&expired)),
+                        Err(Error::Denied)
+                    ));
+                } else {
+                    assert!(matches!(result, Err(Error::Denied)), "{permission}");
+                }
+            }
+        }
     }
 
     /// A system executable satisfies ancestor ownership and ACL safety checks.

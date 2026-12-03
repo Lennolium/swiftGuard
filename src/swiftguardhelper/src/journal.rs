@@ -4,7 +4,6 @@ use crate::{Error, Result};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::fd::AsRawFd;
 
 /// Hard ceiling on permanently retained request IDs.
 /// Each record is 32 hexadecimal bytes plus a newline: at most 9,900,000 bytes.
@@ -14,10 +13,7 @@ const WARNING_REMAINING: usize = MAX_RECORDS / 10;
 /// Flush the journal and request a durable device-cache flush.
 pub(crate) fn full_sync(file: &File) -> Result<()> {
     file.sync_all()?;
-    // SAFETY: F_FULLFSYNC flushes the live file's device cache on macOS.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::fcntl_fullfsync(file).map_err(std::io::Error::from)?;
     Ok(())
 }
 

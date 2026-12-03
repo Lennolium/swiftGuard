@@ -310,8 +310,9 @@ fn revalidated_holder(
 
 /// Signal only a revalidated user app and briefly observe its original birth identity.
 fn signal_holder(pid: i32, process: &ProcessInfo, deadline: Instant) {
-    // SAFETY: Only a specific, revalidated same-user app PID is targeted. The caller has dropped root.
-    if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
+    if signal_pid(pid).is_none_or(|pid| {
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_err()
+    }) {
         logging::event("force_shred_holder_kill_failed");
     } else {
         logging::event("force_shred_holder_kill_sent");
@@ -327,11 +328,29 @@ fn signal_holder(pid: i32, process: &ProcessInfo, deadline: Instant) {
     }
 }
 
+/// Reject POSIX group and special PID targets, including the protected init process.
+fn signal_pid(pid: i32) -> Option<rustix::process::Pid> {
+    if pid <= 1 {
+        return None;
+    }
+    rustix::process::Pid::from_raw(pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
+
+    #[test]
+    fn signal_pid_accepts_only_specific_non_init_processes() {
+        for pid in [i32::MIN, -42, -1, 0, 1] {
+            assert!(signal_pid(pid).is_none());
+        }
+        for pid in [2, 42, i32::MAX] {
+            assert_eq!(signal_pid(pid).unwrap().as_raw_pid(), pid);
+        }
+    }
 
     /// Bundle-path filtering accepts user apps and rejects non-app and system executables.
     #[test]
