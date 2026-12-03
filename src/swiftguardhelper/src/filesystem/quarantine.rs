@@ -2,10 +2,10 @@
 
 use super::{Node, c_name, open_at, same, unlink_at, verify};
 use crate::{Error, Result, logging};
+use rustix::fs::{Mode, RenameFlags};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::Read;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 
 /// Generate an unpredictable single-component quarantine directory name.
@@ -20,19 +20,14 @@ fn random_name() -> Result<OsString> {
 fn rename_exclusive(from: &File, name: &OsStr, to: &File, destination: &OsStr) -> Result<()> {
     let name = c_name(name)?;
     let destination = c_name(destination)?;
-    // SAFETY: Both descriptors/names are live; RENAME_EXCL never overwrites an existing destination.
-    if unsafe {
-        libc::renameatx_np(
-            from.as_raw_fd(),
-            name.as_ptr(),
-            to.as_raw_fd(),
-            destination.as_ptr(),
-            libc::RENAME_EXCL,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::renameat_with(
+        from,
+        name.as_c_str(),
+        to,
+        destination.as_c_str(),
+        RenameFlags::NOREPLACE,
+    )
+    .map_err(std::io::Error::from)?;
     Ok(())
 }
 
@@ -65,10 +60,8 @@ impl Quarantine {
     fn create(node: &Node, uid: u32) -> Result<Self> {
         let name = random_name()?;
         let c_name = c_name(&name)?;
-        // SAFETY: The parent is open and the random name is a single component.
-        if unsafe { libc::mkdirat(node.parent.as_raw_fd(), c_name.as_ptr(), 0o700) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
+        rustix::fs::mkdirat(&node.parent, c_name.as_c_str(), Mode::RWXU)
+            .map_err(std::io::Error::from)?;
         let directory = open_at(&node.parent, &name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         let metadata = directory.metadata()?;
         if metadata.uid() != uid || metadata.mode() & 0o077 != 0 {

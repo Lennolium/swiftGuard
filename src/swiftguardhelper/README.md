@@ -320,6 +320,9 @@ processes, system executable locations, the GUI client, helper/worker and both
 ancestries are excluded. Open references, file device/inode, UID and process
 birth time are rechecked before signaling. Failure to establish the protected
 process set disables killing for that request, rather than weakening checks.
+Both ancestry walks must reach PID 0 or 1 within 64 parent lookups each.
+A cycle, a deeper chain or a failed lookup disables process termination only;
+normal file preflight and its restrictions still apply.
 PID reuse cannot be made atomic with POSIX kill; privilege reduction and UID
 checks bound that residual risk. System apps, command-line holders, other users'
 processes and protected/unverifiable holders may remain alive.

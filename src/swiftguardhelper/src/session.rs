@@ -7,7 +7,6 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::{CStr, c_void};
-use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -253,12 +252,7 @@ struct MountInfo {
 
 /// Read and validate mount information for an already open filesystem entry.
 fn mount_info(file: &std::fs::File) -> Result<MountInfo> {
-    // SAFETY: fstatfs writes a statfs structure for the live descriptor.
-    let mut filesystem = unsafe { std::mem::zeroed::<libc::statfs>() };
-    // SAFETY: The descriptor and output structure are valid.
-    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut filesystem) } != 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    let filesystem = rustix::fs::fstatfs(file).map_err(std::io::Error::from)?;
     let mount_bytes = filesystem.f_mntonname.map(|byte| byte as u8);
     let mount = crate::bounded_c_string(&mount_bytes)?.to_bytes();
     let mount_point = PathBuf::from(std::ffi::OsStr::from_bytes(mount));

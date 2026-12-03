@@ -2,7 +2,7 @@
 
 use crate::policy::{MAX_SELECTED_PATHS, Policy, normal_absolute};
 use crate::{Error, Result, logging};
-use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags};
+use rustix::fs::{Access, AtFlags, FlockOperation, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -587,18 +587,13 @@ impl Plan<'_> {
 
 /// Check effective write and search access, including ACL enforcement.
 fn writable_directory(directory: &File) -> Result<()> {
-    // SAFETY: faccessat checks the live directory with the worker's effective credentials, including ACLs.
-    if unsafe {
-        libc::faccessat(
-            directory.as_raw_fd(),
-            c".".as_ptr(),
-            libc::W_OK | libc::X_OK,
-            libc::AT_EACCESS,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::accessat(
+        directory,
+        c".",
+        Access::WRITE_OK | Access::EXEC_OK,
+        AtFlags::EACCESS,
+    )
+    .map_err(std::io::Error::from)?;
     Ok(())
 }
 
