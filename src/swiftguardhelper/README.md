@@ -359,7 +359,11 @@ python3 -m unittest discover -s tests -p production_install_test.py
 Keep `Cargo.lock`. The daemon links Apple's Security/CoreFoundation frameworks.
 It uses `rustix` for descriptor-relative operations, directory stream ownership,
 effective user/group IDs, specific-process signals, nonblocking flags and
-advisory locks. Runtime/state creation retains descriptor-relative `mkdirat`
+advisory locks. Socket readiness polling also uses rustix; it retains the
+absolute deadline, millisecond rounding and retry-on-interruption behavior.
+Readiness from a hangup or error still leads to the ordinary nonblocking socket
+operation rather than being treated as a successful exchange.
+Runtime/state creation retains descriptor-relative `mkdirat`
 and its existing-entry validation; socket ownership changes retain pathname
 `chown` semantics within the root-controlled runtime directory. Journal flushing
 uses `sync_all` followed by `rustix::fs::fcntl_fullfsync` (macOS `F_FULLFSYNC`),
@@ -371,7 +375,10 @@ kernel audit-token UID cross-check and token-bound runtime signing status. ACL
 ownership stays scoped to one native allocation; borrowed entries and permission
 sets never outlive it. Allow entries granting any write-like bit remain denied,
 including on directories, and verification cancellation/deadlines remain checked
-between entries. For signing:
+between entries. Mount identity, console-session, local account and system-log
+queries also retain native calls: owned Core Foundation results are released,
+passwd strings are confined to the lookup buffer, and syslog receives a fixed
+format rather than interpreting event text as a format string. For signing:
 owned Core Foundation Create/Copy results are released through RAII, while
 borrowed values remain tied to their owner. Security framework output references
 are documented as valid on success; error paths fail closed without assuming an

@@ -577,8 +577,10 @@ fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
 /// or an incomplete operation.
 pub fn run_worker() -> Result<()> {
     authorize_worker(&std::io::stdin())?;
-    // SAFETY: geteuid/getegid have no preconditions or side effects.
-    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let (uid, gid) = (
+        rustix::process::geteuid().as_raw(),
+        rustix::process::getegid().as_raw(),
+    );
     run_worker_with(uid, gid, std::io::stdin(), std::io::stdout())
 }
 
@@ -1380,8 +1382,10 @@ mod tests {
 
     /// Scope a non-root development policy to the supplied fixture directory.
     fn test_policy_at(root: &std::path::Path) -> Policy {
-        // SAFETY: geteuid/getegid read the test process identity without side effects.
-        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(uid, 0, "Never run action tests as root");
         let mut policy: Policy = serde_json::from_str(include_str!(
             "../tests/fixtures/development-policy.test.json"
