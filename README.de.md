@@ -14,7 +14,7 @@
   <p>Überwachung physischer Veränderungen für macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
-  <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Coverage-92.1%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.1 percent"></a><!-- /ci:coverage -->
+  <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Coverage-92.3%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.3 percent"></a><!-- /ci:coverage -->
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
@@ -290,16 +290,16 @@ Dateien. Der Build installiert die App nicht.
 
 ## Sicherheit und Codequalität
 
-<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Status der CI-Prüfungen auf Main"></a> <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Status des CodeQL-Workflows auf Main"></a> <!-- ci:coverage-quality --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Coverage-92.1%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.1 percent"></a><!-- /ci:coverage-quality --> <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard?utm_source=gh&amp;utm_medium=referral&amp;utm_content=&amp;utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/bf661c0886f84827a19e198e617f2206" alt="Codacy-Codequalitätsbewertung"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Status der CI-Prüfungen auf Main"></a> <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Status des CodeQL-Workflows auf Main"></a> <!-- ci:coverage-quality --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Coverage-92.3%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.3 percent"></a><!-- /ci:coverage-quality --> <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard?utm_source=gh&amp;utm_medium=referral&amp;utm_content=&amp;utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/bf661c0886f84827a19e198e617f2206" alt="Codacy-Codequalitätsbewertung"></a>
 
 <!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Ruff%20sec-passing-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Semgrep-1%20findings-yellow?style=flat-square" alt="Semgrep: 1 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Gitleaks-passing-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Pysa-passing-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/PMD%20CPD-passing-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46875206247"><img src="https://img.shields.io/badge/Trivy-passing-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Ruff%20sec-passing-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Semgrep-1%20findings-yellow?style=flat-square" alt="Semgrep: 1 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Gitleaks-passing-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Pysa-passing-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/PMD%20CPD-passing-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/46976720789"><img src="https://img.shields.io/badge/Trivy-passing-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
 <!-- /ci:analysis -->
 <!-- markdownlint-enable MD033 -->
 
