@@ -1,6 +1,6 @@
 <img src="src/swiftguard/resources/assets/branding/banner-template.svg" alt="swiftGuard" width="360">
 
-# swiftGuard: architecture and security whitepaper, third edition
+# Architecture and security whitepaper
 
 > Physical-change detection is useful only when the response
 > path is available and its outcome is reported honestly. swiftGuard separates
@@ -17,10 +17,6 @@ reviewing helper permissions, and developers maintaining the response pipeline.
 
 **Reviewed source:** `05f8b1861466e84b5cb374ebee3140fd97c7ec9b` ·
 [version `1.0.0`, build `2026.39`](src/swiftguard/release-metadata.json).
-**Third edition:** 3 December 2026. This edition integrates the
-[original architecture review](WHITEPAPER.md) and the [second edition's
-threat model](WHITEPAPER2.md). The revision identifies the source examined,
-not the binaries, permissions or settings on a particular Mac.
 
 The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
 [build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
