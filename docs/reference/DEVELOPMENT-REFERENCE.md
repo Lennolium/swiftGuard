@@ -142,6 +142,18 @@ Run regression tests from this directory with
 
 ### Test coverage
 
+The badge workflow publishes changed coverage and analysis counts through a
+pull request after a successful full CI run on `main`. It validates that only
+the four generated CI marker sections in `README.md` and `README.de.md` changed.
+`BADGE_UPDATE_TOKEN` must be a fine-grained PAT restricted to this repository
+with Contents and Pull requests read/write permissions. Store it as an Actions
+repository secret and renew it before expiry. The token is used only for
+publishing the branch and managing the PR, not persisted in Git configuration.
+Unlike PRs created with `GITHUB_TOKEN`, these PRs can run checks without manual
+workflow approval. Repository auto-merge must be enabled; badge PRs request a
+merge commit after required checks and branch rules are satisfied. Merged
+automation branches are deleted automatically.
+
 Local measurement on 2026-11-19: **93.0% Python line coverage**, **83.8% branch
 coverage** (91.1% combined coverage.py score). The full run collected 721 tests
 and passed, with one opt-in integration test skipped. English UI expectations
