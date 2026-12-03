@@ -258,15 +258,28 @@ You may need to unlock your login Keychain before swiftGuard can use it.
 
 ### Keychain
 
-swiftGuard uses Keychain entries to protect its encrypted configuration and,
-for an installed production helper, a separate key to sign helper requests.
-macOS may ask for your login password or approval for one or more items.
+On first launch, and potentially again after updates, macOS may show several
+Keychain dialogs for swiftGuard. Expect access associated with these three
+items or purposes; the exact number, labels and timing depend on macOS and
+previous access approvals:
+
+- **`swiftGuard-key`:** The encryption key for your saved configuration,
+  including sensitive settings such as SMTP credentials.
+- **`swiftGuard-hash`:** The reference digest used to detect changes to the
+  encrypted configuration.
+- **`swiftGuard Helper Request Signing`:** A separate private signing key
+  used to authenticate requests to the installed production helper. Its
+  public counterpart lets the helper verify signatures; the public key
+  itself is not a secret.
 
 1. Check that the request identifies the swiftGuard app and an expected
    Keychain item. Do not approve an unfamiliar request.
-2. If you trust this installation and want to avoid repeated prompts, choose
-   **Always Allow** when macOS offers it. Alternatively, **Allow** grants
-   the access requested by that prompt; future prompts may appear.
+2. For normal use of a trusted installation, choose **Always Allow**
+   (**Immer erlauben** in German) when macOS offers it. Configuration saves
+   reread the encryption key and reference digest, and update that digest;
+   helper operations also need the signing identity. Choosing only **Allow**
+   can therefore cause frequent repeated dialogs, not just one per launch.
+   This is not a promise that every hash calculation triggers a dialog.
 3. If access is denied or the Keychain is locked, configuration verification
    or helper authentication can fail. Unlock the Keychain and review access
    before retrying; do not delete keys or reset settings as a shortcut.

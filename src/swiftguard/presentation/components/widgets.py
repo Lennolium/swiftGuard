@@ -259,17 +259,7 @@ class Surface(QFrame):
         ):
             painter.save()
             painter.setClipPath(shape)
-            if self.controller.theme == "default_light":
-                colors = THEMES["graphite"].glow[:1]
-            elif self.controller.theme == "default_dark":
-                colors = ("#6b8dab",)
-            else:
-                colors = (
-                    theme.glow[:1]
-                    if self.controller.theme == "graphite"
-                    else theme.glow[:2]
-                )
-            for index, value in enumerate(colors):
+            for index, value in enumerate(self._glow_colors()):
                 center = QPointF(
                     rect.right() - 70 - index * 95,
                     rect.top() + 62 + index * 35,
@@ -286,6 +276,21 @@ class Surface(QFrame):
                 QPointF(rect.right() - 330, rect.top() - 125), grain_texture()
             )
             painter.restore()
+
+    def _glow_colors(self) -> tuple[str, ...]:
+        """
+        Select the decorative colors for the main window surface.
+
+        :return: Ordered glow colors for the current theme.
+        :rtype: tuple[str, ...]
+        """
+
+        name = self.controller.theme
+        if name == "default_light":
+            return THEMES["graphite"].glow[:1]
+        if name == "default_dark":
+            return ("#6b8dab",)
+        return THEMES[name].glow[: 1 if name == "graphite" else 2]
 
     def outline(self) -> QPainterPath:
         """

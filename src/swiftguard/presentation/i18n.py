@@ -393,17 +393,7 @@ class LanguageManager(QObject):
         if mode not in ("system", *(code for _, code in LANGUAGES)):
             raise ValueError(f"Unsupported language: {mode}")
         language = self.system_language() if mode == "system" else mode
-        translator = QTranslator(self)
-        path = f"{CATALOGS}/swiftguard_{language}.qm"
-        if not translator.load(str(path)):
-            raise RuntimeError(
-                f"Translation catalog could not be loaded: {path}"
-            )
-        qt_translator = QTranslator(self)
-        qt_path = f"{CATALOGS}/qtbase_{language}.qm"
-        qt_loaded = qt_translator.load(str(qt_path))
-        if not qt_loaded:
-            LOGGER.warning(f"Qt widget translations unavailable: {qt_path}")
+        translator, qt_translator = self._load_catalogs(language)
         app = _application()
         previous = self.translator
         if previous is not None:
@@ -412,17 +402,41 @@ class LanguageManager(QObject):
         if self.qt_translator is not None:
             app.removeTranslator(self.qt_translator)
             self.qt_translator.deleteLater()
-        self.qt_translator = qt_translator if qt_loaded else None
-        if qt_loaded:
+        self.qt_translator = qt_translator
+        if qt_translator is not None:
             app.installTranslator(qt_translator)
-        else:
-            qt_translator.deleteLater()
         self.mode, self.language, self.translator = mode, language, translator
         self.locale = (
             QLocale.system() if mode == "system" else QLocale(language)
         )
         app.installTranslator(translator)
         self.changed.emit()
+
+    def _load_catalogs(
+        self, language: str
+    ) -> tuple[QTranslator, QTranslator | None]:
+        """
+        Load both catalogs before disturbing the active language.
+
+        :param language: Resolved application language.
+        :return: Required app translator and optional Qt translator.
+        :rtype: tuple[QTranslator, QTranslator | None]
+        :raises RuntimeError: If the required catalog cannot be loaded.
+        """
+
+        translator = QTranslator(self)
+        path = f"{CATALOGS}/swiftguard_{language}.qm"
+        if not translator.load(str(path)):
+            raise RuntimeError(
+                f"Translation catalog could not be loaded: {path}"
+            )
+        qt_translator = QTranslator(self)
+        qt_path = f"{CATALOGS}/qtbase_{language}.qm"
+        if qt_translator.load(str(qt_path)):
+            return translator, qt_translator
+        LOGGER.warning(f"Qt widget translations unavailable: {qt_path}")
+        qt_translator.deleteLater()
+        return translator, None
 
     def dispose(self) -> None:
         """

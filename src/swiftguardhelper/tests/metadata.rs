@@ -73,8 +73,7 @@ fn helper_version_command_matches_the_embedded_release() {
 /// Privileged modes reject unprivileged callers after accepting valid CLI shapes.
 #[test]
 fn privileged_cli_entry_points_refuse_unprivileged_callers_before_work() {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } == 0 {
+    if rustix::process::geteuid().is_root() {
         return;
     }
 

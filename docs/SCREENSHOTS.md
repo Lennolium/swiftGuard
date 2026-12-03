@@ -5,6 +5,14 @@
 English interface with synthetic devices and events. Images automatically
 follow your light or dark theme.
 
+The gallery originals are 2880 × 1800 pixels. README variants retain
+high-density image content and add transparent layout margins where needed.
+Embedded app windows are captured at four times their logical resolution,
+then downsampled during composition rather than enlarged from smaller captures.
+Regenerate both sets from the editor's full-resolution exports with
+`src/swiftguard/.venv-python315/bin/python src/swiftguard/scripts/readme_screenshots.py /path/to/exports`
+from the repository root. Do not upscale the smaller GitHub exports.
+
 ## Protection overview
 
 <picture>

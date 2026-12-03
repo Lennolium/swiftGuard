@@ -4,6 +4,38 @@
 <context>
     <name>swiftGuard</name>
     <message>
+        <source>Event exceeds the history text limit.</source>
+        <translation>Das Ereignis überschreitet die Textgrenze des Ereignisprotokolls.</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse or pause</source>
+        <translation>Authentifizierung beim Entschärfen und Pausieren</translation>
+    </message>
+    <message>
+        <source>Event history warning</source>
+        <translation>Warnung zum Ereignisprotokoll</translation>
+    </message>
+    <message>
+        <source>Event history unavailable</source>
+        <translation>Ereignisprotokoll nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>Affected event database</source>
+        <translation>Betroffene Ereignisdatenbank</translation>
+    </message>
+    <message>
+        <source>The event database could not be opened, read or updated reliably. This does not establish that the configuration was changed.</source>
+        <translation>Die Ereignisdatenbank konnte nicht zuverlässig geöffnet, gelesen oder aktualisiert werden. Das ist kein Beleg dafür, dass die Konfiguration geändert wurde.</translation>
+    </message>
+    <message>
+        <source>Monitoring continues with verified settings. Events shown during this session may not be available after restart.</source>
+        <translation>Die Überwachung läuft mit den verifizierten Einstellungen weiter. Ereignisse aus dieser Sitzung sind nach einem Neustart möglicherweise nicht mehr verfügbar.</translation>
+    </message>
+    <message>
+        <source>Check available disk space, database permissions and the application log. Preserve the database before attempting recovery. Do not reset settings or remove Keychain entries.</source>
+        <translation>Prüfe den freien Speicherplatz, die Zugriffsrechte der Datenbank und das Anwendungsprotokoll. Sichere die Datenbank vor einem Wiederherstellungsversuch. Setze keine Einstellungen zurück und lösche keine Schlüsselbundeinträge.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="632"/>
         <location filename="../../presentation/views/status.py" line="263"/>
         <source>Connecting to helper…</source>
@@ -823,6 +855,22 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Countdown-Lautstärke</translation>
     </message>
     <message>
+        <source>Security settings changed</source>
+        <translation>Sicherheitseinstellungen geändert</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse</source>
+        <translation>Authentifizierung zum Entschärfen</translation>
+    </message>
+    <message>
+        <source>Authentication to open or quit</source>
+        <translation>Authentifizierung beim Öffnen oder Beenden</translation>
+    </message>
+    <message>
+        <source>Touch ID</source>
+        <translation>Touch ID</translation>
+    </message>
+    <message>
         <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
         <translation>Ändert Lautstärke und Stummschaltung vorübergehend für alle Tonausgaben. Änderungen gelten ab dem nächsten Countdown.</translation>
     </message>
@@ -1038,8 +1086,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
-        <source>Require authentication to defuse</source>
-        <translation>Authentifizierung beim Entschärfen verlangen</translation>
+        <source>Require authentication to defuse or pause protection</source>
+        <translation>Authentifizierung beim Entschärfen und Pausieren verlangen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="320"/>
@@ -2397,6 +2445,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Authentifiziere dich, um den Schutz zu ändern.</translation>
     </message>
     <message>
+        <source>Authenticate to pause protection.</source>
+        <translation>Authentifiziere dich, um den Schutz zu pausieren.</translation>
+    </message>
+    <message>
         <location filename="../../core/protection/incident.py" line="349"/>
         <source>Authenticate to open or quit swiftGuard.</source>
         <translation>Zum Öffnen oder Beenden von swiftGuard authentifizieren.</translation>
@@ -2782,8 +2834,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="181"/>
-        <source>2. Click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
-        <translation>2. Klicke auf +, drücke Umschalt (⇧)-Befehl (⌘)-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
+        <source>2. If swiftGuardhelper is already listed, skip to step 3. Otherwise, click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
+        <translation>2. Falls swiftGuardhelper bereits aufgelistet ist, gehe zu Schritt 3. Andernfalls klicke auf +, drücke Umschalt (⇧)-Befehl (⌘)-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="219"/>

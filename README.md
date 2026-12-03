@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-136.5%20MiB-yellow?style=flat-square" alt="App size: 136.5 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-136.9%20MiB-yellow?style=flat-square" alt="App size: 136.9 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -76,7 +76,7 @@
 - **Monitoring:** Continuously observe USB, Bluetooth, Wi-Fi and power changes.
 - **Whitelisting:** Approve trusted devices or networks and configure dead-man switches.
 - **Mitigation:** Choose a countdown and power response like shut down or sleep, with optional email notification, webcam photo and file shredding.
-- **Customizable:** Configure biometric authentication, hotkeys and countdown sounds.
+- **Customizable:** Configure biometric authentication (TouchID), hotkeys and countdown sounds.
 - **Lightweight:** Designed to consume minimal system resources for optimal performance and battery life.
 - **Discrete:** Operates in the macOS system tray, minimizing interruptions.
 
@@ -216,12 +216,13 @@ such as shutdown and file and folder shredding. See the
 ## Privacy and network access
 
 Automatic update checks are **off by default** and can be enabled in Settings.
-A manual **Check now** also contacts GitHub. Each check sends one HTTPS request
+A manual *Check now* also contacts GitHub. Each check sends one HTTPS request
 to GitHub's release API; GitHub receives your IP address and a fixed
 browser-style `User-Agent` header, not your installed app version, settings
 or device data. When enabled, checks run at startup and roughly
 weekly while the app remains open. Updates are not downloaded or installed
-automatically. Existing saved update settings are preserved.
+automatically. **No usage analytics** or telemetry is collected nor sent to any server. 
+The app does not require an internet connection to function.
 
 **Wi-Fi:** macOS requires Location Services permission to read the Wi-Fi
 network name (SSID). swiftGuard does not request coordinates or send your

@@ -24,9 +24,7 @@ __status__ = "Development"
 
 # Imports.
 import json
-import os
 import sqlite3
-import stat
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -35,15 +33,26 @@ from typing import TYPE_CHECKING, cast
 from weakref import finalize
 
 from core.config import MAX_AGE, MAX_EVENTS, MAX_GROUP_CHANGES
+from core.storage.history_file import open_history
 
 if TYPE_CHECKING:
-    from core.protection.model import Event
+    from core.protection.model import Event, Rule
 
     QT_TRANSLATE_NOOP: Callable[[str, str], str]
 else:
     from PySide6.QtCore import QT_TRANSLATE_NOOP
 
 SCHEMA_VERSION = 1
+MAX_PAYLOAD_BYTES = 64 * 1024
+HISTORY_ERRORS = (
+    OSError,
+    sqlite3.Error,
+    ValueError,
+    TypeError,
+    KeyError,
+    OverflowError,
+    RecursionError,
+)
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -158,42 +167,54 @@ def _encode(event: Event) -> str:
             for time, field, value in event.changes
         ],
     }
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_PAYLOAD_BYTES:
+        raise ValueError("History event exceeds its byte budget")
+    return encoded
 
 
-def _decode(payload: str) -> Event:
+def _decode_rule(raw_rule: object) -> Rule | None:
     """
-    Restore and validate an event snapshot from the versioned schema.
+    Restore an optional rule before validating history changes.
 
-    :param payload: Serialized event JSON.
-    :type payload: str
-    :raises ValueError: If snapshot fields are malformed.
-    :raises KeyError: If required snapshot fields are absent.
-    :return: Immutable restored event.
-    :rtype: Event
+    :param raw_rule: Decoded rule field.
+    :type raw_rule: object
+    :return: Validated rule or None.
+    :rtype: Rule or None
     """
 
-    from core.protection.model import Event, Rule
+    from core.protection.model import Rule as HistoryRule
 
-    fields = _mapping(cast("object", json.loads(payload)))
-    raw_rule = fields["rule"]
-    rule: Rule | None = None
-    if raw_rule is not None:
-        values = _mapping(raw_rule)
-        seconds = values["grace_seconds"]
-        if type(seconds) is not int:
-            raise ValueError("Invalid history defuse period")
-        rule = Rule(
-            name=_string(values["name"]),
-            sensor=_string(values["sensor"]),
-            trigger=_string(values["trigger"]),
-            condition=_string(values["condition"]),
-            action=_string(values["action"]),
-            email=_boolean(values["email"]),
-            grace_seconds=seconds,
-            webcam=_boolean(values["webcam"]),
-        )
-    raw_changes = fields["changes"]
+    if raw_rule is None:
+        return None
+    values = _mapping(raw_rule)
+    seconds = values["grace_seconds"]
+    if type(seconds) is not int:
+        raise ValueError("Invalid history defuse period")
+    return HistoryRule(
+        name=_string(values["name"]),
+        sensor=_string(values["sensor"]),
+        trigger=_string(values["trigger"]),
+        condition=_string(values["condition"]),
+        action=_string(values["action"]),
+        email=_boolean(values["email"]),
+        grace_seconds=seconds,
+        webcam=_boolean(values["webcam"]),
+    )
+
+
+def _decode_changes(
+    raw_changes: object,
+) -> tuple[tuple[datetime, str, str], ...]:
+    """
+    Validate bounded, ordered history setting changes.
+
+    :param raw_changes: Decoded change entries.
+    :type raw_changes: object
+    :return: Validated changes in their original order.
+    :rtype: tuple[tuple[datetime, str, str], ...]
+    """
+
     if (
         not isinstance(raw_changes, list)
         or len(raw_changes) > MAX_GROUP_CHANGES
@@ -210,6 +231,31 @@ def _decode(payload: str) -> Event:
                 _string(raw_change[2]),
             )
         )
+    return tuple(changes)
+
+
+def _decode(payload: str) -> Event:
+    """
+    Restore and validate an event snapshot from the versioned schema.
+
+    :param payload: Serialized event JSON.
+    :type payload: str
+    :raises ValueError: If snapshot fields are malformed.
+    :raises KeyError: If required snapshot fields are absent.
+    :return: Immutable restored event.
+    :rtype: Event
+    """
+
+    from core.protection.model import Event
+
+    if (
+        not isinstance(payload, str)
+        or len(payload.encode("utf-8")) > MAX_PAYLOAD_BYTES
+    ):
+        raise ValueError("Invalid history payload type or size")
+    fields = _mapping(cast("object", json.loads(payload)))
+    rule = _decode_rule(fields["rule"])
+    changes = _decode_changes(fields["changes"])
     return Event(
         time=_time(fields["time"]),
         title=_string(fields["title"]),
@@ -229,7 +275,7 @@ def _decode(payload: str) -> Event:
         end_time=None
         if fields["end_time"] is None
         else _time(fields["end_time"]),
-        changes=tuple(changes),
+        changes=changes,
     )
 
 
@@ -248,6 +294,7 @@ class EventStore:
         database_path: str | Path | None = None,
         *,
         enforce_age: bool = True,
+        identity: tuple[int, int] | None = None,
     ) -> None:
         """
         Open a private database and validate or initialize schema
@@ -260,6 +307,8 @@ class EventStore:
             synthetic in-memory model fixtures with arbitrary test
             clocks.
         :type enforce_age: bool
+        :param identity: Required on-disk identity when reopening.
+        :type identity: tuple[int, int] or None
         :raises OSError: If private storage cannot be prepared.
         :raises sqlite3.DatabaseError: If storage is invalid or
             inaccessible.
@@ -268,25 +317,22 @@ class EventStore:
         :rtype: None
         """
 
-        target = ":memory:"
-        if database_path is not None:
-            path = Path(database_path)
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            descriptor = os.open(
-                path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
-            )
-            try:
-                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                    raise ValueError("History database must be a regular file")
-                os.fchmod(descriptor, 0o600)
-            finally:
-                os.close(descriptor)
-            target = str(path)
         self.enforce_age = enforce_age
-        self.connection = sqlite3.connect(target, timeout=5)
+        self.identity: tuple[int, int] | None = None
+        if database_path is None:
+            self.connection = sqlite3.connect(":memory:", timeout=5)
+        else:
+            self.connection, self.identity = open_history(
+                Path(database_path), identity
+            )
         self._finalizer = finalize(self, self.connection.close)
         self._finalizer.atexit = False
         try:
+            # SQLite limits the whole row, including the search copy.
+            self.connection.setlimit(
+                sqlite3.SQLITE_LIMIT_LENGTH, 5 * MAX_PAYLOAD_BYTES
+            )
+            self.connection.execute("PRAGMA trusted_schema = OFF")
             self.connection.execute("PRAGMA secure_delete = ON")
             self.connection.execute("PRAGMA journal_mode = DELETE")
             with self.connection:
@@ -300,8 +346,9 @@ class EventStore:
                     )
                 if version == 0:
                     tables = self.connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type = 'table'"
-                    ).fetchall()
+                        "SELECT 1 FROM sqlite_master "
+                        "WHERE type = 'table' LIMIT 1"
+                    ).fetchone()
                     if tables:
                         raise ValueError(
                             "Unversioned history schema is not supported"
@@ -323,46 +370,64 @@ class EventStore:
                     self.connection.execute(
                         f"PRAGMA user_version = {SCHEMA_VERSION}"
                     )
-                self._prune(datetime.now())
         except (OSError, sqlite3.Error, ValueError):
             self.connection.close()
             raise
 
-    def _prune(self, now: datetime) -> tuple[int, ...]:
+    def _prune(
+        self, now: datetime, *, report: bool = False
+    ) -> tuple[int, ...]:
         """
         Delete expired rows and rows outside the newest 5,000 in this
         transaction.
 
         :param now: Current local time for the age cutoff.
         :type now: datetime
+        :param report: Return IDs only for a bounded live-writer update.
+        :type report: bool
         :return: Identifiers removed from history.
         :rtype: tuple[int, ...]
         """
 
         cutoff = (now - MAX_AGE).timestamp()
-        expired: tuple[int, ...] = ()
+        # A normal transaction adds at most one row before pruning.
+        if (
+            self.connection.execute(
+                "SELECT 1 FROM events LIMIT 1 OFFSET ?", (MAX_EVENTS + 1,)
+            ).fetchone()
+            is not None
+        ):
+            raise ValueError("Unexpected history growth")
+        removed: list[int] = []
         if self.enforce_age:
-            expired = tuple(
-                int(row[0])
-                for row in self.connection.execute(
-                    "SELECT id FROM events WHERE created_at < ?", (cutoff,)
+            if report:
+                removed.extend(
+                    row[0]
+                    for row in self.connection.execute(
+                        "SELECT id FROM events WHERE created_at < ?",
+                        (cutoff,),
+                    )
                 )
-            )
             self.connection.execute(
                 "DELETE FROM events WHERE created_at < ?", (cutoff,)
             )
-        overflow = tuple(
-            int(row[0])
-            for row in self.connection.execute(
-                "SELECT id FROM events ORDER BY id DESC LIMIT -1 OFFSET ?",
-                (MAX_EVENTS,),
+        boundary = self.connection.execute(
+            "SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?",
+            (MAX_EVENTS,),
+        ).fetchone()
+        if boundary is not None:
+            if report:
+                removed.extend(
+                    row[0]
+                    for row in self.connection.execute(
+                        "SELECT id FROM events WHERE id <= ?",
+                        (boundary[0],),
+                    )
+                )
+            self.connection.execute(
+                "DELETE FROM events WHERE id <= ?", (boundary[0],)
             )
-        )
-        self.connection.executemany(
-            "DELETE FROM events WHERE id = ?",
-            ((identifier,) for identifier in overflow),
-        )
-        return expired + overflow
+        return tuple(removed)
 
     def load(
         self, search: str = "", limit: int = MAX_EVENTS
@@ -392,14 +457,30 @@ class EventStore:
             )
         with self.connection:
             self._prune(datetime.now())
-            rows = self.connection.execute(
-                "SELECT id, payload FROM ("
-                "SELECT id, payload FROM events "
-                "WHERE instr(search_text, ?) > 0 "
-                "ORDER BY id DESC LIMIT ?) ORDER BY id",
-                (search.casefold(), limit),
-            ).fetchall()
-        return [(int(row[0]), _decode(row[1])) for row in rows]
+            return self._read(search, limit)
+
+    def _read(self, search: str, limit: int) -> list[tuple[int, Event]]:
+        """
+        Decode the newest matches one bounded payload at a time.
+
+        :param search: Literal search text, or empty for all events.
+        :type search: str
+        :param limit: Validated row limit.
+        :type limit: int
+        :return: Oldest-first retained snapshots.
+        :rtype: list[tuple[int, Event]]
+        """
+
+        rows = self.connection.execute(
+            "SELECT id, payload FROM events WHERE instr(search_text, ?) > 0 "
+            "ORDER BY id DESC LIMIT ?",
+            (search.casefold(), limit),
+        )
+        events = [
+            (int(identifier), _decode(payload)) for identifier, payload in rows
+        ]
+        events.reverse()
+        return events
 
     def save(
         self,
@@ -456,10 +537,10 @@ class EventStore:
                     "ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
                     (pending_payload,),
                 )
-            removed = self._prune(datetime.now())
+            removed = self._prune(datetime.now(), report=True)
         return identifier, removed
 
-    def recover_pending(self) -> None:
+    def recover_pending(self) -> list[tuple[int, Event]]:
         """
         Record interruption once, atomically clearing an unfinished
         incident.
@@ -468,8 +549,8 @@ class EventStore:
         outcomes. Preserve the original rule, sensor, monitoring, and
         device context.
 
-        :return: None.
-        :rtype: None
+        :return: Validated history from the same recovery transaction.
+        :rtype: list[tuple[int, Event]]
         """
 
         with self.connection:
@@ -506,6 +587,7 @@ class EventStore:
                 )
                 self.connection.execute("DELETE FROM pending_alarm")
             self._prune(datetime.now())
+            return self._read("", MAX_EVENTS)
 
     def close(self) -> None:
         """

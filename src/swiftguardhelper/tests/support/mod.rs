@@ -5,8 +5,8 @@ use swiftguardhelper::policy::{Identity, Policy};
 
 /// Construct a bounded same-user simulation policy for a private fixture root.
 pub fn policy(root: &Path) -> Policy {
-    // SAFETY: Identity queries have no preconditions or side effects.
-    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let uid = rustix::process::geteuid().as_raw();
+    let gid = rustix::process::getegid().as_raw();
     assert_ne!(uid, 0, "Never run the test suite as root");
     Policy {
         version: 1,

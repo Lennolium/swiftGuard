@@ -199,6 +199,81 @@ def _invalid_constant(value: str) -> object:
     raise ProtocolError("Non-JSON numeric constant")
 
 
+def _response_matches_request(
+    response: dict[str, object], identifier: str, command: str
+) -> bool:
+    """
+    Verify exact envelope fields and correlation, rejecting bool IDs.
+
+    :param response: Decoded response object.
+    :type response: dict[str, object]
+    :param identifier: Expected request correlation ID.
+    :type identifier: str
+    :param command: Expected command.
+    :type command: str
+    :return: Whether the response envelope matches the request.
+    :rtype: bool
+    """
+
+    return (
+        response.keys()
+        == {"protocol", "id", "command", "outcome", "code", "data"}
+        and type(response["protocol"]) is int
+        and response["protocol"] == 2
+        and response["id"] == identifier
+        and response["command"] == command
+    )
+
+
+def _response_fields_are_typed(response: dict[str, object]) -> bool:
+    """
+    Require the response's outcome, code and data container types.
+
+    :param response: Decoded response object.
+    :type response: dict[str, object]
+    :return: Whether fields have the protocol's expected types.
+    :rtype: bool
+    """
+
+    return (
+        isinstance(response["outcome"], str)
+        and response["outcome"]
+        in {"completed", "submitted", "simulated", "failed", "unknown"}
+        and isinstance(response["code"], str)
+        and isinstance(response["data"], dict)
+    )
+
+
+def _execution_outcome_is_valid(
+    response: dict[str, object], command: str, simulation: bool
+) -> bool:
+    """
+    Enforce which commands may report submission or simulated execution.
+
+    :param response: Typed response object.
+    :type response: dict[str, object]
+    :param command: Expected command.
+    :type command: str
+    :param simulation: Whether the connection is a simulation.
+    :type simulation: bool
+    :return: Whether its outcome is permitted for this command and mode.
+    :rtype: bool
+    """
+
+    return not (
+        (
+            response["outcome"] == "submitted"
+            and command not in {"SHUTDOWN", "HIBERNATE"}
+        )
+        or (response["outcome"] == "simulated" and not simulation)
+        or (
+            simulation
+            and command in MUTATING - {"EXIT"}
+            and response["outcome"] in {"completed", "submitted"}
+        )
+    )
+
+
 def _validate_response(
     raw: bytes, identifier: str, command: str, *, simulation: bool
 ) -> HelperResponse:
@@ -223,33 +298,13 @@ def _validate_response(
         object_pairs_hook=_object,
         parse_constant=_invalid_constant,
     )
-    expected = {"protocol", "id", "command", "outcome", "code", "data"}
     if (
         not isinstance(response, dict)
-        or response.keys() != expected
-        or type(response["protocol"]) is not int
-        or response["protocol"] != 2
-        or response["id"] != identifier
-        or response["command"] != command
-        or not isinstance(response["outcome"], str)
-        or response["outcome"]
-        not in {"completed", "submitted", "simulated", "failed", "unknown"}
-        or not isinstance(response["code"], str)
-        or not isinstance(response["data"], dict)
+        or not _response_matches_request(response, identifier, command)
+        or not _response_fields_are_typed(response)
     ):
         raise ProtocolError("Response does not match request")
-    if (
-        (
-            response["outcome"] == "submitted"
-            and command not in {"SHUTDOWN", "HIBERNATE"}
-        )
-        or (response["outcome"] == "simulated" and not simulation)
-        or (
-            simulation
-            and command in MUTATING - {"EXIT"}
-            and response["outcome"] in {"completed", "submitted"}
-        )
-    ):
+    if not _execution_outcome_is_valid(response, command, simulation):
         raise ProtocolError("Invalid execution outcome")
     return {
         "protocol": 2,

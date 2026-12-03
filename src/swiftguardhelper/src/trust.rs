@@ -312,8 +312,10 @@ mod tests {
     #[test]
     fn user_owned_read_only_and_symlink_configs_are_not_trusted() {
         // A non-root owner never becomes trusted just by removing write permissions.
-        // SAFETY: geteuid has no preconditions or side effects.
-        assert_ne!(unsafe { libc::geteuid() }, 0, "Never run tests as root");
+        assert!(
+            !rustix::process::geteuid().is_root(),
+            "Never run tests as root"
+        );
         let directory =
             tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         let path = directory.path().join("trust.json");

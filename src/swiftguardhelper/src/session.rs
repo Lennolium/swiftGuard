@@ -7,7 +7,6 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::{CStr, c_void};
-use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -253,12 +252,7 @@ struct MountInfo {
 
 /// Read and validate mount information for an already open filesystem entry.
 fn mount_info(file: &std::fs::File) -> Result<MountInfo> {
-    // SAFETY: fstatfs writes a statfs structure for the live descriptor.
-    let mut filesystem = unsafe { std::mem::zeroed::<libc::statfs>() };
-    // SAFETY: The descriptor and output structure are valid.
-    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut filesystem) } != 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    let filesystem = rustix::fs::fstatfs(file).map_err(std::io::Error::from)?;
     let mount_bytes = filesystem.f_mntonname.map(|byte| byte as u8);
     let mount = crate::bounded_c_string(&mount_bytes)?.to_bytes();
     let mount_point = PathBuf::from(std::ffi::OsStr::from_bytes(mount));
@@ -478,10 +472,15 @@ fn local_attribute_string(values: &CfObject) -> Result<String> {
     } {
         return Err(Error::Denied);
     }
-    crate::bounded_c_string(&buffer)?
+    let text = crate::bounded_c_string(&buffer)?
         .to_str()
-        .map(str::to_owned)
-        .map_err(|_| Error::Denied)
+        .map_err(|_| Error::Denied)?;
+    // SAFETY: value remains a live, type-checked CFString.
+    let length = unsafe { CFStringGetLength(value) };
+    if usize::try_from(length).ok() != Some(text.encode_utf16().count()) {
+        return Err(Error::Denied);
+    }
+    Ok(text.to_owned())
 }
 
 /// Accept only canonical direct user homes, excluding the shared directory.
@@ -649,6 +648,14 @@ mod tests {
         fn CFArrayCreate(allocator: Cf, values: *const Cf, count: isize, callbacks: Cf) -> Cf;
         /// Create a fixture data object that is deliberately not a string.
         fn CFDataCreate(allocator: Cf, bytes: *const u8, count: isize) -> Cf;
+        /// Create a fixture string from bytes, including embedded NUL characters.
+        fn CFStringCreateWithBytes(
+            allocator: Cf,
+            bytes: *const u8,
+            count: isize,
+            encoding: u32,
+            external: bool,
+        ) -> Cf;
     }
 
     /// Attribute conversion rejects wrong native types and non-singleton values.
@@ -694,6 +701,7 @@ mod tests {
             "501".into(),
             "/Users/alice".into(),
             "user-\u{00e4}".into(),
+            "user-\u{1f600}".into(),
             "a".repeat(4095),
             "a".repeat(4096),
         ] {
@@ -716,6 +724,33 @@ mod tests {
                     Err(Error::Denied)
                 ));
             }
+        }
+    }
+
+    /// Embedded NULs must not turn a different account attribute into a matching prefix.
+    #[test]
+    fn local_attribute_strings_reject_embedded_nul() {
+        for input in [&b"501\0ignored"[..], &b"/Users/alice\0ignored"[..]] {
+            // SAFETY: CF copies the live UTF-8 bytes, including their embedded NUL.
+            let text = CfObject::new(unsafe {
+                CFStringCreateWithBytes(
+                    std::ptr::null(),
+                    input.as_ptr(),
+                    input.len() as isize,
+                    0x0800_0100,
+                    false,
+                )
+            })
+            .unwrap();
+            // SAFETY: The element remains owned by text until the array is dropped.
+            let values = CfObject::new(unsafe {
+                CFArrayCreate(std::ptr::null(), &text.0, 1, std::ptr::null())
+            })
+            .unwrap();
+            assert!(matches!(
+                local_attribute_string(&values),
+                Err(Error::Denied)
+            ));
         }
     }
 
@@ -1160,8 +1195,7 @@ mod tests {
     #[test]
     #[ignore = "requires an active local console session"]
     fn live_console_snapshot_matches_the_authenticated_process_user() {
-        // SAFETY: geteuid has no preconditions or side effects.
-        let current_uid = unsafe { libc::geteuid() };
+        let current_uid = rustix::process::geteuid().as_raw();
         assert_ne!(current_uid, 0, "Never run session tests as root");
         let session = runtime_identity().expect("active local console identity");
         let snapshot = session.snapshot().expect("fresh mount snapshot");

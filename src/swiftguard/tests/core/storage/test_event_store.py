@@ -20,6 +20,7 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import json
 import os
 import shutil
 import sqlite3
@@ -39,7 +40,12 @@ from PySide6.QtWidgets import QApplication
 
 from core.config import MAX_EVENTS, MAX_GROUP_CHANGES
 from core.protection.model import Event, ProtectionModel, Rule
-from core.storage.event_store import EventStore
+from core.storage.event_store import (
+    MAX_PAYLOAD_BYTES,
+    EventStore,
+    _decode,
+    _encode,
+)
 from tests.support.timing import advance_countdown
 
 
@@ -178,6 +184,63 @@ class EventStoreTests(unittest.TestCase):
             end_time=now,
             changes=((now, "Webcam photo", "On"),),
         )
+
+    def test_history_countdown_requires_an_integer(self) -> None:
+        """
+        Reject ambiguous numeric types before restoring a stored rule.
+
+        :return: None.
+        :rtype: None
+        """
+
+        event = self.event()
+        payload = _encode(event)
+        self.assertEqual(_decode(payload), event)
+        for value in (True, False, 27.0, "27", None):
+            fields = json.loads(payload)
+            fields["rule"]["grace_seconds"] = value
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "history defuse period"),
+            ):
+                _decode(json.dumps(fields))
+
+    def test_decode_rule_changes_and_event_validation_order(self) -> None:
+        """
+        Reject malformed rule and changes before event field failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        fields = json.loads(_encode(self.event()))
+        fields["rule"]["grace_seconds"] = True
+        fields["changes"] = [["bad-change", "field", "value"]]
+        fields["time"] = "bad-event"
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history defuse period"
+        ):
+            _decode(json.dumps(fields))
+        fields["rule"]["grace_seconds"] = 27
+        with self.assertRaisesRegex(ValueError, "bad-change"):
+            _decode(json.dumps(fields))
+        fields["changes"] = [[datetime.now().isoformat(), "field", "value"]]
+        with self.assertRaisesRegex(ValueError, "bad-event"):
+            _decode(json.dumps(fields))
+        fields["time"] = datetime.now().isoformat()
+        fields["changes"] = [[], []]
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history settings change"
+        ):
+            _decode(json.dumps(fields))
+        fields["changes"] = [[]] * (MAX_GROUP_CHANGES + 1)
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history settings changes"
+        ):
+            _decode(json.dumps(fields))
+        fields["rule"] = None
+        fields["changes"] = []
+        self.assertIsNone(_decode(json.dumps(fields)).rule)
 
     def test_normal_models_are_empty_and_fixture_history_is_seeded_once(
         self,
@@ -637,12 +700,25 @@ class EventStoreTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
         os.chmod(path, 0o644)
-        self.store(path)
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        with self.assertRaises(OSError):
+            self.store(path)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+        path.chmod(0o600)
         link = self.directory / "redirect.sqlite3"
         link.symlink_to(path)
         with self.assertRaises(OSError):
             EventStore(link)
+        link.unlink()
+        os.link(path, link)
+        original = path.read_bytes()
+        with self.assertRaises(OSError):
+            EventStore(link)
+        self.assertEqual(path.read_bytes(), original)
+        link.unlink()
+        path.parent.chmod(0o755)
+        with self.assertRaises(OSError):
+            EventStore(path)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o755)
 
     def test_corruption_and_unsupported_schema_are_explicit(self) -> None:
         """
@@ -654,18 +730,28 @@ class EventStoreTests(unittest.TestCase):
         """
 
         self.path.write_bytes(b"not a SQLite database")
+        self.path.chmod(0o600)
         with self.assertRaises(sqlite3.DatabaseError):
-            self.model()
+            self.store(self.path)
+        model = self.model()
+        self.assertTrue(model.history_error)
+        self.assertFalse(model.history_writer.worker_thread.is_alive())
+        self.assertFalse(model.configuration_error)
+        model.add_event("Live only", "Not persisted")
+        self.assertEqual(model.events[-1].title, "Live only")
+        self.assertEqual(self.path.read_bytes(), b"not a SQLite database")
         self.path.unlink()
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("PRAGMA user_version = 999")
+        self.path.chmod(0o600)
         with self.assertRaisesRegex(ValueError, "Unsupported history schema"):
-            self.model()
+            self.store(self.path)
         self.path.unlink()
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("CREATE TABLE unrelated (id INTEGER)")
+        self.path.chmod(0o600)
         with self.assertRaisesRegex(ValueError, "Unversioned history schema"):
-            self.model()
+            self.store(self.path)
         self.path.unlink()
         store = self.store(self.path)
         store.save(self.event(), pending=None)
@@ -673,6 +759,81 @@ class EventStoreTests(unittest.TestCase):
             store.connection.execute("UPDATE events SET payload = '{}'")
         with self.assertRaises(KeyError):
             store.load()
+
+    def test_writer_requires_the_database_loaded_at_startup(self) -> None:
+        """
+        Do not adopt or recreate an unexpected writer destination.
+
+        :return: None.
+        :rtype: None
+        """
+
+        original = self.store(self.path)
+        self.path.rename(self.directory / "original")
+        with self.assertRaises(FileNotFoundError):
+            EventStore(self.path, identity=original.identity)
+        self.assertFalse(self.path.exists())
+        other = self.store(self.path)
+        with self.assertRaises(OSError):
+            EventStore(self.path, identity=original.identity)
+        self.assertEqual(other.load(), [])
+
+    def test_payload_budget_and_failed_recovery_are_atomic(self) -> None:
+        """
+        Reject oversized writes and preserve pending state on bad reads.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store(self.path)
+        event = self.event()
+        store.save(event, pending=event)
+        with self.assertRaises(ValueError):
+            store.save(
+                replace(event, detail="é" * (MAX_PAYLOAD_BYTES // 2)),
+                pending=None,
+            )
+        self.assertEqual(len(store.load()), 1)
+        with store.connection:
+            store.connection.execute(
+                "UPDATE events SET payload = ?",
+                (" " * (MAX_PAYLOAD_BYTES + 1),),
+            )
+        with self.assertRaisesRegex(ValueError, "payload"):
+            store.recover_pending()
+        self.assertEqual(
+            store.connection.execute(
+                "SELECT COUNT(*) FROM pending_alarm"
+            ).fetchone(),
+            (1,),
+        )
+        self.assertEqual(
+            store.connection.execute("SELECT COUNT(*) FROM events").fetchone(),
+            (1,),
+        )
+
+    def test_excessive_row_count_fails_without_bulk_deletion(self) -> None:
+        """
+        Bound retention work without silently truncating unusual input.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        with store.connection:
+            store.connection.executemany(
+                "INSERT INTO events(created_at, search_text, payload) "
+                "VALUES (0, '', '{}')",
+                (() for _ in range(MAX_EVENTS + 2)),
+            )
+        with self.assertRaisesRegex(ValueError, "history growth"):
+            store.load()
+        self.assertEqual(
+            store.connection.execute("SELECT COUNT(*) FROM events").fetchone(),
+            (MAX_EVENTS + 2,),
+        )
 
 
 if __name__ == "__main__":

@@ -577,16 +577,19 @@ fn read_worker_report(child: &mut Child, uncertain: bool) -> Result<Vec<u8>> {
 /// or an incomplete operation.
 pub fn run_worker() -> Result<()> {
     authorize_worker(&std::io::stdin())?;
-    // SAFETY: geteuid/getegid have no preconditions or side effects.
-    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let (uid, gid) = (
+        rustix::process::geteuid().as_raw(),
+        rustix::process::getegid().as_raw(),
+    );
     run_worker_with(uid, gid, std::io::stdin(), std::io::stdout())
 }
 
 /// Require the worker input socket to belong to its root parent process.
 fn authorize_worker(stream: &impl AsRawFd) -> Result<()> {
     let peer = crate::identity::peer(stream).map_err(|_| Error::Denied)?;
-    // SAFETY: getppid has no preconditions or side effects.
-    let parent = unsafe { libc::getppid() }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    let parent = rustix::process::getppid()
+        .ok_or(Error::Denied)?
+        .as_raw_pid();
     if peer.uid != 0 || parent <= 1 || peer.pid() != parent as u32 {
         return Err(Error::Denied);
     }
@@ -1232,11 +1235,7 @@ mod tests {
         let file = directory.path().join("locked");
         std::fs::write(&file, b"unchanged").unwrap();
         let held = std::fs::File::open(&file).unwrap();
-        assert_eq!(
-            // SAFETY: held is a live descriptor and the lock is nonblocking.
-            unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
+        rustix::fs::flock(&held, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
         let policy = test_policy_at(directory.path());
         let work = Work {
             policy: policy.clone(),
@@ -1252,8 +1251,7 @@ mod tests {
             run_worker_with(policy.uid, policy.gid, bytes.as_slice(), &mut output).unwrap();
             assert_eq!(serde_json::from_slice::<String>(&output).unwrap(), expected);
             assert_eq!(std::fs::read(&file).unwrap(), b"unchanged");
-            // SAFETY: held remains live for both iterations.
-            assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
+            rustix::fs::flock(&held, rustix::fs::FlockOperation::Unlock).unwrap();
         }
     }
 
@@ -1380,8 +1378,10 @@ mod tests {
 
     /// Scope a non-root development policy to the supplied fixture directory.
     fn test_policy_at(root: &std::path::Path) -> Policy {
-        // SAFETY: geteuid/getegid read the test process identity without side effects.
-        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(uid, 0, "Never run action tests as root");
         let mut policy: Policy = serde_json::from_str(include_str!(
             "../tests/fixtures/development-policy.test.json"

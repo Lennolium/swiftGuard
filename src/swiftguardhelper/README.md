@@ -38,6 +38,9 @@ The Cargo package version describes the Rust crate, not the app release.
 `LOGIN`, `STATUS` and `VERSION` report the shared release `version` and `build`,
 not the Cargo package version. The app rejects live connections whose LOGIN
 release fields differ from its own, in addition to the binary pins.
+Protocol versions and sequence numbers require exact integers, not booleans.
+Python's `bool` is an `int` subclass, so replacing these exact type checks
+with `isinstance(value, int)` would weaken validation.
 For health polling, connection reuse and authorization details, see the
 [helper integration reference](../../docs/reference/HELPER-REFERENCE.md#incident-ownership-and-helper-integration).
 Its `LSMinimumSystemVersion` and native executable deployment target are
@@ -182,6 +185,7 @@ inside the explicitly trusted development UID are outside this boundary. There
 is no TCP listener or plaintext/key fallback.
 
 <a id="commands-and-deliberate-corrections"></a>
+
 ## Commands and filesystem behavior
 
 | Command | Behavior |
@@ -281,7 +285,11 @@ never blindly delete it or automatically retry shredding. Logs report recovery
 categories without target paths. The current GUI surfaces an unknown result,
 not a per-path recovery listing.
 
-Regular files are exclusively advisory-locked. Length and modification/change
+Regular files are exclusively advisory-locked. Operation-owned guards explicitly
+unlock on success and error paths, so descriptors inherited by concurrent child
+processes cannot prolong a finished operation's lock until exec or exit. Active
+operations still reject lock conflicts immediately; no retries bypass them.
+Length and modification/change
 timestamps are checked across writes, and the final pass is read back and
 SHA-256 compared with the bytes actually written. Detected growth or modification
 fails with an unknown/possibly partial result. The permission preflight remains
@@ -313,6 +321,9 @@ processes, system executable locations, the GUI client, helper/worker and both
 ancestries are excluded. Open references, file device/inode, UID and process
 birth time are rechecked before signaling. Failure to establish the protected
 process set disables killing for that request, rather than weakening checks.
+Both ancestry walks must reach PID 0 or 1 within 64 parent lookups each.
+A cycle, a deeper chain or a failed lookup disables process termination only;
+normal file preflight and its restrictions still apply.
 PID reuse cannot be made atomic with POSIX kill; privilege reduction and UID
 checks bound that residual risk. System apps, command-line holders, other users'
 processes and protected/unverifiable holders may remain alive.
@@ -353,9 +364,35 @@ python3 -m unittest discover -s tests -p production_install_test.py
 ```
 
 Keep `Cargo.lock`. The daemon links Apple's Security/CoreFoundation frameworks.
-It uses `rustix` for descriptor-relative operations, nonblocking flags and
-advisory locks; macOS-specific identity and signing calls still require native
-interfaces. The same no-follow, close-on-exec and fail-closed checks apply.
+It uses `rustix` for descriptor-relative operations, directory stream ownership,
+effective user/group IDs, specific-process signals, nonblocking flags and
+advisory locks. Socket readiness polling also uses rustix; it retains the
+absolute deadline, millisecond rounding and retry-on-interruption behavior.
+Readiness from a hangup or error still leads to the ordinary nonblocking socket
+operation rather than being treated as a successful exchange.
+Runtime/state creation retains descriptor-relative `mkdirat`
+and its existing-entry validation; socket ownership changes retain pathname
+`chown` semantics within the root-controlled runtime directory. Journal flushing
+uses `sync_all` followed by `rustix::fs::fcntl_fullfsync` (macOS `F_FULLFSYNC`),
+not ordinary `fsync` alone. Directory
+enumeration consumes a duplicate of the already-open descriptor, not a reopened
+path. macOS peer credentials and audit tokens, extended ACLs, account and signing
+calls still require native interfaces. Peer checks retain `getpeereid` plus the
+kernel audit-token UID cross-check and token-bound runtime signing status. ACL
+ownership stays scoped to one native allocation; borrowed entries and permission
+sets never outlive it. Allow entries granting any write-like bit remain denied,
+including on directories, and verification cancellation/deadlines remain checked
+between entries. Mount identity, console-session, local account and system-log
+queries also retain native calls: owned Core Foundation results are released,
+passwd strings are confined to the lookup buffer, and syslog receives a fixed
+format rather than interpreting event text as a format string. For signing:
+owned Core Foundation Create/Copy results are released through RAII, while
+borrowed values remain tied to their owner. Security framework output references
+are documented as valid on success; error paths fail closed without assuming an
+undocumented error output is a releasable object. Local account attributes must
+convert completely, including their UTF-16 length, so embedded NULs cannot turn
+an attribute into a matching prefix. The same no-follow, close-on-exec and
+fail-closed checks apply.
 Tests must **not** run as root. Power commands are only exercised through the
 simulation server; real overwrite/deletion tests use synthetic, private temporary
 files as the ordinary user. No test installs a service or modifies Keychain/TCC.
@@ -600,9 +637,9 @@ passing in another terminal does not establish that the original issue is fixed.
 
 Canonical locations:
 
-* App: `/Library/Application Support/dev.lennolium.swiftguard/swiftGuard.app`
-* Helper: `/Library/PrivilegedHelperTools/swiftGuardhelper`
-* Trust: `/Library/Application Support/dev.lennolium.swiftguard/production-trust.json`
+- App: `/Library/Application Support/dev.lennolium.swiftguard/swiftGuard.app`
+- Helper: `/Library/PrivilegedHelperTools/swiftGuardhelper`
+- Trust: `/Library/Application Support/dev.lennolium.swiftguard/production-trust.json`
 
 `/Applications` is commonly group-admin-writable and therefore is intentionally
 not the canonical trusted location. The installer does not chmod system-wide
@@ -855,12 +892,12 @@ are in `tests/fixtures/request-signing.json`; they contain no production key.
 
 Outcomes distinguish:
 
-* `completed`: the helper/worker finished the operation.
-* `submitted`: the power command returned success, **not proof** that power-off
+- `completed`: the helper/worker finished the operation.
+- `submitted`: the power command returned success, **not proof** that power-off
   or sleep occurred. A sleeping host may not deliver a reply until resume.
-* `simulated`: execution was not attempted.
-* `failed`: a request/policy/transport prerequisite failed.
-* `unknown`: action may be partial, timed out, or the ID was previously used.
+- `simulated`: execution was not attempted.
+- `failed`: a request/policy/transport prerequisite failed.
+- `unknown`: action may be partial, timed out, or the ID was previously used.
 
 IDs for `SHUTDOWN`, `HIBERNATE`, `SHRED`, and `EXIT` are durably reserved
 **before** dispatch. Reservations survive restarts. `PERMISSIONS` and

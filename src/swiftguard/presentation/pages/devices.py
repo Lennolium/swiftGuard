@@ -453,12 +453,30 @@ def _refresh_device_controls(
         )
     )
     switch.setAccessibleDescription(switch.toolTip())
+    _refresh_approval(window, name, device, enabled)
+
+
+def _refresh_approval(
+    window: SwiftGuardWindow, name: str, device: Device, dead_man: bool
+) -> None:
+    """
+    Reflect approval without emitting a policy-change signal.
+
+    :param window: Window owning the device controls.
+    :param name: Device inventory key.
+    :param device: Current representative device.
+    :param dead_man: Whether the switch takes precedence over approval.
+    :return: None.
+    :rtype: None
+    """
+
+    control = window.trust_controls[name]
     trusted = name in window.model.trusted
     with QSignalBlocker(control):
         control.setChecked(trusted)
     control.setText(
         ""
-        if enabled
+        if dead_man
         else translate("swiftGuard", "✓ Approved")
         if trusted
         else translate("swiftGuard", "+ Approve")
@@ -466,13 +484,13 @@ def _refresh_device_controls(
     animate_width(
         control,
         32
-        if enabled
+        if dead_man
         else max(
             134, control.fontMetrics().horizontalAdvance(control.text()) + 32
         ),
     )
     control.setIcon(
-        icon("check", THEMES[window.theme].muted, 17) if enabled else QIcon()
+        icon("check", THEMES[window.theme].muted, 17) if dead_man else QIcon()
     )
     connection = display(
         QT_TRANSLATE_NOOP("swiftGuard", "Connected")
@@ -484,7 +502,7 @@ def _refresh_device_controls(
             "swiftGuard",
             "Approve device and disable its dead-man switch",
         )
-        if enabled
+        if dead_man
         else translate("swiftGuard", "Approved, click to revoke")
         if trusted
         else translate("swiftGuard", "Not approved, click to approve")
@@ -564,24 +582,7 @@ def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
     counts = {True: 0, False: 0}
     changed_rows = []
     devices = device_representatives(window)
-    for name in window.device_rows.keys() - devices.keys():
-        row = window.device_rows.pop(name)
-        window.trust_controls.pop(name)
-        window.dead_man_controls.pop(name)
-        if row.parentWidget() is not None:
-            window.device_sections[bool(row.property("connectionState"))][
-                2
-            ].removeWidget(row)
-        row.hide()
-        row.deleteLater()
-    window.forget_devices.setVisible(
-        any(
-            not device.connected
-            and name not in window.model.trusted
-            and name not in window.model.dead_man_switches
-            for name, device in devices.items()
-        )
-    )
+    _sync_inventory_controls(window, devices)
     for name, device in devices.items():
         visible, fade = _refresh_device_row(window, name, device, query)
         if fade:
@@ -621,3 +622,35 @@ def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
                 count=len(devices) - connected_count
             ),
         )
+
+
+def _sync_inventory_controls(
+    window: SwiftGuardWindow, devices: dict[str, Device]
+) -> None:
+    """
+    Remove obsolete rows and offer cleanup only for eligible devices.
+
+    :param window: Window owning the device rows and cleanup button.
+    :param devices: Current device representatives by inventory key.
+    :return: None.
+    :rtype: None
+    """
+
+    for name in window.device_rows.keys() - devices.keys():
+        row = window.device_rows.pop(name)
+        window.trust_controls.pop(name)
+        window.dead_man_controls.pop(name)
+        if row.parentWidget() is not None:
+            window.device_sections[bool(row.property("connectionState"))][
+                2
+            ].removeWidget(row)
+        row.hide()
+        row.deleteLater()
+    window.forget_devices.setVisible(
+        any(
+            not device.connected
+            and name not in window.model.trusted
+            and name not in window.model.dead_man_switches
+            for name, device in devices.items()
+        )
+    )

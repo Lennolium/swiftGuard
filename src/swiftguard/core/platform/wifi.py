@@ -98,6 +98,30 @@ class _WiFiClientClass(Protocol):
         ...
 
 
+def _read_link(interface: _WiFiInterface) -> tuple[bool, bool, str | None]:
+    """
+    Read link state; query the SSID only when connected.
+
+    :param interface: Native interface being observed.
+    :type interface: _WiFiInterface
+    :return: Radio state, link state and readable SSID.
+    :rtype: tuple[bool, bool, str | None]
+    :raises RuntimeError: If the mode or identity is invalid.
+    """
+
+    enabled = bool(interface.powerOn())
+    mode = int(interface.interfaceMode()) if enabled else 0
+    if mode not in (0, 1, 2, 3):
+        raise RuntimeError("Unknown WLAN interface mode")
+    connected = enabled and mode != 0
+    ssid = interface.ssid() if connected else None
+    if ssid is not None and not isinstance(ssid, str):
+        raise RuntimeError("Invalid WLAN identity")
+    if not ssid or ssid.casefold() in ("<redacted>", "redacted"):
+        ssid = None
+    return enabled, connected, ssid
+
+
 def current_interfaces() -> tuple[tuple[str, bool, bool, str | None], ...]:
     """
     Query CoreWLAN without scans, connection changes or positioning.
@@ -128,15 +152,5 @@ def current_interfaces() -> tuple[tuple[str, bool, bool, str | None], ...]:
             if not isinstance(name, str) or not name or name in names:
                 raise RuntimeError("Invalid WLAN interface")
             names.add(name)
-            enabled = bool(interface.powerOn())
-            mode = int(interface.interfaceMode()) if enabled else 0
-            if mode not in (0, 1, 2, 3):
-                raise RuntimeError("Unknown WLAN interface mode")
-            connected = enabled and mode != 0
-            ssid = interface.ssid() if connected else None
-            if ssid is not None and not isinstance(ssid, str):
-                raise RuntimeError("Invalid WLAN identity")
-            if not ssid or ssid.casefold() in ("<redacted>", "redacted"):
-                ssid = None
-            result.append((name, enabled, connected, ssid))
+            result.append((name, *_read_link(interface)))
         return tuple(sorted(result))

@@ -2,6 +2,7 @@
 
 use crate::policy::MAX_SELECTED_PATHS;
 use crate::{Error, Result};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -236,7 +237,7 @@ pub fn read_frame(stream: &mut UnixStream, idle: Duration) -> Result<Vec<u8>> {
 /// Read exactly the requested bytes without extending the absolute deadline.
 fn read_until(stream: &mut UnixStream, mut buffer: &mut [u8], deadline: Instant) -> Result<()> {
     while !buffer.is_empty() {
-        wait_ready(stream, libc::POLLIN, deadline)?;
+        wait_ready(stream, PollFlags::IN, deadline)?;
         match stream.read(buffer) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
             Ok(size) => buffer = &mut buffer[size..],
@@ -269,7 +270,7 @@ pub fn write_frame(stream: &mut UnixStream, data: &[u8]) -> Result<()> {
 /// Write an entire buffer without extending the shared frame deadline.
 fn write_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant) -> Result<()> {
     while !bytes.is_empty() {
-        wait_ready(stream, libc::POLLOUT, deadline)?;
+        wait_ready(stream, PollFlags::OUT, deadline)?;
         match stream.write(bytes) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
             Ok(size) => bytes = &bytes[size..],
@@ -282,27 +283,27 @@ fn write_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant) -> 
 }
 
 /// Poll for socket readiness while preserving the original deadline.
-fn wait_ready(stream: &UnixStream, events: i16, deadline: Instant) -> Result<()> {
-    use std::os::fd::AsRawFd;
+fn wait_ready(stream: &UnixStream, events: PollFlags, deadline: Instant) -> Result<()> {
     loop {
-        let timeout = remaining(deadline)?
-            .as_millis()
-            .saturating_add(1)
-            .min(i32::MAX as u128) as i32;
-        let mut descriptor = libc::pollfd {
-            fd: stream.as_raw_fd(),
-            events,
-            revents: 0,
-        };
-        // SAFETY: poll receives one initialized descriptor and a bounded timeout.
-        let result = unsafe { libc::poll(&mut descriptor, 1, timeout) };
-        if result > 0 {
-            remaining(deadline)?;
-            return Ok(());
+        let timeout = poll_timeout(remaining(deadline)?);
+        let mut descriptors = [PollFd::new(stream, events)];
+        match poll(&mut descriptors, Some(&timeout)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+            Ok(_) => {
+                remaining(deadline)?;
+                return Ok(());
+            }
+            Err(error) => return Err(io::Error::from(error).into()),
         }
-        if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return Err(io::Error::last_os_error().into());
-        }
+    }
+}
+
+/// Preserve the original extra millisecond and maximum native poll timeout.
+fn poll_timeout(duration: Duration) -> Timespec {
+    let millis = duration.as_millis().saturating_add(1).min(i32::MAX as u128) as i64;
+    Timespec {
+        tv_sec: millis / 1000,
+        tv_nsec: ((millis % 1000) * 1_000_000) as _,
     }
 }
 
@@ -337,7 +338,48 @@ mod tests {
             io::ErrorKind::TimedOut
         );
         assert!(read_until(&mut client, &mut [], deadline).is_err());
-        assert!(wait_ready(&client, libc::POLLOUT, deadline).is_err());
+        assert!(wait_ready(&client, PollFlags::OUT, deadline).is_err());
+    }
+
+    /// Poll retains the previous millisecond rounding and saturation.
+    #[test]
+    fn poll_timeout_preserves_rounding_and_cap() {
+        for (duration, millis) in [
+            (Duration::ZERO, 1),
+            (Duration::from_nanos(1), 1),
+            (Duration::from_millis(1), 2),
+            (Duration::from_micros(1_999), 2),
+            (Duration::from_secs(u64::MAX), i32::MAX as i64),
+        ] {
+            let timeout = poll_timeout(duration);
+            assert_eq!(timeout.tv_sec * 1000 + timeout.tv_nsec / 1_000_000, millis);
+        }
+    }
+
+    /// A hangup wakes the poll even when only reading is requested.
+    #[test]
+    fn poll_handles_hangup_and_buffered_data() {
+        let (mut client, mut peer) = UnixStream::pair().unwrap();
+        peer.write_all(b"x").unwrap();
+        drop(peer);
+        client.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut byte = [0];
+        read_until(&mut client, &mut byte, deadline).unwrap();
+        assert_eq!(&byte, b"x");
+        wait_ready(&client, PollFlags::IN, deadline).unwrap();
+        assert!(read_until(&mut client, &mut byte, deadline).is_err());
+    }
+
+    /// An idle socket must expire against the original absolute deadline.
+    #[test]
+    fn poll_idle_socket_expires() {
+        let (client, _peer) = UnixStream::pair().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(20);
+        assert!(matches!(
+            wait_ready(&client, PollFlags::IN, deadline),
+            Err(Error::Io(error)) if error.kind() == io::ErrorKind::TimedOut
+        ));
     }
 
     /// Peer disconnection cannot be reported as a successful exchange.

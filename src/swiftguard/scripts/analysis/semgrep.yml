@@ -329,11 +329,11 @@ rules:
   - id: swiftguard-worker-inherited-environment
     languages: [rust]
     severity: ERROR
-    message: The filesystem worker function must explicitly clear its environment.
+    message: The filesystem worker must clear its environment directly or through its checked command factory.
     metadata:
       category: security
       cwe: CWE-426
-      limitations: Presence check only; does not prove execution order or coverage.
+      limitations: Presence check only; worker_process is checked separately, without interprocedural execution-order proofs.
     paths:
       include: ["**/actions.rs"]
     patterns:
@@ -349,6 +349,39 @@ rules:
           }
       - pattern-not: |
           fn worker_with_executable(...) -> $RETURN {
+              ...
+              $PROCESS. ... .env_clear(). ... ;
+              ...
+          }
+      - pattern-not: |
+          fn worker_with_executable(...) -> $RETURN {
+              ...
+              let mut $PROCESS = worker_process(...);
+              ...
+          }
+  - id: swiftguard-worker-factory-inherited-environment
+    languages: [rust]
+    severity: ERROR
+    message: The filesystem worker command factory must explicitly clear its environment.
+    metadata:
+      category: security
+      cwe: CWE-426
+      limitations: Presence check only; does not prove execution order or coverage.
+    paths:
+      include: ["**/actions.rs"]
+    patterns:
+      - pattern: |
+          fn worker_process(...) -> $RETURN {
+              ...
+          }
+      - pattern-not: |
+          fn worker_process(...) -> $RETURN {
+              ...
+              $PROCESS.env_clear();
+              ...
+          }
+      - pattern-not: |
+          fn worker_process(...) -> $RETURN {
               ...
               $PROCESS. ... .env_clear(). ... ;
               ...

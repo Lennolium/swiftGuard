@@ -356,16 +356,12 @@ fn filesystem_worker_rejects_a_same_user_socket() {
 /// Permission workers reject untrusted input without modifying fixture files.
 #[test]
 fn direct_permissions_worker_rejects_untrusted_pipe_without_writes() {
-    use std::os::fd::AsRawFd;
+    use rustix::fs::{FlockOperation, flock};
     let data = support::temporary();
     let path = data.path().join("permission-fixture");
     std::fs::write(&path, b"unchanged fixture").unwrap();
     let held = std::fs::File::open(&path).unwrap();
-    assert_eq!(
-        // SAFETY: The descriptor is live and the advisory lock is nonblocking.
-        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
     let work = swiftguardhelper::actions::Work {
         policy: support::policy(data.path()),
         command: protocol::Command::Permissions {
@@ -391,8 +387,7 @@ fn direct_permissions_worker_rejects_untrusted_pipe_without_writes() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), b"unchanged fixture");
-        // SAFETY: The live descriptor's lock is released for the next fresh request.
-        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
+        flock(&held, FlockOperation::Unlock).unwrap();
     }
 }
 

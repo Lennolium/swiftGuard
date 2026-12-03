@@ -71,6 +71,9 @@ func cleanUser(_ removeData: Bool) throws {
         try removeExact(home + "/Library/LaunchAgents/" + login + ".plist", owner: uid)
     }
     if !removeData { return }
+    try removeUserData(home: home, uid: uid)
+}
+func removeUserData(home: String, uid: uid_t) throws {
     for service in ["swiftGuard-hash", "swiftGuard-key"] {
         let status = SecItemDelete([
             kSecClass: kSecClassGenericPassword,
@@ -129,7 +132,7 @@ func uninstallArtifacts(uid: UInt32, removeData: Bool) throws {
         "-u", "#\(uid)", maintenance, removeData ? "--clean-user-data" : "--clean-user"])
     let applications = "/Applications/swiftGuard.app"
     if exists(applications) {
-        try require(try fm.destinationOfSymbolicLink(atPath: applications) == app,
+        try require(try fileManager.destinationOfSymbolicLink(atPath: applications) == app,
                     "Applications entry is no longer the installed link")
         try require(unlink(applications) == 0, "Cannot remove Applications link")
     }

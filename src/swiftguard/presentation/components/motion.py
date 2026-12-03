@@ -388,19 +388,8 @@ class InlineReveal(QWidget):
         animate = (
             parent is not None and parent.isVisible() and motion_enabled()
         )
-        if self.expanded == visible:
-            if not animate:
-                self.animation.stop()
-                self.settle()
-                return
-            if (
-                not visible
-                or self.animation.state() != QAbstractAnimation.State.Running
-            ):
-                return
-            target = self.target_height()
-            if self.animation.endValue() == target:
-                return
+        if not self._needs_transition(visible, animate):
+            return
         clear_snapshot(self)
         image = self.label.grab() if animate and not visible else None
         old_height = self.height() if self.isVisible() else 0
@@ -410,6 +399,26 @@ class InlineReveal(QWidget):
         if not animate:
             self.settle()
             return
+        self._animate_height(parent, visible, old_height, image)
+
+    def _animate_height(
+        self,
+        parent: QWidget | None,
+        visible: bool,
+        old_height: int,
+        image: QPixmap | None,
+    ) -> None:
+        """
+        Animate from the old height after the live label has changed.
+
+        :param parent: Original layout owner.
+        :param visible: Requested expanded state.
+        :param old_height: Height before changing the label.
+        :param image: Snapshot to fade during collapse, if present.
+        :return: None.
+        :rtype: None
+        """
+
         self.show()
         parent_layout = parent.layout() if parent is not None else None
         if parent_layout is not None:
@@ -421,6 +430,28 @@ class InlineReveal(QWidget):
         self.animation.setStartValue(old_height)
         self.animation.setEndValue(max(0, target))
         self.animation.start()
+
+    def _needs_transition(self, visible: bool, animate: bool) -> bool:
+        """
+        Settle a repeated static request or retarget an expanding one.
+
+        :param visible: Requested expanded state.
+        :param animate: Whether this notice may animate now.
+        :return: Whether to start a new transition.
+        :rtype: bool
+        """
+
+        if self.expanded != visible:
+            return True
+        if not animate:
+            self.animation.stop()
+            self.settle()
+            return False
+        return (
+            visible
+            and self.animation.state() == QAbstractAnimation.State.Running
+            and self.animation.endValue() != self.target_height()
+        )
 
     def target_height(self) -> int:
         """

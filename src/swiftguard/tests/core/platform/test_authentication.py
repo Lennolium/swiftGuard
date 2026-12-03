@@ -169,12 +169,12 @@ class AuthenticationTests(unittest.TestCase):
 
         model = self.model
         model.request_hotkey_toggle()
-        model.set_armed(False)
+        model._apply_armed(False)
         self.reply(True)
         self.assertFalse(model.armed)
         model.set_armed(True)
         model.request_hotkey_toggle()
-        model.set_armed(False)
+        model._apply_armed(False)
         model.set_armed(True)
         self.reply(True)
         self.assertTrue(model.armed)
@@ -228,7 +228,7 @@ class AuthenticationTests(unittest.TestCase):
         self.reply(True)
         self.assertEqual(self.model.outcome, "defused")
 
-    def test_pause_leaves_existing_alarm_running_without_prompt(self) -> None:
+    def test_authorized_pause_leaves_existing_alarm_running(self) -> None:
         """
         Pause future monitoring without defusing the current incident.
 
@@ -237,9 +237,11 @@ class AuthenticationTests(unittest.TestCase):
         """
 
         self.model.set_armed(False)
+        self.assertTrue(self.model.armed)
+        self.reply(True)
         self.assertFalse(self.model.armed)
         self.assertTrue(self.model.alarm)
-        self.request.assert_not_called()
+        self.request.assert_called_once()
         before = self.model.countdown
         advance_countdown(self.model)
         self.assertEqual(self.model.countdown, before - 1)
@@ -247,6 +249,41 @@ class AuthenticationTests(unittest.TestCase):
         self.reply(True)
         self.assertFalse(self.model.armed)
         self.assertFalse(self.model.alarm)
+
+    def test_idle_pause_checks_defuse_policy_from_window_and_global_hotkey(
+        self,
+    ) -> None:
+        """
+        Protect either pause route without requiring auth for resume.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.model
+        model.defuse()
+        self.reply(True)
+        for pause in (
+            lambda: model.set_armed(False),
+            model.request_hotkey_toggle,
+        ):
+            self.request.reset_mock()
+            pause()
+            self.request.assert_called_once()
+            self.reply(False)
+            self.assertTrue(model.armed)
+            pause()
+            self.reply(True)
+            self.assertFalse(model.armed)
+            self.request.reset_mock()
+            model.set_armed(True)
+            self.assertTrue(model.armed)
+            self.request.assert_not_called()
+        model.require_auth = False
+        model.require_access_auth = True
+        model.set_armed(False)
+        self.assertFalse(model.armed)
+        self.request.assert_not_called()
 
     def test_verified_preferences_control_each_request(self) -> None:
         """
@@ -745,7 +782,13 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertTrue(window.isVisible())
                 auth.reset_mock()
                 window.model.set_armed(False)
-                auth.assert_not_called()
+                auth.assert_called_once()
+                self.assertTrue(window.model.armed)
+                window.model.authentication.completed.emit(
+                    auth.call_args.args[0], True
+                )
+                self.assertFalse(window.model.armed)
+                auth.reset_mock()
                 window.model.request_shutdown()
                 auth.assert_called_once()
                 token = auth.call_args.args[0]
@@ -822,6 +865,11 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertTrue(window.require_defuse_auth.isChecked())
                 self.assertTrue(window.model.alarm)
                 window.model.set_armed(False)
+                self.assertTrue(store.preferences.armed)
+                window.model.authentication.completed.emit(
+                    auth.call_args.args[0], True
+                )
+                self.assertFalse(store.preferences.armed)
                 window.require_defuse_auth.setChecked(False)
                 self.assertTrue(window.require_defuse_auth.isChecked())
                 window.model.defuse()

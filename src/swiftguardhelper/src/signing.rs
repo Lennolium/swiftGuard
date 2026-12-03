@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Mutex;
@@ -296,18 +295,8 @@ impl Store {
 fn rename(directory: &File, from: &str, to: &str) -> Result<()> {
     let from = std::ffi::CString::new(from).map_err(|_| Error::Invalid)?;
     let to = std::ffi::CString::new(to).map_err(|_| Error::Invalid)?;
-    // SAFETY: Both names are fixed generated single components in the root-protected directory.
-    if unsafe {
-        libc::renameat(
-            directory.as_raw_fd(),
-            from.as_ptr(),
-            directory.as_raw_fd(),
-            to.as_ptr(),
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::renameat(directory, from.as_c_str(), directory, to.as_c_str())
+        .map_err(std::io::Error::from)?;
     Ok(())
 }
 
@@ -489,8 +478,7 @@ mod native {
 
         /// Open a fixture enrollment store owned by the current non-root user.
         fn store(directory: &Path) -> Store {
-            // SAFETY: geteuid has no preconditions or side effects.
-            let owner = unsafe { libc::geteuid() };
+            let owner = rustix::process::geteuid().as_raw();
             assert_ne!(owner, 0, "Never run helper tests as root");
             Store {
                 directory: File::open(directory).unwrap(),
@@ -503,6 +491,36 @@ mod native {
             let path = directory.join(name);
             std::fs::write(&path, bytes(value)).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        #[test]
+        fn enrollment_rename_uses_open_directory_and_replaces_destination() {
+            let fixture =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let original = fixture.path().join("original");
+            let moved = fixture.path().join("moved");
+            std::fs::create_dir(&original).unwrap();
+            std::fs::write(original.join("from"), b"new").unwrap();
+            std::fs::write(original.join("to"), b"old").unwrap();
+            let directory = File::open(&original).unwrap();
+            std::fs::rename(&original, &moved).unwrap();
+            std::fs::create_dir(&original).unwrap();
+            std::fs::write(original.join("from"), b"decoy").unwrap();
+
+            assert!(matches!(
+                rename(&directory, "from\0bad", "to"),
+                Err(Error::Invalid)
+            ));
+            assert!(matches!(
+                rename(&directory, "from", "to\0bad"),
+                Err(Error::Invalid)
+            ));
+            assert!(rename(&directory, "missing", "to").is_err());
+            assert_eq!(std::fs::read(moved.join("to")).unwrap(), b"old");
+            rename(&directory, "from", "to").unwrap();
+            assert_eq!(std::fs::read(moved.join("to")).unwrap(), b"new");
+            assert!(!moved.join("from").exists());
+            assert_eq!(std::fs::read(original.join("from")).unwrap(), b"decoy");
         }
 
         /// Enrollment requires a permit and never silently replaces an existing key.
@@ -669,33 +687,35 @@ mod native {
         let public = Owned::data(public)?;
         let message = Owned::data(message)?;
         let signature = Owned::data(signature)?;
-        // SAFETY: Security constants are live CFStrings; the non-retaining dictionary
-        // borrows only process-lifetime constants. All Create results are owned.
-        unsafe {
-            let keys = [kSecAttrKeyType, kSecAttrKeyClass];
-            let values = [kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClassPublic];
-            let attributes = Owned::new(CFDictionaryCreate(
+        // SAFETY: Security exports these process-lifetime CFString constants.
+        let keys = unsafe { [kSecAttrKeyType, kSecAttrKeyClass] };
+        // SAFETY: Security exports these process-lifetime CFString constants.
+        let values = unsafe { [kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClassPublic] };
+        // SAFETY: The dictionary borrows the live process-lifetime constants.
+        let attributes = Owned::new(unsafe {
+            CFDictionaryCreate(
                 ptr::null(),
                 keys.as_ptr(),
                 values.as_ptr(),
                 2,
                 ptr::null(),
                 ptr::null(),
-            ))?;
-            let key = Owned::new(SecKeyCreateWithData(
-                public.0,
-                attributes.0,
-                ptr::null_mut(),
-            ))?;
-            if !SecKeyVerifySignature(
+            )
+        })?;
+        // SAFETY: Both data and attributes are live; the Create result is owned.
+        let key =
+            Owned::new(unsafe { SecKeyCreateWithData(public.0, attributes.0, ptr::null_mut()) })?;
+        // SAFETY: The key and data objects are live; the algorithm is a Security constant.
+        if !unsafe {
+            SecKeyVerifySignature(
                 key.0,
                 kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
                 message.0,
                 signature.0,
                 ptr::null_mut(),
-            ) {
-                return Err(Error::Denied);
-            }
+            )
+        } {
+            return Err(Error::Denied);
         }
         Ok(())
     }

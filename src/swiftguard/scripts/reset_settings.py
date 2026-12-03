@@ -143,11 +143,47 @@ def reset_settings(home: Path, *, include_current: bool = False) -> None:
         check_file(path, home)
         path.unlink()
         print(f"Removed settings file: {path}", flush=True)
+    _delete_present_keys(present_services)
+
+
+def _delete_present_keys(present_services: list[str]) -> None:
+    """
+    Delete the configuration keys found during preflight.
+
+    :param present_services: Exact configuration service names found.
+    :type present_services: list[str]
+    :return: None.
+    :rtype: None
+    """
+
     for service in present_services:
         if keychain_command("delete", service):
             print(f"Removed Keychain entry: {service}", flush=True)
         else:
             print(f"Keychain entry already absent: {service}", flush=True)
+
+
+def _confirm_reset(include_current: bool) -> bool:
+    """
+    Require a second opt-in before removing current settings.
+
+    :param include_current: Whether current settings are affected.
+    :type include_current: bool
+    :return: Whether all required confirmations were given.
+    :rtype: bool
+    """
+
+    if input(
+        "Reset settings and shared configuration keys? [y/N]: "
+    ).strip() not in ("y", "Y"):
+        return False
+    if not include_current:
+        return True
+    print(
+        "Current/development settings use the same keys. "
+        "Resetting also discards their preferences and approvals."
+    )
+    return input("Also reset these settings? [y/N]: ").strip() in ("y", "Y")
 
 
 def main() -> int:
@@ -181,23 +217,10 @@ def main() -> int:
         for path in existing:
             print(f"Existing settings file: {path}")
         print("Preview only so far; no Keychain access or deletions.")
-        if input(
-            "Reset settings and shared configuration keys? [y/N]: "
-        ).strip() not in ("y", "Y"):
+        include_current = any(path != old for path in existing)
+        if not _confirm_reset(include_current):
             print("Reset cancelled; nothing was removed.")
             return 0
-        include_current = any(path != old for path in existing)
-        if include_current:
-            print(
-                "Current/development settings use the same keys. "
-                "Resetting also discards their preferences and approvals."
-            )
-            if input("Also reset these settings? [y/N]: ").strip() not in (
-                "y",
-                "Y",
-            ):
-                print("Reset cancelled; nothing was removed.")
-                return 0
         if sys.platform != "darwin":
             raise RuntimeError("Applying a reset requires macOS Keychain")
         reset_settings(home, include_current=include_current)
