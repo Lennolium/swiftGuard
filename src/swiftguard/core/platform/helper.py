@@ -46,6 +46,19 @@ HEALTH_REUSE_SECONDS = 600
 HEALTH_IDLE_SECONDS = 75
 HEALTH_MAX_PROBES = 16
 
+_PERMISSION_FAILURES = {
+    "denied",
+    "invalid",
+    "io_error",
+    "capacity",
+    "size_limit",
+    "entry_limit",
+    "depth_limit",
+    "file_busy",
+    "timeout",
+    "busy",
+}
+
 
 class UnsupportedPermissions(ProtocolError):
     """
@@ -127,15 +140,15 @@ def response_outcome(response: HelperResponse) -> tuple[Status, Reason]:
     if response["outcome"] == "unknown":
         return "unknown", "uncertain"
     if response["outcome"] == "failed":
-        if response["code"] == "denied":
-            return "unavailable", "denied"
-        if response["code"] == "io_error":
-            return "failed", "io_error"
-        if response["code"] == "busy":
-            return "failed", "busy"
-        if response["code"] == "capacity":
-            return "failed", "capacity"
-        return "failed", "adapter_error"
+        reasons: dict[str, Reason] = {
+            "denied": "denied",
+            "io_error": "io_error",
+            "busy": "busy",
+            "capacity": "capacity",
+        }
+        reason = reasons.get(response["code"], "adapter_error")
+        status: Status = "unavailable" if reason == "denied" else "failed"
+        return status, reason
     if response["code"] != "ok":
         return "failed", "adapter_error"
     if response["outcome"] == "submitted":
@@ -143,6 +156,139 @@ def response_outcome(response: HelperResponse) -> tuple[Status, Reason]:
     if response["outcome"] == "completed" and response["command"] == "SHRED":
         return "executed", "confirmed"
     return "failed", "invalid_result"
+
+
+def _permission_result(response: HelperResponse) -> str:
+    """
+    Classify permission replies without assuming unknown means denied.
+
+    :param response: Correlated reply for one cumulative check.
+    :type response: HelperResponse
+    :return: Accepted marker or a recognized failure code.
+    :rtype: str
+    :raises ProtocolError: If the helper did not confirm a known result.
+    """
+
+    if response["outcome"] == "completed" and response["code"] == "ok":
+        return "accepted"
+    if (
+        response["outcome"] == "failed"
+        and response["code"] in _PERMISSION_FAILURES
+    ):
+        return response["code"]
+    raise ProtocolError("Permission check unconfirmed")
+
+
+def _checked_indices(values: object, path_count: int) -> list[int]:
+    """
+    Decode one helper-reported list of valid path indices.
+
+    :param values: Untrusted JSON value containing path indices.
+    :type values: object
+    :param path_count: Number of paths in the submitted request.
+    :type path_count: int
+    :return: Validated indices.
+    :rtype: list[int]
+    :raises ProtocolError: If indices are malformed or out of bounds.
+    """
+
+    if not isinstance(values, list):
+        raise ProtocolError("Invalid per-target shred evidence")
+    indices: list[int] = []
+    for index in values:
+        if type(index) is not int or not 0 <= index < path_count:
+            raise ProtocolError("Invalid per-target shred evidence")
+        indices.append(index)
+    return indices
+
+
+def _shred_indices(
+    data: dict[str, object], path_count: int
+) -> tuple[list[int], list[int]] | None:
+    """
+    Validate complete, non-overlapping per-target result coverage.
+
+    :param data: Helper response data.
+    :type data: dict[str, object]
+    :param path_count: Number of paths in the submitted request.
+    :type path_count: int
+    :return: Completed and failed indices, or None when omitted.
+    :rtype: tuple[list[int], list[int]] or None
+    :raises ProtocolError: If reported indices do not cover the request.
+    """
+
+    values = data.get("completed_indices")
+    if values is None:
+        return None
+    completed = _checked_indices(values, path_count)
+    failed = _checked_indices(data.get("failed_indices"), path_count)
+    if len(set(completed + failed)) != len(completed) + len(failed):
+        raise ProtocolError("Invalid per-target shred evidence")
+    if len(completed) + len(failed) != path_count:
+        raise ProtocolError("Invalid per-target shred evidence")
+    return completed, failed
+
+
+def _shred_failure_reason(
+    data: dict[str, object], failed_count: int
+) -> str | None:
+    """
+    Validate optional failure reasons and identify missing targets.
+
+    :param data: Helper response data.
+    :type data: dict[str, object]
+    :param failed_count: Number of helper-reported failed targets.
+    :type failed_count: int
+    :return: Missing-target marker, or None for other valid evidence.
+    :rtype: str or None
+    :raises ProtocolError: If reasons do not match failed targets.
+    """
+
+    reasons = data.get("failure_reasons")
+    if reasons is None:
+        return None
+    if not isinstance(reasons, list) or len(reasons) != failed_count:
+        raise ProtocolError("Invalid per-target shred reasons")
+    allowed = ("missing", "io_error", "other")
+    if any(reason not in allowed for reason in reasons):
+        raise ProtocolError("Invalid per-target shred reasons")
+    return "missing" if "missing" in reasons else None
+
+
+def _shred_target_evidence(
+    response: HelperResponse,
+    request: ResponseRequest,
+    outcome: tuple[Status, Reason],
+) -> tuple[tuple[Status, Reason], list[str] | None]:
+    """
+    Convert helper indices without trusting partial result sets.
+
+    :param response: Correlated SHRED response.
+    :type response: HelperResponse
+    :param request: Immutable request containing submitted paths.
+    :type request: ResponseRequest
+    :param outcome: Already classified overall helper outcome.
+    :type outcome: tuple[Status, Reason]
+    :return: Updated outcome and completed paths, or None when omitted.
+    :rtype: tuple[tuple[Status, Reason], list[str] or None]
+    :raises ProtocolError: If per-target evidence is inconsistent.
+    """
+
+    data = response["data"]
+    indices = _shred_indices(data, len(request.shred_paths))
+    if indices is None:
+        return outcome, None
+    completed, failed = indices
+    if (
+        (outcome[0] == "executed" and failed)
+        or response["outcome"] not in ("completed", "unknown")
+        or response["code"] != "ok"
+    ):
+        raise ProtocolError("Invalid per-target shred evidence")
+    if _shred_failure_reason(data, len(failed)) == "missing":
+        outcome = outcome[0], "missing_targets"
+    paths = [request.shred_paths[index] for index in completed]
+    return outcome, paths
 
 
 class HelperService(QObject):
@@ -400,30 +546,15 @@ class HelperService(QObject):
                     reply = await client.request(
                         "PERMISSIONS", paths=list(selection), timeout=125
                     )
-                    if (
-                        reply["outcome"] == "completed"
-                        and reply["code"] == "ok"
-                    ):
+                    result = _permission_result(reply)
+                    if result == "accepted":
                         accepted.append(path)
-                    elif reply["outcome"] == "failed" and reply["code"] in (
-                        "denied",
-                        "invalid",
-                        "io_error",
-                        "capacity",
-                        "size_limit",
-                        "entry_limit",
-                        "depth_limit",
-                        "file_busy",
-                        "timeout",
-                        "busy",
-                    ):
+                    else:
                         rejected.append(path)
-                        reason = reply["code"]
+                        reason = result
                         if reason in ("file_busy", "timeout", "busy"):
                             rejected.extend(candidates[index + 1 :])
                             break
-                    else:
-                        raise ProtocolError("Permission check unconfirmed")
         finally:
             client.close()
         return tuple(accepted), tuple(rejected), reason
@@ -918,46 +1049,19 @@ class HelperService(QObject):
             return "unknown", "uncertain"
         outcome: tuple[Status, Reason] = response_outcome(response)
         if command == "SHRED" and deleted_paths is not None:
-            indices = response["data"].get("completed_indices")
-            if indices is not None:
-                failed = response["data"].get("failed_indices")
-                if (
-                    not isinstance(indices, list)
-                    or not isinstance(failed, list)
-                    or any(
-                        type(index) is not int
-                        or not 0 <= index < len(request.shred_paths)
-                        for index in (*indices, *failed)
-                    )
-                    or len({*indices, *failed}) != len(indices) + len(failed)
-                    or len(indices) + len(failed) != len(request.shred_paths)
-                    or (outcome[0] == "executed" and failed)
-                    or response["outcome"] not in ("completed", "unknown")
-                    or response["code"] != "ok"
-                ):
-                    LOGGER.error(
-                        "Helper returned invalid per-target shred evidence"
-                    )
-                    return "unknown", "invalid_result"
-                reasons = response["data"].get("failure_reasons")
-                if reasons is not None:
-                    if (
-                        not isinstance(reasons, list)
-                        or len(reasons) != len(failed)
-                        or any(
-                            reason not in ("missing", "io_error", "other")
-                            for reason in reasons
-                        )
-                    ):
-                        LOGGER.error("Helper returned invalid shred reasons")
-                        return "unknown", "invalid_result"
-                    if "missing" in reasons:
-                        outcome = outcome[0], "missing_targets"
-                deleted_paths.extend(
-                    request.shred_paths[index] for index in indices
+            try:
+                outcome, confirmed_paths = _shred_target_evidence(
+                    response, request, outcome
                 )
-            elif outcome[0] == "executed":
+            except ProtocolError:
+                LOGGER.error(
+                    "Helper returned invalid per-target shred evidence"
+                )
+                return "unknown", "invalid_result"
+            if confirmed_paths is None and outcome[0] == "executed":
                 deleted_paths.extend(request.shred_paths)
+            elif confirmed_paths is not None:
+                deleted_paths.extend(confirmed_paths)
         code = response["code"]
         if code not in {
             "ok",
@@ -1103,6 +1207,62 @@ class _HealthConnection:
             client.close()
             await asyncio.sleep(0)
 
+    async def _status_response(self) -> tuple[HelperClient, HelperResponse]:
+        """
+        Connect health-only or request fresh STATUS on this socket.
+
+        :return: Active client and its current status response.
+        :rtype: tuple[HelperClient, HelperResponse]
+        """
+
+        if self._client is None:
+            self._client = self._factory()
+            client = self._client
+            response = await client.connect(health_only=True)
+            self._connected_at = continuous_monotonic()
+            self._probes = 0
+            return client, response
+        client = self._client
+        return client, await client.request("STATUS", timeout=10)
+
+    def _connection_expired(self) -> bool:
+        """
+        Determine whether the health-only connection has expired.
+
+        :return: Whether age, idle or probe count reached its limit.
+        :rtype: bool
+        """
+
+        now = continuous_monotonic()
+        return (
+            now - self._connected_at >= HEALTH_REUSE_SECONDS
+            or now - self._last_check >= HEALTH_IDLE_SECONDS
+            or self._probes >= HEALTH_MAX_PROBES
+        )
+
+    async def _validate_status(
+        self, client: HelperClient, response: HelperResponse
+    ) -> HelperHealth:
+        """
+        Validate release and readiness before recording probe success.
+
+        :param client: Authenticated health-only transport.
+        :type client: HelperClient
+        :param response: LOGIN or fresh STATUS response.
+        :type response: HelperResponse
+        :return: Validated current helper health.
+        :rtype: HelperHealth
+        """
+
+        if not self._version_checked.is_set():
+            validate_release(await client.request("VERSION", timeout=3))
+        validate_release(response)
+        health = validated_health(response)
+        self._version_checked.set()
+        self._last_check = continuous_monotonic()
+        self._probes += 1
+        return health
+
     async def check(self) -> HelperHealth:
         """
         Read current health without replaying failed exchanges.
@@ -1114,32 +1274,12 @@ class _HealthConnection:
 
         import asyncio
 
-        now = continuous_monotonic()
-        if (
-            now - self._connected_at >= HEALTH_REUSE_SECONDS
-            or now - self._last_check >= HEALTH_IDLE_SECONDS
-            or self._probes >= HEALTH_MAX_PROBES
-        ):
+        if self._connection_expired():
             await self.retire()
         try:
             async with asyncio.timeout(12):
-                if self._client is None:
-                    self._client = self._factory()
-                    response = await self._client.connect(health_only=True)
-                    self._connected_at = continuous_monotonic()
-                    self._probes = 0
-                else:
-                    response = await self._client.request("STATUS", timeout=10)
-                if not self._version_checked.is_set():
-                    validate_release(
-                        await self._client.request("VERSION", timeout=3)
-                    )
-                validate_release(response)
-                health = validated_health(response)
-                self._version_checked.set()
-                self._last_check = continuous_monotonic()
-                self._probes += 1
-                return health
+                client, response = await self._status_response()
+                return await self._validate_status(client, response)
         except BaseException:
             await self.retire()
             raise
