@@ -955,20 +955,30 @@ class TimeRing(QWidget):
         :rtype: bool
         """
 
-        if (
-            watched is self.editor
-            and isinstance(event, QKeyEvent)
-            and event.type() == QEvent.Type.ShortcutOverride
-            and event.key()
-            in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if watched is self.editor:
+            if isinstance(event, QKeyEvent) and self._handle_editor_key(event):
+                return True
+            if event.type() == QEvent.Type.FocusOut:
+                self.commit_editor(refocus=False)
+        return super().eventFilter(watched, event)
+
+    def _handle_editor_key(self, event: QKeyEvent) -> bool:
+        """
+        Reserve editor shortcuts and handle their actual key presses.
+
+        :param event: Key event sent to the inline editor.
+        :return: Whether to stop forwarding the event.
+        :rtype: bool
+        """
+
+        if event.type() == QEvent.Type.ShortcutOverride and event.key() in (
+            Qt.Key.Key_Escape,
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
         ):
             event.accept()
             return True
-        if (
-            watched is self.editor
-            and isinstance(event, QKeyEvent)
-            and event.type() == QEvent.Type.KeyPress
-        ):
+        if event.type() == QEvent.Type.KeyPress:
             if event.key() == Qt.Key.Key_Escape:
                 self.clear_input_error()
                 self.editor.hide()
@@ -977,9 +987,7 @@ class TimeRing(QWidget):
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self.commit_editor()
                 return True
-        if watched is self.editor and event.type() == QEvent.Type.FocusOut:
-            self.commit_editor(refocus=False)
-        return super().eventFilter(watched, event)
+        return False
 
     def clear_input_error(self) -> None:
         """
@@ -1167,15 +1175,42 @@ class TimeRing(QWidget):
             if self.editable
             else self.fraction
         )
-        color = (
-            "#b04b30"
-            if self.running and not self.editable
-            else "#ad3d3d"
-            if self.completed
-            else "#ad3d3d"
-            if self.editable and self.value == 0
-            else theme.accent
-        )
+        color = self._ring_color(theme.accent)
+        self._paint_track(p, rect, color, fraction)
+        self._paint_label(p, color)
+        if self.editable:
+            paint_focus(p, self, theme.accent, radius=self.width() / 2)
+
+    def _ring_color(self, accent: str) -> str:
+        """
+        Choose the countdown, expiry or editable period color.
+
+        :param accent: Normal accent for the current theme.
+        :return: Color shared by the arc and its value.
+        :rtype: str
+        """
+
+        if self.running and not self.editable:
+            return "#b04b30"
+        if self.completed or (self.editable and self.value == 0):
+            return "#ad3d3d"
+        return accent
+
+    def _paint_track(
+        self, p: QPainter, rect: QRectF, color: str, fraction: float
+    ) -> None:
+        """
+        Draw the background track, progress arc and editable handle.
+
+        :param p: Active ring painter.
+        :param rect: Track bounds.
+        :param color: Progress color.
+        :param fraction: Portion of the track to fill.
+        :return: None.
+        :rtype: None
+        """
+
+        theme = THEMES[self.controller.theme]
         high_contrast = self.controller.theme == "high_contrast"
         if high_contrast:
             p.setPen(
@@ -1227,6 +1262,18 @@ class TimeRing(QWidget):
             p.setBrush(QColor(theme.background))
             p.setPen(QPen(QColor(color), 3))
             p.drawEllipse(point, 6, 6)
+
+    def _paint_label(self, p: QPainter, color: str) -> None:
+        """
+        Draw the current value and its editable unit label.
+
+        :param p: Active ring painter.
+        :param color: Color used for the current value.
+        :return: None.
+        :rtype: None
+        """
+
+        theme = THEMES[self.controller.theme]
         font = QFont()
         font.setPixelSize(
             36 if self.editable else 38 if self.completed else 25
@@ -1253,8 +1300,6 @@ class TimeRing(QWidget):
                 if self.value == 0
                 else translate("swiftGuard", "Seconds"),
             )
-        if self.editable:
-            paint_focus(p, self, theme.accent, radius=self.width() / 2)
 
     def angle_at(self, point: QPointF) -> float:
         """
@@ -1608,16 +1653,26 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
         if isinstance(widget, TimeRing) and widget.editable:
             if widget.isEnabled():
                 widget.setValue(value)
-        elif (
-            isinstance(widget, EventTimeline)
-            and widget.isEnabled()
-            and widget.events
-        ):
-            if widget.current < 0 and round(value) <= 0:
-                return
-            widget.selected.emit(
-                max(0, min(len(widget.events) - 1, round(value) - 1))
-            )
+        elif isinstance(widget, EventTimeline):
+            self._select_timeline_value(widget, value)
+
+    @staticmethod
+    def _select_timeline_value(widget: EventTimeline, value: float) -> None:
+        """
+        Translate a one-based accessible value into timeline selection.
+
+        :param widget: Timeline receiving the selection.
+        :param value: Validated numeric value.
+        :return: None.
+        :rtype: None
+        """
+
+        if not widget.isEnabled() or not widget.events:
+            return
+        position = round(value)
+        if widget.current < 0 and position <= 0:
+            return
+        widget.selected.emit(max(0, min(len(widget.events) - 1, position - 1)))
 
     def text(self, kind: QAccessible.Text) -> str:
         """

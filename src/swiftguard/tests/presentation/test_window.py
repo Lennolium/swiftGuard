@@ -66,6 +66,7 @@ from PySide6.QtWidgets import (
     QListView,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStyle,
     QStyleOptionViewItem,
     QSystemTrayIcon,
@@ -1280,6 +1281,37 @@ class SwiftGuardWindowTests(unittest.TestCase):
             s.countdown_ring.focusPolicy(), Qt.FocusPolicy.NoFocus
         )
 
+    def test_response_preferences_join_history_without_selected_paths(
+        self,
+    ) -> None:
+        """
+        Connect response controls to grouped, privacy-safe history.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        initial = len(s.model.events)
+        sound = s.countdown_sound.isChecked()
+        for enabled in (not sound, sound, not sound):
+            s.countdown_sound.setChecked(enabled)
+        s.rule_shred.setChecked(not s.rule_shred.isChecked())
+        s.rule_shred_force.setChecked(not s.rule_shred_force.isChecked())
+        self.assertTrue(s.session.preferences.flush())
+        self.assertEqual(len(s.model.events), initial + 1)
+        event = s.model.events[-1]
+        self.assertEqual(event.category, "responses")
+        self.assertEqual(
+            [field for _, field, _ in event.changes[:3]],
+            ["Play countdown sound"] * 3,
+        )
+        self.assertIn("Shred selected files", repr(event.changes))
+        self.assertIn("Close file-blocking apps", repr(event.changes))
+        details = s.event_details(event)
+        self.assertTrue(details)
+        self.assertNotIn("shred_paths", details)
+
     def test_grouped_settings_keep_categories_history_and_time_range(
         self,
     ) -> None:
@@ -1362,6 +1394,47 @@ class SwiftGuardWindowTests(unittest.TestCase):
         )
         s.search.setText("Defuse period")
         self.assertEqual(len(s.rows), 1)
+
+    def test_event_details_distinguishes_group_and_response_snapshots(
+        self,
+    ) -> None:
+        """
+        Preserve grouped approval and response snapshot formatting.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        source = s.model.events[0]
+        approval = replace(
+            source,
+            category="approvals",
+            device="unknown device",
+            changes=(),
+            armed=False,
+        )
+        details = s.event_details(approval)
+        self.assertIn("unknown device", details)
+        self.assertIn("Protection at the time: paused", details)
+        with self.assertRaisesRegex(
+            ValueError, "Approval event has no device"
+        ):
+            s.event_details(replace(approval, device=None))
+        incident = replace(
+            source,
+            category=None,
+            device=None,
+            title="Protection response",
+            rule=Rule(grace_seconds=0, email=True, webcam=True),
+        )
+        details = s.event_details(incident)
+        for text in ("Instant response", "Email enabled", "Webcam photo"):
+            self.assertIn(text, details)
+        self.assertIn(
+            "No response snapshot",
+            s.event_details(replace(incident, rule=None)),
+        )
 
     def test_custom_controls_expose_accessible_values(self) -> None:
         """
@@ -2816,6 +2889,58 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertTrue(
             area.contains(clamp_rect(QRect(-800, -200, 700, 500), area))
         )
+
+    def test_responses_fit_content_and_scroll_on_small_screens(self) -> None:
+        """
+        Fit response controls and retain scrolling on small screens.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        with patch.object(s, "screen") as screen:
+            screen.return_value.availableGeometry.return_value = QRect(
+                0, 0, 1440, 1200
+            )
+            s.move(50, 50)
+            s.reveal_box("responses")
+            box = s.boxes["responses"]
+            scroll = box.findChild(QScrollArea)
+            self.assertIsNotNone(scroll)
+            assert scroll is not None
+            for language in ("en", "de"):
+                s.languages.set_language(language)
+                for sound in (False, True):
+                    with self.subTest(language=language, sound=sound):
+                        s.countdown_sound.setChecked(sound)
+                        s.camera_status.setText("Camera access granted")
+                        s.camera_status.show()
+                        s.notification_status.setText(
+                            "Notification permission granted\n"
+                            "System notification settings"
+                        )
+                        s.notification_status.show()
+                        self.app.processEvents()
+                        s.arrange()
+                        self.app.processEvents()
+                        self.assertEqual(
+                            scroll.verticalScrollBar().maximum(), 0
+                        )
+            screen.return_value.availableGeometry.return_value = QRect(
+                0, 0, 800, 600
+            )
+            s.arrange()
+            self.app.processEvents()
+            self.assertTrue(
+                screen.return_value.availableGeometry().contains(
+                    box.geometry()
+                )
+            )
+            scrollbar = scroll.verticalScrollBar()
+            self.assertGreater(scrollbar.maximum(), 0)
+            scrollbar.setValue(scrollbar.maximum())
+            self.assertEqual(scrollbar.value(), scrollbar.maximum())
 
     def test_dismiss_preserves_live_settings_countdown_and_reopens_compact(
         self,
@@ -5392,6 +5517,9 @@ with tempfile.TemporaryDirectory() as directory:
                     ("depth_limit", "64 levels"),
                     ("path_limit", "32 top-level"),
                     ("io_error", "filesystem"),
+                    ("unsupported", "update the installed helper"),
+                    ("unavailable", "could not confirm"),
+                    ("unknown category", "helper rejected"),
                 ),
             ),
             (
@@ -5426,8 +5554,66 @@ with tempfile.TemporaryDirectory() as directory:
                     )
                     self.assertIn(phrase, window.shred_error.text())
                     self.assertEqual(window.shred_paths, ())
+                    self.assertEqual(
+                        window.shred_error.toolTip(), "/fixture/rejected"
+                    )
+                    self.assertTrue(window.shred_add_files.isEnabled())
+                    self.assertIsNone(window.shred_check_revision)
                     self.assertFalse(hasattr(window, "shred_retry"))
                     check.assert_called_once()
+
+    def test_shredding_picker_rejects_malformed_paths_before_helper(
+        self,
+    ) -> None:
+        """
+        Relative and NUL-containing paths never reach the helper.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from presentation.pages.shredding import add_paths
+
+        window = self.controller
+        with patch.object(window.session.helper, "check_paths") as check:
+            for path in ("relative/file", "/fixture/\x00bad"):
+                with (
+                    self.subTest(path=path),
+                    self.assertLogs("presentation.pages.shredding", "ERROR"),
+                ):
+                    add_paths(window, ["/fixture/valid", path])
+                    self.assertEqual(window.shred_paths, ())
+                    self.assertIsNone(window.shred_check_revision)
+                    self.assertIn("absolute path", window.shred_error.text())
+            check.assert_not_called()
+
+    def test_shredding_stale_mixed_result_cannot_admit_or_report(
+        self,
+    ) -> None:
+        """
+        Discard accepted and rejected results from a stale revision.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from presentation.pages.shredding import add_paths, save_selection
+
+        window = self.controller
+        with patch.object(
+            window.session.helper, "check_paths", return_value=True
+        ):
+            add_paths(window, ["/fixture/a", "/fixture/b"])
+            save_selection(window, enabled=False, paths=("/fixture/other",))
+            window.session.helper.permissions_result.emit(
+                (), ("/fixture/a",), ("/fixture/b",), "timeout"
+            )
+        self.assertEqual(window.shred_paths, ("/fixture/other",))
+        self.assertIn("Selection changed", window.shred_error.text())
+        self.assertNotIn("timed out", window.shred_error.text())
+        self.assertTrue(window.shred_add_files.isEnabled())
+        self.assertTrue(window.shred_check_note.isHidden())
+        self.assertIsNone(window.shred_check_revision)
 
     def test_shredding_picker_excludes_denied_targets(self) -> None:
         """
@@ -6501,6 +6687,37 @@ with tempfile.TemporaryDirectory() as directory:
         s.search.clear()
         self.assertEqual(s.event_list.count(), 100)
 
+    def test_history_refresh_preserves_selected_row_and_scroll_anchor(
+        self,
+    ) -> None:
+        """
+        Reconcile new events without moving the viewed selection.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        with QSignalBlocker(s.model):
+            for index in range(40):
+                s.model.add_event(f"Anchor {index}", "Details", "USB")
+        s.refresh()
+        s.reveal_box("events")
+        self.app.processEvents()
+        bar = s.event_list.verticalScrollBar()
+        bar.setValue(275)
+        item = s.event_list.itemAt(QPoint(2, 1))
+        self.assertIsNotNone(item)
+        event = item.data(Qt.ItemDataRole.UserRole)
+        s.selected = s.model.events.index(event)
+        s.refresh_events()
+        top = s.event_list.visualItemRect(item).top()
+        self.assertIs(s.event_list.currentItem(), item)
+        s.model.add_event("New event", "Details", "USB")
+        self.assertIs(s.event_list.currentItem(), item)
+        self.assertIs(s.model.events[s.selected], event)
+        self.assertEqual(s.event_list.visualItemRect(item).top(), top)
+
     def test_grain_texture_is_shared_across_window_sizes(self) -> None:
         """
         Reuse the same bounded grain image after surface resizing.
@@ -7392,12 +7609,18 @@ controller.close()
         self.assertFalse(s.require_defuse_auth.isChecked())
         before = (s.model.rule, list(s.model.events))
         s.require_defuse_auth.setChecked(True)
-        self.assertEqual((s.model.rule, s.model.events), before)
+        self.assertEqual(s.model.rule, before[0])
+        self.assertEqual(s.model.events[:-1], before[1])
+        self.assertEqual(s.model.events[-1].category, "security")
+        self.assertEqual(
+            s.model.events[-1].changes[-1][1:],
+            ("Authentication to defuse or pause", "On"),
+        )
         s.languages.set_language("de")
         self.assertTrue(s.require_defuse_auth.isChecked())
         self.assertEqual(
             s.require_defuse_auth.text(),
-            "Authentifizierung beim Entschärfen verlangen",
+            "Authentifizierung beim Entschärfen und Pausieren verlangen",
         )
         s.model.simulate("usb")
         with patch.object(s.model.authentication, "request") as request:
@@ -7546,7 +7769,12 @@ controller.close()
             )
         with patch.object(s.model.authentication, "request") as request:
             s.model.set_armed(False)
-            request.assert_not_called()
+            request.assert_called_once()
+            self.assertTrue(s.model.armed)
+            s.model.authentication.completed.emit(
+                request.call_args.args[0], True
+            )
+            self.assertFalse(s.model.armed)
         with patch.object(s.preferences.authentication, "request") as policy:
             s.require_defuse_auth.setChecked(False)
             self.assertTrue(s.require_defuse_auth.isChecked())

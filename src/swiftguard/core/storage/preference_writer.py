@@ -23,6 +23,7 @@ __status__ = "Development"
 # Imports.
 import logging
 from dataclasses import replace
+from datetime import datetime
 from typing import TypedDict, Unpack
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -32,6 +33,17 @@ from core.storage.preferences import Preferences
 from core.storage.settings import ConfigurationStore
 
 LOGGER = logging.getLogger(__name__)
+AUDITED_FIELDS = frozenset(
+    {
+        "countdown_sound",
+        "countdown_volume",
+        "shred_enabled",
+        "shred_force",
+        "require_auth",
+        "require_access_auth",
+        "touch_id",
+    }
+)
 
 
 class PreferenceChanges(TypedDict, total=False):
@@ -65,6 +77,7 @@ class PreferenceWriter(QObject):
     """
 
     failed = Signal()
+    audited = Signal(str, object, object)
 
     def __init__(
         self,
@@ -86,6 +99,7 @@ class PreferenceWriter(QObject):
         self._store = store
         self._memory = Preferences() if store is None else None
         self._changes: PreferenceChanges = {}
+        self._audit: list[tuple[str, object, datetime]] = []
         self._blocked = False
         self._closed = False
         self._timer = QTimer(self)
@@ -139,11 +153,22 @@ class PreferenceWriter(QObject):
             return
         if "smtp" in changes:
             changes["smtp"] = dict(changes["smtp"])
+        if len(self._audit) >= 256 and not self.flush():
+            return
+        previous = self.preferences
+        audit = [
+            (name, value, datetime.now())
+            for name, value in changes.items()
+            if name in AUDITED_FIELDS and getattr(previous, name) != value
+        ]
         if self._store is None:
             if self._memory is None:
                 raise RuntimeError("In-memory preferences are unavailable")
             self._memory = replace(self._memory, **changes)
+            for name, value, timestamp in audit:
+                self.audited.emit(name, value, timestamp)
             return
+        self._audit.extend(audit)
         self._changes.update(changes)
         self._timer.start()
 
@@ -171,6 +196,9 @@ class PreferenceWriter(QObject):
             self._fail(error)
             return False
         self._changes = {}
+        audit, self._audit = self._audit, []
+        for name, value, timestamp in audit:
+            self.audited.emit(name, value, timestamp)
         return True
 
     def close(self, save: bool = True) -> bool:
@@ -187,6 +215,7 @@ class PreferenceWriter(QObject):
         self._closed = True
         self._timer.stop()
         self._changes = {}
+        self._audit = []
         return result
 
     def _fail(
@@ -203,6 +232,7 @@ class PreferenceWriter(QObject):
 
         self._timer.stop()
         self._changes = {}
+        self._audit = []
         if self._blocked:
             return
         self._blocked = True

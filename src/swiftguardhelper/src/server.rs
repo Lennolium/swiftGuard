@@ -5,13 +5,13 @@ use crate::journal::{Journal, full_sync};
 use crate::policy::{Policy, RUNTIME, STATE, ValidatedPolicy};
 use crate::protocol::{self, Command, Outcome, Request, Response};
 use crate::{Error, Result, actions, identity, logging};
-use rustix::fs::FlockOperation;
+use rustix::fs::{FlockOperation, Mode};
+use rustix::process::{Gid, Uid};
 use serde_json::json;
 use std::collections::HashSet;
 use std::ffi::{CString, OsStr};
 use std::fs::{File, Permissions};
 use std::io;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -65,8 +65,7 @@ fn runtime(
     policy: &Policy,
     privileged: bool,
 ) -> Result<(Runtime, UnixListener, Journal)> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let owner = unsafe { libc::geteuid() };
+    let owner = rustix::process::geteuid().as_raw();
     let directory = runtime_directory(path, privileged, owner)?;
     let lock = runtime_lock(&directory, owner)?;
     let state = runtime_state(&directory, privileged)?;
@@ -85,11 +84,9 @@ fn create_runtime_directory() -> Result<()> {
         Some(0),
     )?;
     let name = CString::new("helper-run").map_err(|_| Error::Invalid)?;
-    // SAFETY: Name and directory fd are valid; an existing entry is verified below.
-    if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o755) } != 0
-        && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(io::Error::last_os_error().into());
+    match rustix::fs::mkdirat(&parent, name.as_c_str(), Mode::from_bits_retain(0o755)) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+        Err(error) => return Err(io::Error::from(error).into()),
     }
     Ok(())
 }
@@ -171,11 +168,9 @@ fn create_state_directory() -> Result<File> {
         Some(0),
     )?;
     let name = CString::new("helper-state").map_err(|_| Error::Invalid)?;
-    // SAFETY: The root-controlled parent and fixed entry name are valid.
-    if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
-        && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(io::Error::last_os_error().into());
+    match rustix::fs::mkdirat(&parent, name.as_c_str(), Mode::from_bits_retain(0o700)) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+        Err(error) => return Err(io::Error::from(error).into()),
     }
     Ok(parent)
 }
@@ -242,10 +237,12 @@ fn runtime_listener(
     if privileged {
         let name = CString::new(runtime.socket.as_os_str().as_encoded_bytes())
             .map_err(|_| Error::Invalid)?;
-        // SAFETY: The root-controlled runtime directory prevents socket path substitution.
-        if unsafe { libc::chown(name.as_ptr(), policy.uid, policy.gid) } != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
+        rustix::fs::chown(
+            name.as_c_str(),
+            Some(Uid::from_raw(policy.uid)),
+            Some(Gid::from_raw(policy.gid)),
+        )
+        .map_err(io::Error::from)?;
     }
     listener.set_nonblocking(true)?;
     Ok((runtime, listener))
@@ -762,8 +759,7 @@ fn encode_response(request: &Request, response: &Response) -> Result<Vec<u8>> {
 /// Rejects missing or unsafe trust pins, invalid installed code or ineligible sessions.
 /// Production mode never falls back to same-user development trust.
 pub fn serve_production() -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
     let trust = crate::trust::Trust::load()?;
@@ -819,8 +815,7 @@ fn wait_for_approved_console(
 /// Returns an error when there is no eligible local console user or startup fails.
 #[cfg(feature = "development-service")]
 pub fn serve_development() -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
     let session = crate::session::runtime_identity()?;
@@ -833,8 +828,7 @@ pub fn serve_development() -> Result<()> {
 /// # Errors
 /// Returns an error for root execution, an invalid policy, or service failures.
 pub fn serve(policy: Policy, directory: &Path) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if uid == 0 || policy.uid != uid {
         return Err(Error::Denied);
     }
@@ -878,8 +872,7 @@ fn run(
 
 /// Validate the privilege mode and immutable service policy.
 fn validate_runtime_policy(policy: Policy, privileged: bool) -> Result<ValidatedPolicy> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if privileged != (uid == 0) {
         return Err(Error::Denied);
     }
@@ -1058,8 +1051,10 @@ mod tests {
 
     /// Construct a bounded development policy for the current unprivileged user.
     fn simulation_policy(directory: &Path, allow_shutdown: bool) -> Policy {
-        // SAFETY: Identity queries have no preconditions or side effects.
-        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(uid, 0, "Never run the test suite as root");
         Policy {
             version: 1,
@@ -1211,6 +1206,33 @@ mod tests {
         assert!(matches!(gate.acquire(true), Err(Error::Busy)));
         drop(check);
         assert!(gate.acquire(false).is_ok());
+    }
+
+    /// Socket ownership setup preserves the policy IDs, mode and nonblocking listener.
+    #[test]
+    fn runtime_listener_sets_exact_socket_owner_and_permissions() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let policy = simulation_policy(directory.path(), false);
+        let descriptor = File::open(directory.path()).unwrap();
+        let lock = runtime_lock(&descriptor, policy.uid).unwrap();
+        let relative = directory
+            .path()
+            .strip_prefix(std::env::current_dir().unwrap())
+            .unwrap();
+        let (socket, listener, inode) =
+            bind_runtime_socket(relative, &policy, &descriptor).unwrap();
+        let (runtime, listener) =
+            runtime_listener(socket, listener, inode, &policy, true, descriptor, lock).unwrap();
+        let metadata = std::fs::symlink_metadata(&runtime.socket).unwrap();
+        assert_eq!((metadata.uid(), metadata.gid()), (policy.uid, policy.gid));
+        assert_eq!(metadata.mode() & 0o777, 0o600);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let socket = runtime.socket.clone();
+        drop(runtime);
+        assert!(!socket.exists());
     }
 
     /// Unwinding a permit releases action occupancy.

@@ -62,26 +62,74 @@ def launch_command(
     if not executable.is_absolute() or not project.is_absolute():
         raise ValueError("Absolute launch paths required")
     suffix = ["--dev"] if "--dev" in arguments else []
+    bundle = _production_bundle(executable)
+    if bundle is not None:
+        return ["/usr/bin/open", "-a", str(bundle), "--args", *suffix]
+    return [str(executable), "-B", str(project / "main.py"), *suffix]
+
+
+def _production_bundle(executable: Path) -> Path | None:
+    """
+    Find the genuine app bundle containing the running executable.
+
+    :param executable: Current absolute interpreter or app executable.
+    :type executable: pathlib.Path
+    :return: Matching production bundle, if present.
+    :rtype: pathlib.Path or None
+    """
+
     for bundle in executable.parents:
         if bundle.suffix.lower() != ".app":
             continue
-        try:
-            info = plistlib.loads(
-                (bundle / "Contents" / "Info.plist").read_bytes()
-            )
-        except (OSError, ValueError, ExpatError):
-            continue
-        if (
-            isinstance(info, dict)
-            and info.get("CFBundlePackageType") == "APPL"
-            and info.get("CFBundleIdentifier") == "dev.lennolium.swiftguard"
-            and info.get("CFBundleExecutable") == "swiftGuard"
-            and executable.parent == bundle / "Contents" / "MacOS"
-            and (bundle / "Contents/MacOS/swiftGuard").is_file()
-            and not (bundle / "Contents/MacOS/swiftGuard").is_symlink()
-        ):
-            return ["/usr/bin/open", "-a", str(bundle), "--args", *suffix]
-    return [str(executable), "-B", str(project / "main.py"), *suffix]
+        info = _bundle_info(bundle)
+        if _is_production_bundle(bundle, executable, info):
+            return bundle
+    return None
+
+
+def _bundle_info(bundle: Path) -> object | None:
+    """
+    Read bundle metadata without trusting malformed candidates.
+
+    :param bundle: Candidate application bundle.
+    :type bundle: pathlib.Path
+    :return: Decoded metadata, or None when unreadable.
+    :rtype: object or None
+    """
+
+    try:
+        path = bundle / "Contents" / "Info.plist"
+        return plistlib.loads(path.read_bytes())
+    except (OSError, ValueError, ExpatError):
+        return None
+
+
+def _is_production_bundle(
+    bundle: Path, executable: Path, info: object | None
+) -> bool:
+    """
+    Match bundle metadata and executable location to the production app.
+
+    :param bundle: Candidate application bundle.
+    :type bundle: pathlib.Path
+    :param executable: Current absolute app executable.
+    :type executable: pathlib.Path
+    :param info: Decoded candidate metadata.
+    :type info: object or None
+    :return: Whether this is the expected production app.
+    :rtype: bool
+    """
+
+    binary = bundle / "Contents" / "MacOS" / "swiftGuard"
+    return (
+        isinstance(info, dict)
+        and info.get("CFBundlePackageType") == "APPL"
+        and info.get("CFBundleIdentifier") == "dev.lennolium.swiftguard"
+        and info.get("CFBundleExecutable") == "swiftGuard"
+        and executable.parent == bundle / "Contents" / "MacOS"
+        and binary.is_file()
+        and not binary.is_symlink()
+    )
 
 
 def _retire(process: QProcess) -> None:
@@ -272,16 +320,69 @@ class AutostartService(QObject):
             raise
         with os.fdopen(descriptor, "rb") as stream:
             data = stream.read(65537)
+        self._validate_plist(data, legacy=legacy)
+        return data
+
+    def _validate_plist(self, data: bytes, *, legacy: bool) -> None:
+        """
+        Validate the owned schema and its supported launch commands.
+
+        :param data: Bounded plist bytes read from the owned file.
+        :type data: bytes
+        :param legacy: Whether to accept the previous owned schema.
+        :type legacy: bool
+        :return: None.
+        :rtype: None
+        :raises ValueError: If contents or command are unrecognized.
+        """
+
         try:
             payload = plistlib.loads(data)
         except (ValueError, TypeError, OverflowError, ExpatError) as error:
             raise ValueError("Invalid LaunchAgent plist") from error
+        expected = self._expected_plist(legacy=legacy)
+        if not isinstance(payload, dict) or set(payload) != set(expected):
+            raise ValueError("Unrecognized LaunchAgent schema")
+        self._validate_plist_command(payload, expected, legacy=legacy)
+        self._validate_plist_values(payload, expected)
+
+    def _expected_plist(self, *, legacy: bool) -> dict[str, object]:
+        """
+        Build the exact current or migration schema for comparison.
+
+        :param legacy: Whether the previous owned schema is expected.
+        :type legacy: bool
+        :return: Expected LaunchAgent mapping.
+        :rtype: dict[str, object]
+        """
+
         expected = self._payload()
         if legacy:
             expected.pop("AssociatedBundleIdentifiers", None)
             expected["Label"] = LEGACY_LABEL
-        if not isinstance(payload, dict) or set(payload) != set(expected):
-            raise ValueError("Unrecognized LaunchAgent schema")
+        return expected
+
+    def _validate_plist_command(
+        self,
+        payload: dict[str, object],
+        expected: dict[str, object],
+        *,
+        legacy: bool,
+    ) -> None:
+        """
+        Accept only owned source or production launch argument vectors.
+
+        :param payload: Decoded LaunchAgent mapping.
+        :type payload: dict[str, object]
+        :param expected: Current expected schema mapping.
+        :type expected: dict[str, object]
+        :param legacy: Whether the previous source command is supported.
+        :type legacy: bool
+        :return: None.
+        :rtype: None
+        :raises ValueError: If the command vector is not recognized.
+        """
+
         command = payload.get("ProgramArguments")
         expected_command = expected["ProgramArguments"]
         if not isinstance(expected_command, list):
@@ -297,13 +398,30 @@ class AutostartService(QObject):
             commands.extend([source, [*source, "--dev"]])
         if command not in commands:
             raise ValueError("Unexpected LaunchAgent command")
+
+    @staticmethod
+    def _validate_plist_values(
+        payload: dict[str, object], expected: dict[str, object]
+    ) -> None:
+        """
+        Require exact primitive types and values for every owned key.
+
+        :param payload: Decoded LaunchAgent mapping.
+        :type payload: dict[str, object]
+        :param expected: Current expected schema mapping.
+        :type expected: dict[str, object]
+        :return: None.
+        :rtype: None
+        :raises ValueError: If any field differs from the owned schema.
+        """
+
+        command = payload["ProgramArguments"]
         expected["ProgramArguments"] = command
         if any(
             type(payload[key]) is not type(value) or payload[key] != value
             for key, value in expected.items()
         ):
             raise ValueError("Unrecognized LaunchAgent schema")
-        return data
 
     def enabled(self) -> bool:
         """

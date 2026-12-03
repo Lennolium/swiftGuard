@@ -13,6 +13,7 @@ const PROC_PIDT_SHORTBSDINFO: i32 = 13;
 const PROC_UID_ONLY: u32 = 4;
 const PROC_FLAG_SYSTEM: u32 = 1;
 const SZOMB: u32 = 5;
+const MAX_ANCESTRY_DEPTH: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -138,16 +139,25 @@ fn parent(pid: i32) -> Result<i32> {
 
 /// Protect the client, helper and their ancestors from forced termination.
 pub fn protected(client_pid: u32) -> Result<HashSet<i32>> {
-    let mut result = HashSet::from([0, 1, std::process::id() as i32, client_pid as i32]);
-    // Protect both the worker/helper ancestry and the requesting GUI's ancestry.
-    for mut pid in [std::process::id() as i32, client_pid as i32] {
-        for _ in 0..64 {
-            if pid <= 1 {
-                break;
+    let client = i32::try_from(client_pid).map_err(|_| Error::Denied)?;
+    protected_with([rustix::process::getpid().as_raw_pid(), client], parent)
+}
+
+/// Return a protection set only after both bounded walks have reached a root.
+fn protected_with(
+    starts: [i32; 2],
+    mut lookup: impl FnMut(i32) -> Result<i32>,
+) -> Result<HashSet<i32>> {
+    let mut result = HashSet::from([0, 1]);
+    for mut pid in starts {
+        let mut chain = HashSet::new();
+        while pid != 0 && pid != 1 {
+            if pid < 0 || chain.len() == MAX_ANCESTRY_DEPTH || !chain.insert(pid) {
+                return Err(Error::Denied);
             }
-            result.insert(pid);
-            pid = parent(pid)?;
+            pid = lookup(pid)?;
         }
+        result.extend(chain);
     }
     Ok(result)
 }
@@ -247,8 +257,7 @@ pub fn terminate(
     excluded: &HashSet<i32>,
     deadline: Instant,
 ) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if uid == 0 || unsafe { libc::geteuid() } != uid {
+    if uid == 0 || rustix::process::geteuid().as_raw() != uid {
         return Err(Error::Denied);
     }
     require_deadline(deadline)?;
@@ -311,8 +320,9 @@ fn revalidated_holder(
 
 /// Signal only a revalidated user app and briefly observe its original birth identity.
 fn signal_holder(pid: i32, process: &ProcessInfo, deadline: Instant) {
-    // SAFETY: Only a specific, revalidated same-user app PID is targeted. The caller has dropped root.
-    if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
+    if signal_pid(pid).is_none_or(|pid| {
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_err()
+    }) {
         logging::event("force_shred_holder_kill_failed");
     } else {
         logging::event("force_shred_holder_kill_sent");
@@ -328,11 +338,65 @@ fn signal_holder(pid: i32, process: &ProcessInfo, deadline: Instant) {
     }
 }
 
+/// Reject POSIX group and special PID targets, including the protected init process.
+fn signal_pid(pid: i32) -> Option<rustix::process::Pid> {
+    if pid <= 1 {
+        return None;
+    }
+    rustix::process::Pid::from_raw(pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
+
+    /// Both chains may share ancestors, including at the exact lookup limit.
+    #[test]
+    fn complete_ancestries_at_the_depth_limit_are_protected() {
+        let start = MAX_ANCESTRY_DEPTH as i32 + 1;
+        let result = protected_with([start, start - 1], |pid| Ok(pid - 1)).unwrap();
+        assert_eq!(result, (0..=start).collect());
+    }
+
+    /// An incomplete worker or client chain must never return a partial set.
+    #[test]
+    fn incomplete_ancestry_disables_holder_termination() {
+        let too_deep = MAX_ANCESTRY_DEPTH as i32 + 2;
+        for starts in [[too_deep, 2], [2, too_deep]] {
+            assert!(matches!(
+                protected_with(starts, |pid| Ok(pid - 1)),
+                Err(Error::Denied)
+            ));
+        }
+        assert!(
+            protected_with([2, 4], |pid| Ok(match pid {
+                2 => 1,
+                4 => 5,
+                _ => 4,
+            }))
+            .is_err()
+        );
+        assert!(
+            protected_with([2, 4], |pid| if pid == 4 {
+                Err(Error::Denied)
+            } else {
+                Ok(1)
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn signal_pid_accepts_only_specific_non_init_processes() {
+        for pid in [i32::MIN, -42, -1, 0, 1] {
+            assert!(signal_pid(pid).is_none());
+        }
+        for pid in [2, 42, i32::MAX] {
+            assert_eq!(signal_pid(pid).unwrap().as_raw_pid(), pid);
+        }
+    }
 
     /// Bundle-path filtering accepts user apps and rejects non-app and system executables.
     #[test]
@@ -516,8 +580,7 @@ mod tests {
     impl Fixture {
         /// Build and start the holder, waiting until it has opened the file.
         fn new() -> Self {
-            // SAFETY: geteuid has no preconditions or side effects.
-            let uid = unsafe { libc::geteuid() };
+            let uid = rustix::process::geteuid().as_raw();
             assert_ne!(uid, 0, "Never run process termination tests as root");
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
@@ -655,8 +718,7 @@ mod tests {
         ))
         .unwrap();
         policy.uid = fixture.uid;
-        // SAFETY: getegid has no preconditions or side effects.
-        policy.gid = unsafe { libc::getegid() };
+        policy.gid = rustix::process::getegid().as_raw();
         policy.filesystem_roots = vec![fixture.directory.path().to_owned()];
         policy.action_timeout_seconds = 5;
         let other = fixture.directory.path().join("other");

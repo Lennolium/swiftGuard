@@ -389,15 +389,7 @@ class SensorTile(FeedbackButton):
         theme = THEMES[self.controller.theme]
         active = self.isChecked()
         state = self.controller.model.observation_state(self.sensor)
-        color = (
-            ("#f28b82" if theme.dark else "#ad3d3d")
-            if state == "unavailable"
-            else theme.muted
-            if state == "waiting"
-            else theme.accent
-            if active
-            else theme.muted
-        )
+        color = self._observation_color(state, active)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(
@@ -471,3 +463,18 @@ class SensorTile(FeedbackButton):
             8,
         )
         paint_focus(p, self, theme.accent, radius=13)
+
+    def _observation_color(self, state: str, active: bool) -> str:
+        """
+        Give an unavailable or waiting observation priority over arming.
+
+        :param state: Model observation state.
+        :param active: Whether the sensor is selected.
+        :return: Foreground color used for the sensor state.
+        :rtype: str
+        """
+
+        theme = THEMES[self.controller.theme]
+        if state == "unavailable":
+            return "#f28b82" if theme.dark else "#ad3d3d"
+        return theme.accent if active and state != "waiting" else theme.muted

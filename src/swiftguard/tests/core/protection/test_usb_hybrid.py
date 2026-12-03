@@ -625,6 +625,60 @@ class USBNativeIteratorTests(unittest.TestCase):
     Verify iterator arming and object ownership using synthetic IOKit.
     """
 
+    def test_registry_identity_rejects_non_integer_identifiers(self) -> None:
+        """
+        Reject bool and coerced IDs while releasing both native objects.
+
+        :return: None.
+        :rtype: None
+        """
+
+        source = USBNotifications(lambda event: None, lambda: None)
+        source._io = io = MagicMock()
+        source._cf = cf = MagicMock()
+
+        def properties(
+            entry: int, output: object, allocator: object, options: int
+        ) -> int:
+            """
+            Return an inert owned property dictionary handle.
+
+            :param entry: Synthetic registry entry.
+            :type entry: int
+            :param output: Output dictionary pointer.
+            :type output: object
+            :param allocator: Unused native allocator.
+            :type allocator: object
+            :param options: Unused native options.
+            :type options: int
+            :return: Successful native status.
+            :rtype: int
+            """
+
+            ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p))[0] = 10
+            return 0
+
+        io.IORegistryEntryCreateCFProperties.side_effect = properties
+        cf.CFPropertyListCreateData.return_value = 20
+        valid = {"idVendor": 1, "idProduct": 2, "locationID": 3}
+        cases = [(valid, USBRegistryIdentity(1, 2, 3, ""))]
+        for field in valid:
+            for value in (True, False, 1.0, "1"):
+                cases.append(({**valid, field: value}, None))
+        for record, expected in cases:
+            raw = plistlib.dumps(record)
+            buffer = ctypes.create_string_buffer(raw)
+            cf.CFDataGetLength.return_value = len(raw)
+            cf.CFDataGetBytePtr.return_value = ctypes.addressof(buffer)
+            cf.CFRelease.reset_mock()
+            with self.subTest(record=record):
+                self.assertEqual(source._identity(1), expected)
+                self.assertEqual(cf.CFRelease.call_count, 2)
+                self.assertEqual(cf.CFRelease.call_args_list[0].args, (20,))
+                self.assertEqual(
+                    cf.CFRelease.call_args_list[1].args[0].value, 10
+                )
+
     def test_initial_and_subsequent_iterators_are_fully_drained(self) -> None:
         """
         Keep the initial inventory and report only subsequent changes.

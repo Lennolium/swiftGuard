@@ -317,13 +317,10 @@ mod code {
         profile: Profile,
     ) -> Result<()> {
         let text = static_requirement_text(hash)?;
-        // SAFETY: Live path/text buffers and correctly sized outputs; all Copy/Create results owned.
-        unsafe {
-            let code = static_code(bundle)?;
-            let (string, requirement) = static_requirement(&text)?;
-            let _string = string;
-            validate_static_profile(&code, &requirement, profile)?;
-        }
+        let code = static_code(bundle)?;
+        let (string, requirement) = static_requirement(&text)?;
+        let _string = string;
+        validate_static_profile(&code, &requirement, profile)?;
         Ok(())
     }
 
@@ -336,7 +333,7 @@ mod code {
     }
 
     /// Create an owned static-code reference for the exact filesystem path.
-    unsafe fn static_code(bundle: &std::path::Path) -> Result<Owned<StaticCode>> {
+    fn static_code(bundle: &std::path::Path) -> Result<Owned<StaticCode>> {
         use std::os::unix::ffi::OsStrExt;
         let bytes = bundle.as_os_str().as_bytes();
         // SAFETY: The path bytes remain live for the call and the returned URL is +1 owned.
@@ -357,9 +354,7 @@ mod code {
     }
 
     /// Keep the requirement's source string owned alongside its compiled object.
-    unsafe fn static_requirement(
-        text: &CString,
-    ) -> Result<(Owned<StringObject>, Owned<Requirement>)> {
+    fn static_requirement(text: &CString) -> Result<(Owned<StringObject>, Owned<Requirement>)> {
         // SAFETY: The NUL-terminated UTF-8 input is live and the Create result is +1 owned.
         let string = Owned::<StringObject>::new(unsafe {
             CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8_ENCODING)
@@ -373,7 +368,7 @@ mod code {
     }
 
     /// Preserve the required order of static flags, entitlements and signature checks.
-    unsafe fn validate_static_profile(
+    fn validate_static_profile(
         code: &Owned<StaticCode>,
         requirement: &Owned<Requirement>,
         profile: Profile,
@@ -659,6 +654,47 @@ mod code {
         use std::process::Command;
         use std::time::{Duration, Instant};
 
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFRetain(value: CF) -> CF;
+            fn CFGetRetainCount(value: CF) -> isize;
+        }
+
+        /// Owned references release one retain on both successful and failing paths.
+        #[test]
+        fn owned_cf_references_are_released_on_success_and_error() {
+            let bytes = [42u8; 64];
+            // SAFETY: CFData copies the live buffer and returns an owned object.
+            let data = Owned::<Data>::new(unsafe {
+                CFDataCreate(ptr::null(), bytes.as_ptr(), bytes.len() as isize)
+            })
+            .unwrap();
+            // SAFETY: data keeps the CF object alive for all retain-count queries.
+            let original = unsafe { CFGetRetainCount(data.0) };
+            for fail in [false, true] {
+                let result = (|| -> Result<()> {
+                    // SAFETY: data is live; CFRetain returns a new owned reference.
+                    let retained = Owned::<Data>::new(unsafe { CFRetain(data.0) })?;
+                    // SAFETY: both owned references keep the object alive.
+                    assert_eq!(unsafe { CFGetRetainCount(retained.0) }, original + 1);
+                    if fail {
+                        return Err(Error::Denied);
+                    }
+                    Ok(())
+                })();
+                assert_eq!(result.is_err(), fail);
+                // SAFETY: data remains owned after the inner reference is dropped.
+                assert_eq!(unsafe { CFGetRetainCount(data.0) }, original);
+            }
+        }
+
+        /// Invalid native requirements fail closed and valid ones remain usable.
+        #[test]
+        fn native_requirement_creation_rejects_invalid_input() {
+            assert!(runtime_requirement(&CString::new("not a requirement").unwrap()).is_err());
+            assert!(runtime_requirement(&CString::new("anchor apple").unwrap()).is_ok());
+        }
+
         /// Null Core Foundation handles cannot become owned references.
         #[test]
         fn null_core_foundation_handles_are_rejected() {
@@ -668,8 +704,11 @@ mod code {
         /// Live ad-hoc signing status is not confused with static signature flags.
         #[test]
         fn native_ad_hoc_process_status_is_distinct_from_static_signature_flags() {
-            // SAFETY: Identity queries have no preconditions or side effects.
-            assert_ne!(unsafe { libc::geteuid() }, 0, "Never run fixtures as root");
+            assert_ne!(
+                rustix::process::geteuid().as_raw(),
+                0,
+                "Never run fixtures as root"
+            );
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
             let source = directory.path().join("client.c");
@@ -880,8 +919,11 @@ int main(int argc, char **argv) {
         /// The approved application profile does not relax helper requirements.
         #[test]
         fn approved_certificate_app_profile_is_narrow_and_never_weakens_helper() {
-            // SAFETY: Identity queries have no preconditions or side effects.
-            assert_ne!(unsafe { libc::geteuid() }, 0, "Never sign fixtures as root");
+            assert_ne!(
+                rustix::process::geteuid().as_raw(),
+                0,
+                "Never sign fixtures as root"
+            );
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
             let binary = directory.path().join("client");
@@ -976,8 +1018,11 @@ int main(int argc, char **argv) {
         /// Static code requires the exact pin and every required hardened flag.
         #[test]
         fn static_pins_require_exact_hash_and_all_hardened_flags() {
-            // SAFETY: Identity queries have no preconditions or side effects.
-            assert_ne!(unsafe { libc::geteuid() }, 0, "Never sign fixtures as root");
+            assert_ne!(
+                rustix::process::geteuid().as_raw(),
+                0,
+                "Never sign fixtures as root"
+            );
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
             let binary = directory.path().join("client");
@@ -1059,8 +1104,7 @@ int main(int argc, char **argv) {
                 Owned::<StaticCode>::new(raw).unwrap()
             }
 
-            // SAFETY: Identity queries have no preconditions or side effects.
-            let uid = unsafe { libc::geteuid() };
+            let uid = rustix::process::geteuid().as_raw();
             assert_ne!(uid, 0, "Never sign test fixtures as root");
             let directory =
                 tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();

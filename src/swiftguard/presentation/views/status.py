@@ -178,25 +178,7 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         or bool(window.model.configuration_error)
     )
     previous_immediate = bool(window.status.property("motionImmediate"))
-    if alarm or critical or window.model.configuration_error:
-        for panel in (window, *window.boxes.values()):
-            finish_window_reveal(panel)
-    if alarm:
-        if (
-            window.isVisible()
-            and hasattr(window, "animation")
-            and not window.animation.isActive()
-        ):
-            window.animation.start()
-        animate_countdown(window)
-    else:
-        window.rendered_countdown = -1
-        if hasattr(window, "animation"):
-            window.animation.stop()
-    window.countdown_ring.setVisible(alarm or critical)
-    window.mark.setVisible(not alarm and not critical)
-    if critical:
-        window.countdown_ring.set_countdown(0, 1, completed=True)
+    _render_countdown_state(window, alarm, critical)
     for label in (window.status, window.note):
         label.setProperty("motionImmediate", immediate)
     window.status.setText(
@@ -342,6 +324,43 @@ def refresh_status(window: SwiftGuardWindow) -> None:
     window.update_status_item()
 
 
+def _render_countdown_state(
+    window: SwiftGuardWindow, alarm: bool, critical: bool
+) -> None:
+    """
+    Keep incident visibility independent of cosmetic animations.
+
+    :param window: Window owning the countdown controls.
+    :type window: SwiftGuardWindow
+    :param alarm: Whether an active countdown is being displayed.
+    :type alarm: bool
+    :param critical: Whether to show the completed critical countdown.
+    :type critical: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if alarm or critical or window.model.configuration_error:
+        for panel in (window, *window.boxes.values()):
+            finish_window_reveal(panel)
+    if alarm:
+        if (
+            window.isVisible()
+            and hasattr(window, "animation")
+            and not window.animation.isActive()
+        ):
+            window.animation.start()
+        animate_countdown(window)
+    else:
+        window.rendered_countdown = -1
+        if hasattr(window, "animation"):
+            window.animation.stop()
+    window.countdown_ring.setVisible(alarm or critical)
+    window.mark.setVisible(not alarm and not critical)
+    if critical:
+        window.countdown_ring.set_countdown(0, 1, completed=True)
+
+
 def _render_incident(
     window: SwiftGuardWindow, alarm: bool, critical: bool, defused: bool
 ) -> None:
@@ -363,6 +382,39 @@ def _render_incident(
     window.message_box.setVisible(
         alarm or critical or defused or window.model.response_unacknowledged
     )
+    _render_incident_message(window, alarm, critical)
+    background, message_color = (
+        ("#f9e6db", "#8e4027")
+        if alarm
+        else ("#f9e5e5", "#9c3333")
+        if critical
+        else ("#e6f1e9", "#2f6150")
+    )
+    window.message_box.setStyleSheet(
+        style("incident-banner", background=background)
+    )
+    window.alarm_message.setStyleSheet(
+        style("incident-message", color=message_color)
+    )
+    window.outcome_ack.setIcon(icon("close", message_color, 15))
+    window.outcome_ack.setVisible(
+        critical or defused or window.model.response_unacknowledged
+    )
+
+
+def _render_incident_message(
+    window: SwiftGuardWindow, alarm: bool, critical: bool
+) -> None:
+    """
+    Show the trigger, expired response or defused outcome.
+
+    :param window: Window displaying the incident.
+    :param alarm: Whether the countdown is active.
+    :param critical: Whether to include the local response outcome.
+    :return: None.
+    :rtype: None
+    """
+
     device_name = interface_text(
         window.model.active_device or window.model.active_rule.sensor
     )
@@ -393,23 +445,6 @@ def _render_incident(
             f"{window.alarm_message.text()} "
             f"· {display(window.model.local_response_text)}"
         )
-    background, message_color = (
-        ("#f9e6db", "#8e4027")
-        if alarm
-        else ("#f9e5e5", "#9c3333")
-        if critical
-        else ("#e6f1e9", "#2f6150")
-    )
-    window.message_box.setStyleSheet(
-        style("incident-banner", background=background)
-    )
-    window.alarm_message.setStyleSheet(
-        style("incident-message", color=message_color)
-    )
-    window.outcome_ack.setIcon(icon("close", message_color, 15))
-    window.outcome_ack.setVisible(
-        critical or defused or window.model.response_unacknowledged
-    )
 
 
 def _render_rule_summary(window: SwiftGuardWindow) -> None:

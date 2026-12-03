@@ -2,11 +2,11 @@
 
 use crate::policy::{MAX_SELECTED_PATHS, Policy, normal_absolute};
 use crate::{Error, Result, logging};
-use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags};
+use rustix::fs::{Access, AtFlags, FlockOperation, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::ffi::{CStr, CString, OsStr, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -231,38 +231,14 @@ fn names_checked(
     limit: usize,
     verification: Option<&Verification<'_>>,
 ) -> Result<Vec<OsString>> {
-    let directory = open_directory_stream(directory)?;
-    read_directory_entries(&directory, limit, verification)
-}
-
-/// Own a directory stream and its descriptor after successful `fdopendir`.
-struct DirectoryStream(*mut libc::DIR);
-
-impl Drop for DirectoryStream {
-    /// Close the directory stream and its owned descriptor.
-    fn drop(&mut self) {
-        // SAFETY: This unique DIR pointer came from a successful fdopendir.
-        unsafe {
-            libc::closedir(self.0);
-        }
-    }
-}
-
-/// Duplicate a directory descriptor and transfer that duplicate to `fdopendir`.
-fn open_directory_stream(directory: &File) -> Result<DirectoryStream> {
-    let duplicate = directory.try_clone()?;
-    // SAFETY: fdopendir takes ownership only on success; forget is used only then.
-    let raw = unsafe { libc::fdopendir(duplicate.as_raw_fd()) };
-    if raw.is_null() {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    std::mem::forget(duplicate);
-    Ok(DirectoryStream(raw))
+    let mut directory =
+        rustix::fs::Dir::new(directory.try_clone()?).map_err(std::io::Error::from)?;
+    read_directory_entries(&mut directory, limit, verification)
 }
 
 /// Consume directory entries until EOF, cancellation, error or the supplied bound.
 fn read_directory_entries(
-    directory: &DirectoryStream,
+    directory: &mut rustix::fs::Dir,
     limit: usize,
     verification: Option<&Verification<'_>>,
 ) -> Result<Vec<OsString>> {
@@ -271,21 +247,11 @@ fn read_directory_entries(
         if let Some(verification) = verification {
             verification.check()?;
         }
-        // SAFETY: __error returns the calling thread's errno location on macOS.
-        unsafe {
-            *libc::__error() = 0;
-        }
-        // SAFETY: DIR is live; entry is consumed before calling readdir again.
-        let entry = unsafe { libc::readdir(directory.0) };
-        if entry.is_null() {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() != Some(0) {
-                return Err(error.into());
-            }
+        let Some(entry) = directory.read() else {
             break;
-        }
-        // SAFETY: readdir provides a NUL-terminated d_name for a non-null entry.
-        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+        };
+        let entry = entry.map_err(std::io::Error::from)?;
+        let name = entry.file_name().to_bytes();
         if name != b"." && name != b".." {
             if entries.len() >= limit {
                 return Err(Error::Capacity);
@@ -373,10 +339,59 @@ pub(crate) fn immutable_installation_checked(
 
 /// Keep open descriptors and original identity for one preflighted filesystem entry.
 struct Node {
-    file: File,
+    file: PreflightFile,
     parent: File,
     name: OsString,
     original: Metadata,
+}
+
+/// Bind an advisory lock to the operation, not inherited descriptor lifetime.
+struct PreflightFile {
+    file: File,
+    locked: bool,
+}
+
+impl PreflightFile {
+    /// Acquire exclusively without waiting or weakening a real lock conflict.
+    fn new(file: File, locked: bool) -> Result<Self> {
+        if locked
+            && let Err(error) = rustix::fs::flock(&file, FlockOperation::NonBlockingLockExclusive)
+        {
+            let source = std::io::Error::from(error);
+            logging::event(&format!(
+                "filesystem_lock_failed operation=exclusive_nonblocking errno={} \
+                     io_kind={:?} lock_conflict={}",
+                source.raw_os_error().unwrap_or(0),
+                source.kind(),
+                source.kind() == std::io::ErrorKind::WouldBlock
+            ));
+            return Err(Error::Busy);
+        }
+        Ok(Self { file, locked })
+    }
+}
+
+impl std::ops::Deref for PreflightFile {
+    type Target = File;
+
+    /// Borrow the descriptor without transferring its lock ownership.
+    fn deref(&self) -> &File {
+        &self.file
+    }
+}
+
+impl Drop for PreflightFile {
+    /// Explicitly release even when a forked process still holds a duplicate.
+    fn drop(&mut self) {
+        if self.locked
+            && let Err(error) = rustix::fs::flock(&self.file, FlockOperation::Unlock)
+        {
+            logging::event(&format!(
+                "filesystem_unlock_failed errno={}",
+                std::io::Error::from(error).raw_os_error().unwrap_or(0)
+            ));
+        }
+    }
 }
 
 /// Enforce aggregate entry and byte limits across one filesystem operation.
@@ -439,14 +454,19 @@ impl Plan<'_> {
         let (probe, metadata) = self.probe_visit(&parent, &name, device)?;
         let file = self.open_visit_file(&parent, &name, probe, &metadata)?;
         let opened = self.check_visit_opened(&file, &metadata)?;
+        let directory = if opened.is_dir() {
+            Some(file.try_clone()?)
+        } else {
+            None
+        };
         self.nodes.push(Node {
             parent,
             name,
             original: opened,
-            file: file.try_clone()?,
+            file,
         });
-        if file.metadata()?.is_dir() {
-            self.visit_children(&file, &path, device, depth)?;
+        if let Some(directory) = directory {
+            self.visit_children(&directory, &path, device, depth)?;
         }
         Ok(())
     }
@@ -494,17 +514,13 @@ impl Plan<'_> {
         name: &OsStr,
         probe: File,
         metadata: &Metadata,
-    ) -> Result<File> {
+    ) -> Result<PreflightFile> {
         if metadata.is_file() {
             let writable = open_at(parent, name, libc::O_RDWR | libc::O_NONBLOCK, 0)?;
             if !same(metadata, &writable.metadata()?) {
                 return Err(Error::Denied);
             }
-            if self.lock
-                && rustix::fs::flock(&writable, FlockOperation::NonBlockingLockExclusive).is_err()
-            {
-                return Err(Error::Busy);
-            }
+            let writable = PreflightFile::new(writable, self.lock)?;
             let bytes = self
                 .bytes
                 .checked_add(metadata.len())
@@ -516,7 +532,7 @@ impl Plan<'_> {
             Ok(writable)
         } else {
             writable_directory(&probe)?;
-            Ok(probe)
+            PreflightFile::new(probe, false)
         }
     }
 
@@ -571,18 +587,13 @@ impl Plan<'_> {
 
 /// Check effective write and search access, including ACL enforcement.
 fn writable_directory(directory: &File) -> Result<()> {
-    // SAFETY: faccessat checks the live directory with the worker's effective credentials, including ACLs.
-    if unsafe {
-        libc::faccessat(
-            directory.as_raw_fd(),
-            c".".as_ptr(),
-            libc::W_OK | libc::X_OK,
-            libc::AT_EACCESS,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    rustix::fs::accessat(
+        directory,
+        c".",
+        Access::WRITE_OK | Access::EXEC_OK,
+        AtFlags::EACCESS,
+    )
+    .map_err(std::io::Error::from)?;
     Ok(())
 }
 
@@ -1440,6 +1451,34 @@ mod tests {
         assert_eq!(names(&descriptor, 1).unwrap(), vec![OsString::from("one")]);
     }
 
+    /// Enumeration remains bound to the open directory after its path is replaced.
+    #[test]
+    fn directory_enumeration_uses_open_descriptor_after_rename() {
+        let parent = tempfile::tempdir_in("target").unwrap();
+        let original = parent.path().join("original");
+        let moved = parent.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        std::fs::write(original.join("old"), b"fixture").unwrap();
+        let descriptor = File::open(&original).unwrap();
+        std::fs::rename(&original, &moved).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        std::fs::write(original.join("replacement"), b"fixture").unwrap();
+        assert_eq!(names(&descriptor, 1).unwrap(), vec![OsString::from("old")]);
+    }
+
+    /// A failed stream creation must leave the caller's file descriptor usable.
+    #[test]
+    fn directory_enumeration_rejects_regular_file_without_closing_caller() {
+        let parent = tempfile::tempdir_in("target").unwrap();
+        let path = parent.path().join("file");
+        std::fs::write(&path, b"fixture").unwrap();
+        let file = File::open(path).unwrap();
+        for _ in 0..64 {
+            assert!(names(&file, 1).is_err());
+            assert_eq!(file.metadata().unwrap().len(), 7);
+        }
+    }
+
     /// Recovery reports a name conflict without replacing either file.
     #[test]
     fn explicit_quarantine_recovery_reports_conflicts_without_replacement() {
@@ -1460,8 +1499,10 @@ mod tests {
             "../tests/fixtures/development-policy.test.json"
         ))
         .unwrap();
-        // SAFETY: Identity queries have no preconditions or side effects.
-        (policy.uid, policy.gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        (policy.uid, policy.gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         assert_ne!(policy.uid, 0, "Never run filesystem tests as root");
         policy.filesystem_roots = vec![directory.path().to_owned()];
         let path = directory.path().join("selected");
@@ -1653,6 +1694,54 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"edited after GUI selection");
     }
 
+    /// An inherited descriptor must not extend a completed preflight's lock.
+    #[test]
+    fn completed_preflight_unlocks_descriptors_retained_by_a_child() {
+        let (_directory, policy, path) = fixture();
+        let plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        let inherited = plan.nodes[0].file.try_clone().unwrap();
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(std::process::Stdio::from(inherited))
+            .spawn()
+            .unwrap();
+        let locked = permissions(&policy, std::slice::from_ref(&path));
+        drop(plan);
+        let released = permissions(&policy, std::slice::from_ref(&path));
+        let stopped = child.kill();
+        let waited = child.wait();
+        stopped.unwrap();
+        waited.unwrap();
+        assert!(matches!(locked, Err(Error::Busy)));
+        assert!(
+            released.is_ok(),
+            "Completed preflight retained a child-owned lock: {released:?}"
+        );
+    }
+
+    /// Error unwinding releases a lock even if another descriptor survives.
+    #[test]
+    fn failed_preflight_scope_unlocks_retained_descriptors() {
+        let (_directory, policy, path) = fixture();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let retained = file.try_clone().unwrap();
+        let result = (|| -> Result<()> {
+            let _guard = PreflightFile::new(file, true)?;
+            assert!(matches!(
+                permissions(&policy, std::slice::from_ref(&path)),
+                Err(Error::Busy)
+            ));
+            Err(Error::SizeLimit)
+        })();
+        assert!(matches!(result, Err(Error::SizeLimit)));
+        permissions(&policy, std::slice::from_ref(&path)).unwrap();
+        assert_eq!(retained.metadata().unwrap().len(), 131_123);
+    }
+
     /// A replacement at the original path is neither overwritten nor unlinked.
     #[test]
     fn replacement_at_the_original_name_is_not_overwritten_or_unlinked() {
@@ -1763,28 +1852,68 @@ mod tests {
         assert!(matches!(preflight(&policy, &[path]), Err(Error::Busy)));
     }
 
-    /// Extended ACLs are considered when checking installation write access.
+    /// Every write-like ACL bit is rejected independently, on files and directories.
     #[test]
     fn extended_acls_cannot_bypass_installation_write_checks() {
-        let (_directory, _policy, path) = fixture();
-        let file = File::open(&path).unwrap();
-        no_write_acl(&file, None).unwrap();
-        assert!(
-            std::process::Command::new("/bin/chmod")
-                .args(["+a", "everyone allow read", &path])
-                .status()
-                .unwrap()
-                .success()
-        );
-        no_write_acl(&file, None).unwrap();
-        assert!(
-            std::process::Command::new("/bin/chmod")
-                .args(["+a", "everyone allow write", &path])
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert!(matches!(no_write_acl(&file, None), Err(Error::Denied)));
+        let (directory, _policy, path) = fixture();
+        for path in [Path::new(&path), directory.path()] {
+            let file = File::open(path).unwrap();
+            no_write_acl(&file, None).unwrap();
+            for permission in [
+                "read",
+                "write",
+                "delete",
+                "append",
+                "delete_child",
+                "writeattr",
+                "writeextattr",
+                "writesecurity",
+                "chown",
+            ] {
+                assert!(
+                    std::process::Command::new("/bin/chmod")
+                        .arg("-N")
+                        .arg(path)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+                let result = std::process::Command::new("/bin/chmod")
+                    .args(["+a", &format!("everyone allow {permission}")])
+                    .arg(path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{permission}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                let result = no_write_acl(&file, None);
+                if permission == "read" {
+                    result.unwrap();
+                    let stop = AtomicBool::new(true);
+                    let cancelled = Verification {
+                        deadline: Instant::now() + Duration::from_secs(30),
+                        stop: &stop,
+                    };
+                    assert!(matches!(
+                        no_write_acl(&file, Some(&cancelled)),
+                        Err(Error::Denied)
+                    ));
+                    stop.store(false, Ordering::Release);
+                    let expired = Verification {
+                        deadline: Instant::now(),
+                        stop: &stop,
+                    };
+                    assert!(matches!(
+                        no_write_acl(&file, Some(&expired)),
+                        Err(Error::Denied)
+                    ));
+                } else {
+                    assert!(matches!(result, Err(Error::Denied)), "{permission}");
+                }
+            }
+        }
     }
 
     /// A system executable satisfies ancestor ownership and ACL safety checks.

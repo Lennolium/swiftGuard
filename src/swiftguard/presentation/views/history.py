@@ -119,6 +119,24 @@ def load_more_events(window: SwiftGuardWindow, value: int) -> None:
         window.refresh_events()
 
 
+def event_key(event: Event) -> tuple[str, str | None, datetime] | int:
+    """
+    Identify an event consistently across model refreshes.
+
+    :param event: Event whose stable key is required.
+    :type event: Event
+    :return: Category, device, and time for categorized events, or
+        object identity for uncategorized events.
+    :rtype: tuple[str, str | None, datetime] | int
+    """
+
+    return (
+        (event.category, event.device, event.time)
+        if event.category
+        else id(event)
+    )
+
+
 def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
     """
     Reconcile visible event rows, preserve scroll, and update selection.
@@ -132,22 +150,46 @@ def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
     :rtype: None
     """
 
-    def event_key(event: Event) -> tuple[str, str | None, datetime] | int:
-        """
-        Identify an event consistently across model refreshes.
-
-        :param event: Event whose stable key is required.
-        :type event: Event
-        :return: Category, device, and time for categorized events, or
-            object identity for uncategorized events.
-        :rtype: tuple[str, str | None, datetime] | int
-        """
-
-        return (
-            (event.category, event.device, event.time)
-            if event.category
-            else id(event)
+    query_changed = prepare_history_refresh(window)
+    if query_changed is None:
+        return
+    top_item = window.event_list.itemAt(QPoint(2, 1))
+    top_event = top_item.data(Qt.ItemDataRole.UserRole) if top_item else None
+    top_offset = (
+        window.event_list.visualItemRect(top_item).top() if (top_item) else 0
+    )
+    matches = window.matching_rows()
+    if not query_changed and window.selected in matches:
+        window.history_limit = max(
+            window.history_limit, matches.index(window.selected) + 1
         )
+    window.rows = matches[: window.history_limit]
+    if window.selected not in window.rows:
+        window.selected = window.rows[0] if window.rows else -1
+    reconcile_event_rows(window)
+    window.count.setText(
+        translate(
+            "swiftGuard",
+            "{visible} of %n event(s)",
+            None,
+            len(window.model.events),
+        ).format(visible=len(matches))
+    )
+    window.empty_events.setVisible(not window.rows)
+    window.resize_event_rows()
+    restore_event_scroll(window, top_event, top_offset)
+    window.update_selection()
+
+
+def prepare_history_refresh(window: SwiftGuardWindow) -> bool | None:
+    """
+    Resolve cache hits and rebind expanded grouped events on changes.
+
+    :param window: Window providing history state and controls.
+    :type window: SwiftGuardWindow
+    :return: Whether the query changed, or None for a cache hit.
+    :rtype: bool or None
+    """
 
     query_key = (window.search.text(), str(window.filter.currentData()))
     query_changed = query_key != window.history_query
@@ -171,7 +213,7 @@ def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
             with QSignalBlocker(window.event_list):
                 window.event_list.setCurrentRow(row)
         window.update_selection()
-        return
+        return None
     window.event_cache = cache
     current_events = set(window.model.events)
     window.event_search_text = {
@@ -179,30 +221,73 @@ def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
         for event, text in window.event_search_text.items()
         if event in current_events
     }
-    if window.expanded_event is not None and window.expanded_event.category:
+    rebind_expanded_event(window)
+    return query_changed
+
+
+def rebind_expanded_event(window: SwiftGuardWindow) -> None:
+    """
+    Keep an expanded group attached to its latest event snapshot.
+
+    :param window: Window providing the expanded event and history.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    expanded = window.expanded_event
+    if expanded is not None and expanded.category:
         window.expanded_event = next(
             (
                 event
                 for event in window.model.events
-                if event.category == window.expanded_event.category
-                and event.device == window.expanded_event.device
-                and event.time == window.expanded_event.time
+                if event_key(event) == event_key(expanded)
             ),
-            window.expanded_event,
+            expanded,
         )
-    top_item = window.event_list.itemAt(QPoint(2, 1))
-    top_event = top_item.data(Qt.ItemDataRole.UserRole) if top_item else None
-    top_offset = (
-        window.event_list.visualItemRect(top_item).top() if (top_item) else 0
-    )
-    matches = window.matching_rows()
-    if not query_changed and window.selected in matches:
-        window.history_limit = max(
-            window.history_limit, matches.index(window.selected) + 1
-        )
-    window.rows = matches[: window.history_limit]
-    if window.selected not in window.rows:
-        window.selected = window.rows[0] if window.rows else -1
+
+
+def restore_event_scroll(
+    window: SwiftGuardWindow, top_event: Event | None, top_offset: int
+) -> None:
+    """
+    Preserve the viewport position of a surviving top history event.
+
+    :param window: Window providing the event list.
+    :type window: SwiftGuardWindow
+    :param top_event: Event previously visible at the top, if any.
+    :type top_event: Event or None
+    :param top_offset: Previous vertical offset in the viewport.
+    :type top_offset: int
+    :return: None.
+    :rtype: None
+    """
+
+    if top_event is not None:
+        for row in range(window.event_list.count()):
+            item = window.event_list.item(row)
+            if event_key(item.data(Qt.ItemDataRole.UserRole)) == event_key(
+                top_event
+            ):
+                window.event_list.doItemsLayout()
+                delta = (
+                    window.event_list.visualItemRect(item).top() - top_offset
+                )
+                bar = window.event_list.verticalScrollBar()
+                bar.setValue(bar.value() + delta)
+                break
+
+
+def reconcile_event_rows(window: SwiftGuardWindow) -> None:
+    """
+    Reuse and reorder items for the selected visible event indices.
+
+    :param window: Window providing history rows and selection.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
     with QSignalBlocker(window.event_list):
         wanted = {
             event_key(window.model.events[index]) for index in window.rows
@@ -249,30 +334,6 @@ def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
             if window.selected in window.rows
             else -1
         )
-    window.count.setText(
-        translate(
-            "swiftGuard",
-            "{visible} of %n event(s)",
-            None,
-            len(window.model.events),
-        ).format(visible=len(matches))
-    )
-    window.empty_events.setVisible(not window.rows)
-    window.resize_event_rows()
-    if top_event is not None:
-        for row in range(window.event_list.count()):
-            item = window.event_list.item(row)
-            if event_key(item.data(Qt.ItemDataRole.UserRole)) == event_key(
-                top_event
-            ):
-                window.event_list.doItemsLayout()
-                delta = (
-                    window.event_list.visualItemRect(item).top() - top_offset
-                )
-                bar = window.event_list.verticalScrollBar()
-                bar.setValue(bar.value() + delta)
-                break
-    window.update_selection()
 
 
 def select_row(window: SwiftGuardWindow, row: int) -> None:
@@ -452,21 +513,7 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
         )
     )
     if event.category:
-        history = "\n".join(
-            f"{detail_stamp(time, locale)}  {display(field)}: {display(value)}"
-            for time, field, value in event.changes
-        )
-        history = history or timestamp
-        if event.category == "approvals":
-            if event.device is None:
-                raise ValueError("Approval event has no device")
-            label = (
-                device_label(window.model.devices[event.device])
-                if event.device in window.model.devices
-                else interface_text(event.device)
-            )
-            return f"{label} · {display(event.sensor)}\n{status}\n\n{history}"
-        return history
+        return categorized_event_details(window, event, timestamp, status)
     if (
         (event.device or event.sensor in window.model.sensors)
         and not event.title.startswith("Demo response:")
@@ -484,7 +531,63 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
             f"{timestamp} · {display(event.sensor)}\n"
             f"{interface_text(event.detail)}\n{status}"
         )
-    rule: Rule | None = event.rule
+    snapshot = response_snapshot(event.rule)
+    settings_note = translate(
+        "swiftGuard", "Settings at the time of the event"
+    )
+    return (
+        f"{timestamp} · {display(event.sensor)}\n"
+        f"{interface_text(event.detail)}\n"
+        f"{status}{snapshot}\n{settings_note}"
+    )
+
+
+def categorized_event_details(
+    window: SwiftGuardWindow, event: Event, timestamp: str, status: str
+) -> str:
+    """
+    Format change history and the optional approval device heading.
+
+    :param window: Window providing the locale and known devices.
+    :type window: SwiftGuardWindow
+    :param event: Categorized history event.
+    :type event: Event
+    :param timestamp: Event timestamp used when no changes exist.
+    :type timestamp: str
+    :param status: Localized protection state.
+    :type status: str
+    :return: Localized categorized history.
+    :rtype: str
+    """
+
+    locale = window.languages.locale
+    history = "\n".join(
+        f"{detail_stamp(time, locale)}  {display(field)}: {display(value)}"
+        for time, field, value in event.changes
+    )
+    history = history or timestamp
+    if event.category == "approvals":
+        if event.device is None:
+            raise ValueError("Approval event has no device")
+        label = (
+            device_label(window.model.devices[event.device])
+            if event.device in window.model.devices
+            else interface_text(event.device)
+        )
+        return f"{label} · {display(event.sensor)}\n{status}\n\n{history}"
+    return history
+
+
+def response_snapshot(rule: Rule | None) -> str:
+    """
+    Format the captured response settings for an incident event.
+
+    :param rule: Response settings captured at the event, if available.
+    :type rule: Rule or None
+    :return: Localized response summary.
+    :rtype: str
+    """
+
     if rule:
         duration = (
             translate("swiftGuard", "Instant response")
@@ -503,19 +606,8 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
             if rule.email and rule.webcam
             else ""
         )
-        snapshot = f" · {display(rule.action)}\n{duration} · {email}{webcam}"
-    else:
-        snapshot = display(
-            QT_TRANSLATE_NOOP("swiftGuard", "No response snapshot")
-        )
-    settings_note = translate(
-        "swiftGuard", "Settings at the time of the event"
-    )
-    return (
-        f"{timestamp} · {display(event.sensor)}\n"
-        f"{interface_text(event.detail)}\n"
-        f"{status}{snapshot}\n{settings_note}"
-    )
+        return f" · {display(rule.action)}\n{duration} · {email}{webcam}"
+    return display(QT_TRANSLATE_NOOP("swiftGuard", "No response snapshot"))
 
 
 def detail_stamp(time: datetime, locale: QLocale) -> str:

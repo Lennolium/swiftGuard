@@ -272,6 +272,20 @@ class ShortcutRecorder(FeedbackButton):
             Qt.Key.Key_AltGr,
         ):
             return
+        self.accept_shortcut(self._recorded_shortcut(event))
+        event.accept()
+
+    @staticmethod
+    def _recorded_shortcut(event: QKeyEvent) -> str:
+        """
+        Encode a physical key and modifiers in the saved shortcut form.
+
+        :param event: Non-repeated key press accepted for recording.
+        :return: Shortcut including the native virtual key code.
+        :rtype: str
+        """
+
+        key = event.key()
         control, command = (
             (
                 Qt.KeyboardModifier.MetaModifier,
@@ -305,8 +319,7 @@ class ShortcutRecorder(FeedbackButton):
             label = next(
                 name for name, value in KEY_CODES.items() if value == code
             )
-        self.accept_shortcut("+".join([*modifiers, label]) + f"@{code}")
-        event.accept()
+        return "+".join([*modifiers, label]) + f"@{code}"
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """

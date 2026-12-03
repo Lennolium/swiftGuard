@@ -41,6 +41,26 @@ class ProductionIdentityTests(unittest.TestCase):
     Test pin policy and native validation with inert doubles.
     """
 
+    def test_production_marker_requires_a_boolean(self) -> None:
+        """
+        Reject numeric and truthy substitutes for the build trust mode.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for value in (0, 1, None, "", "false", "true"):
+            with (
+                self.subTest(value=value),
+                patch.object(
+                    identity._production_identity, "PRODUCTION", value
+                ),
+                self.assertRaisesRegex(
+                    identity.IdentityError, "Invalid production identity"
+                ),
+            ):
+                identity.expected_helper()
+
     def test_build_identity_cannot_silently_downgrade(self) -> None:
         """
         Require a valid production pin in every compiled build.

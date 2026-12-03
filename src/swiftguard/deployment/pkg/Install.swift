@@ -14,7 +14,7 @@ let legacyHelper = "/Library/PrivilegedHelperTools/" + label
 let daemon = "/Library/LaunchDaemons/" + label + ".plist"
 let state = base + "/helper-state"
 let runtime = base + "/helper-run"
-let fm = FileManager.default
+let fileManager = FileManager.default
 struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
@@ -211,7 +211,7 @@ func verifyTree(_ path: String, entries: inout Int, bytes: inout Int64,
     let directory = metadata.st_mode & S_IFMT == S_IFDIR
     try check(path, directory: directory)
     if directory {
-        for name in try fm.contentsOfDirectory(atPath: path) {
+        for name in try fileManager.contentsOfDirectory(atPath: path) {
             try verifyTree(path + "/" + name, entries: &entries, bytes: &bytes,
                            depth: depth + 1, durable: durable)
         }
@@ -313,32 +313,14 @@ func validateEnrollment(_ uid: UInt32) throws -> [String: String] {
     var snapshot: [String: String] = [:]
     guard exists(state) else { return snapshot }
     try check(state, directory: true, privateMode: true)
-    for name in try fm.contentsOfDirectory(atPath: state) {
+    for name in try fileManager.contentsOfDirectory(atPath: state) {
         try require(!name.hasPrefix("enrollment-pending-") && !name.hasPrefix("request-key-pending-"),
                     "Interrupted enrollment requires explicit administrator recovery")
         guard name.hasPrefix("enrollment-permit-") || name.hasPrefix("request-key-") else { continue }
         let path = state + "/" + name
         try check(path, privateMode: true)
         let data = try readProtected(path, maximum: 512)
-        let record = try object(data)
-        let permit = name.hasPrefix("enrollment-permit-")
-        guard let recordedUID = record["uid"] as? NSNumber else { throw Failure("Invalid enrollment UID") }
-        let recordUID = recordedUID.uint32Value
-        try require(recordUID >= 501 && integer(record["uid"], equals: recordUID) &&
-                    integer(record["version"], equals: 1), "Invalid enrollment version or UID")
-        try require(name == (permit ? "enrollment-permit-" : "request-key-") + "\(recordUID).json",
-                    "Enrollment filename mismatch")
-        try require(Set(record.keys) == Set(permit ? ["version", "uid"] : ["version", "uid", "public_key"]),
-                    "Unexpected enrollment fields")
-        if !permit {
-            guard let publicKey = record["public_key"] as? String,
-                  lowerHex(publicKey, count: 130), publicKey.hasPrefix("04") else {
-                throw Failure("Invalid enrollment key")
-            }
-        }
-        // Enforce unique fields by counting decoded JSON keys, including escaped spellings.
-        try uniqueJSONKeys(data)
-        let opposite = state + "/" + (permit ? "request-key-" : "enrollment-permit-") + "\(recordUID).json"
+        let opposite = state + "/" + (try validateEnrollmentRecord(data, named: name))
         try require(!exists(opposite), "Conflicting enrollment key and permit")
         let descriptor = try openProtected(path)
         let metadata = try trusted(descriptor, privateMode: true)
@@ -346,6 +328,27 @@ func validateEnrollment(_ uid: UInt32) throws -> [String: String] {
         snapshot[name] = "\(metadata.st_dev):\(metadata.st_ino):" + (try digest(path))
     }
     return snapshot
+}
+/// Validate a single record and return the mutually exclusive sibling name.
+func validateEnrollmentRecord(_ data: Data, named name: String) throws -> String {
+    let record = try object(data)
+    let permit = name.hasPrefix("enrollment-permit-")
+    guard let recordedUID = record["uid"] as? NSNumber else { throw Failure("Invalid enrollment UID") }
+    let recordUID = recordedUID.uint32Value
+    try require(recordUID >= 501 && integer(record["uid"], equals: recordUID) &&
+                integer(record["version"], equals: 1), "Invalid enrollment version or UID")
+    try require(name == (permit ? "enrollment-permit-" : "request-key-") + "\(recordUID).json",
+                "Enrollment filename mismatch")
+    try require(Set(record.keys) == Set(permit ? ["version", "uid"] : ["version", "uid", "public_key"]),
+                "Unexpected enrollment fields")
+    if !permit {
+        guard let publicKey = record["public_key"] as? String,
+              lowerHex(publicKey, count: 130), publicKey.hasPrefix("04") else {
+            throw Failure("Invalid enrollment key")
+        }
+    }
+    try uniqueJSONKeys(data)
+    return (permit ? "request-key-" : "enrollment-permit-") + "\(recordUID).json"
 }
 func uniqueJSONKeys(_ data: Data) throws {
     // Enrollment records are flat objects. Tokenize JSON strings, not colon characters inside strings.
@@ -409,7 +412,7 @@ func checkApplicationsLink() throws {
         try require(lstat(link, &metadata) == 0, "Cannot inspect Applications entry")
         if metadata.st_mode & S_IFMT == S_IFDIR { return }
         try require(metadata.st_mode & S_IFMT == S_IFLNK &&
-                    (try fm.destinationOfSymbolicLink(atPath: link)) == app,
+                    (try fileManager.destinationOfSymbolicLink(atPath: link)) == app,
                     "Applications/swiftGuard.app must be an app directory or the installed link")
     }
 }
@@ -678,9 +681,14 @@ func reportInterruptedInstallation() {
         "Preserve package stages and helper-state; an administrator must inspect " +
         "and reinstall a fresh package.\n", stderr)
 }
+struct InstallationStages {
+    let app: String
+    let helper: String
+    let plist: String
+}
 func stageInstallationPayload(_ approval: [String: Any], appPin: String,
                               helperPin: String, uid: UInt32) throws
-    -> (app: String, helper: String, plist: String) {
+    -> InstallationStages {
     let verifier = payload + "/swiftguardhelper"
     let token = UUID().uuidString.lowercased()
     let appStage = base + "/.swiftguard-stage-" + token
@@ -688,8 +696,8 @@ func stageInstallationPayload(_ approval: [String: Any], appPin: String,
     let plistStage = "/Library/LaunchDaemons/.swiftguard-stage-" + token
     for stage in [appStage, helperStage, plistStage] { try makeDirectory(stage, mode: 0o700) }
     // Failed transaction stages are retained; successful transactions remove only their exact stages.
-    try fm.copyItem(atPath: payload + "/swiftGuard.app", toPath: appStage + "/swiftGuard.app")
-    try fm.copyItem(atPath: verifier, toPath: helperStage + "/swiftguardhelper")
+    try fileManager.copyItem(atPath: payload + "/swiftGuard.app", toPath: appStage + "/swiftGuard.app")
+    try fileManager.copyItem(atPath: verifier, toPath: helperStage + "/swiftguardhelper")
     var budget = 100_000
     var bytes: Int64 = 8 << 30
     try verifyTree(appStage, entries: &budget, bytes: &bytes, durable: true)
@@ -711,7 +719,15 @@ func stageInstallationPayload(_ approval: [String: Any], appPin: String,
         "Umask": 63, "ProcessType": "Background"]
     try writeNew(plistStage + "/daemon.plist",
                  PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0), mode: 0o644)
-    return (appStage, helperStage, plistStage)
+    return InstallationStages(app: appStage, helper: helperStage, plist: plistStage)
+}
+func cleanPublishedStages(_ stages: InstallationStages) throws {
+    let replacementFD = try openProtected(stages.app, directory: true, privateMode: true)
+    do {
+        defer { close(replacementFD) }
+        try removeReplacedApp(replacementFD)
+    }
+    for stage in [stages.app, stages.helper, stages.plist, payload] { try removeStage(stage) }
 }
 func install() throws {
     try require(geteuid() == 0, "Administrator authorization required")
@@ -732,7 +748,7 @@ func install() throws {
         throw Failure("Invalid manifest identity pins")
     }
     try validateInstallationPayload(approval, appPin: appPin, helperPin: helperPin, uid: uid)
-    let (appStage, helperStage, plistStage) = try stageInstallationPayload(
+    let stages = try stageInstallationPayload(
         approval, appPin: appPin, helperPin: helperPin, uid: uid)
     var serviceLock: Int32 = -1
     defer { if serviceLock >= 0 { close(serviceLock) } }
@@ -741,7 +757,7 @@ func install() throws {
         try stopRunningApplications()
         disrupted = true
         try stopInstalledService(&serviceLock)
-        try publishInstallation(appStage: appStage, helperStage: helperStage, plistStage: plistStage, uid: uid)
+        try publishInstallation(appStage: stages.app, helperStage: stages.helper, plistStage: stages.plist, uid: uid)
         if serviceLock >= 0 { close(serviceLock); serviceLock = -1 }
         try run("/bin/launchctl", ["enable", "system/" + label])
         try run("/bin/launchctl", ["bootstrap", "system", daemon])
@@ -753,12 +769,7 @@ func install() throws {
         throw error
     }
     do {
-        let replacementFD = try openProtected(appStage, directory: true, privateMode: true)
-        do {
-            try removeReplacedApp(replacementFD)
-            close(replacementFD)
-        } catch { close(replacementFD); throw error }
-        for stage in [appStage, helperStage, plistStage, payload] { try removeStage(stage) }
+        try cleanPublishedStages(stages)
     } catch {
         fputs(
             "Installed artifacts and launchd registration completed, but exact-stage cleanup failed. " +

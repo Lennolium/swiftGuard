@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-136.5%20MiB-yellow?style=flat-square" alt="App size: 136.5 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-136.9%20MiB-yellow?style=flat-square" alt="App size: 136.9 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -58,7 +58,7 @@
 ## Inhalt
 
 - [Funktionen](#funktionen)
-- [Warum swiftGuard?](#warum-swiftguard)
+- [Warum dich das interessieren sollte](#warum-dich-das-interessieren-sollte)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Verwendung](#verwendung)
@@ -77,13 +77,13 @@
 - **Überwachung:** USB-, Bluetooth-, WLAN- und Stromänderungen kontinuierlich beobachten.
 - **Freigaben:** Vertrauenswürdige Geräte und Netzwerke freigeben und Dead-Man-Switches einrichten.
 - **Schutzreaktionen:** Countdown und eine Reaktion wie Herunterfahren oder Ruhezustand wählen, optional mit E-Mail-Benachrichtigung, Webcam-Foto und Dateischreddern.
-- **Anpassbar:** Biometrische Authentifizierung, Tastenkürzel und Countdown-Töne konfigurieren.
+- **Anpassbar:** Biometrische Authentifizierung (TouchID), Tastenkürzel und Countdown-Töne konfigurieren.
 - **Ressourcenschonend:** Auf geringen Ressourcenverbrauch für gute Leistung und Akkulaufzeit ausgelegt.
 - **Unauffällig:** Läuft in der macOS-Menüleiste und hält Unterbrechungen gering.
 
 &nbsp;
 
-## Warum swiftGuard?
+## Warum dich das interessieren sollte
 
 Einige Gründe, swiftGuard zu nutzen:
 
@@ -232,13 +232,15 @@ stehen in der [Laufzeitreferenz](docs/reference/RUNTIME-REFERENCE.md).
 ## Datenschutz und Netzwerkzugriffe
 
 Automatische Update-Prüfungen sind **standardmäßig ausgeschaltet** und lassen
-sich in den Einstellungen aktivieren. Auch **Jetzt prüfen** kontaktiert
+sich in den Einstellungen aktivieren. Auch *Jetzt prüfen* kontaktiert
 GitHub. Jede Prüfung sendet eine HTTPS-Anfrage an die GitHub-Release-API;
 GitHub erhält deine IP-Adresse und einen festen `User-Agent`-Header im
 Browserformat, aber nicht deine installierte App-Version, Einstellungen oder
 Gerätedaten. Wenn aktiviert, erfolgen Prüfungen beim Start und ungefähr
 wöchentlich während des Betriebs. Updates werden nicht automatisch
-heruntergeladen oder installiert. Gespeicherte Einstellungen bleiben erhalten.
+heruntergeladen oder installiert. Es werden **keine Nutzungsanalysen** oder 
+Telemetriedaten gesammelt oder an einen Server gesendet. 
+Die App benötigt keine Internetverbindung, um zu funktionieren.
 
 **WLAN:** macOS verlangt die Berechtigung für Ortungsdienste, um den
 WLAN-Namen (SSID) zu lesen. swiftGuard fordert keine Koordinaten an und sendet

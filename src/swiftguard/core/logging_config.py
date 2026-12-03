@@ -108,6 +108,28 @@ def configure_logging(
     )
     formatter.converter = time.gmtime
 
+    file_handler = _private_file_handler(root, path)
+    file_handler.setFormatter(formatter)
+    file_handler.setLevel(severity)
+    _configure_console(root, console, severity, formatter)
+    root.setLevel(severity)
+    return path
+
+
+def _private_file_handler(
+    root: logging.Logger, path: Path
+) -> PrivateRotatingFileHandler:
+    """
+    Keep one private rotating handler for the selected path.
+
+    :param root: Logger that owns the application's handlers.
+    :type root: logging.Logger
+    :param path: Selected private log file.
+    :type path: Path
+    :return: The retained or newly installed handler.
+    :rtype: PrivateRotatingFileHandler
+    """
+
     file_handler = next(
         (
             handler
@@ -130,8 +152,29 @@ def configure_logging(
         )
         file_handler.set_name("swiftguard-file")
         root.addHandler(file_handler)
-    file_handler.setFormatter(formatter)
-    file_handler.setLevel(severity)
+    return file_handler
+
+
+def _configure_console(
+    root: logging.Logger,
+    console: bool,
+    severity: int,
+    formatter: logging.Formatter,
+) -> None:
+    """
+    Configure swiftGuard's optional console handler.
+
+    :param root: Logger that owns the application's handlers.
+    :type root: logging.Logger
+    :param console: Whether to enable console output.
+    :type console: bool
+    :param severity: Selected minimum level for enabled output.
+    :type severity: int
+    :param formatter: Log record formatter.
+    :type formatter: logging.Formatter
+    :return: None.
+    :rtype: None
+    """
 
     console_handler = next(
         (
@@ -148,6 +191,3 @@ def configure_logging(
     if console_handler is not None:
         console_handler.setLevel(severity if console else logging.CRITICAL + 1)
         console_handler.setFormatter(formatter)
-
-    root.setLevel(severity)
-    return path

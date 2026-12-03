@@ -245,6 +245,9 @@ class NativeSigningTests(unittest.TestCase):
         for name, value in (
             ("kSecAttrIsExtractable", True),
             ("kSecAttrIsExtractable", None),
+            ("kSecAttrIsExtractable", ""),
+            ("kSecAttrIsExtractable", []),
+            ("kSecAttrIsExtractable", "false"),
             ("kSecAttrKeyType", "RSA"),
             ("kSecAttrKeyClass", "public"),
             ("kSecAttrKeySizeInBits", 384),
@@ -254,6 +257,22 @@ class NativeSigningTests(unittest.TestCase):
                 self.native.SecKeyCopyAttributes.return_value = attributes
                 with self.assertRaises(SigningError):
                     NativeSigningKey.load()
+        self.native.SecKeyCreateRandomKey.assert_not_called()
+
+    def test_nonextractability_accepts_native_false_equality(self) -> None:
+        """
+        Preserve native false equality without accepting truthiness.
+
+        :return: None.
+        :rtype: None
+        """
+
+        attributes = self.native.SecKeyCopyAttributes.return_value
+        for value in (False, 0):
+            with self.subTest(value=value):
+                attributes[self.native.kSecAttrIsExtractable] = value
+                key = NativeSigningKey.load()
+                self.assertEqual(len(key.public_key), 65)
         self.native.SecKeyCreateRandomKey.assert_not_called()
 
     def test_creation_export_and_signing_errors_deny_transport(self) -> None:

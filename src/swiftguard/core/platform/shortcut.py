@@ -71,6 +71,90 @@ PATTERN = re.compile(
 )
 
 
+def _key_code(key: str, physical_code: str | None) -> int:
+    """
+    Resolve and validate the recorded or legacy physical key code.
+
+    :param key: Canonical logical key from the shortcut chord.
+    :type key: str
+    :param physical_code: Optional saved native key code.
+    :type physical_code: str or None
+    :return: Supported physical key code.
+    :rtype: int
+    :raises ValueError: If the code is unsupported.
+    """
+
+    code = int(physical_code) if physical_code is not None else KEY_CODES[key]
+    if code not in KEY_CODES.values():
+        raise ValueError("Unsupported physical key")
+    return code
+
+
+def _reserved_system_chord(modifiers: set[str], key: str, code: int) -> bool:
+    """
+    Identify macOS-reserved combinations from both saved key identities.
+
+    :param modifiers: Validated canonical modifier names.
+    :type modifiers: set[str]
+    :param key: Logical key from the chord.
+    :type key: str
+    :param code: Recorded physical key code.
+    :type code: int
+    :return: Whether macOS reserves this chord.
+    :rtype: bool
+    """
+
+    codes = {code, KEY_CODES[key]}
+    return _reserved_shift_option_chord(modifiers, codes) or (
+        _reserved_control_chord(modifiers, codes)
+    )
+
+
+def _reserved_shift_option_chord(modifiers: set[str], codes: set[int]) -> bool:
+    """
+    Match reserved Shift/Option/Command combinations.
+
+    :param modifiers: Validated canonical modifier names.
+    :type modifiers: set[str]
+    :param codes: Recorded and logical key codes.
+    :type codes: set[int]
+    :return: Whether this modifier family reserves the chord.
+    :rtype: bool
+    """
+
+    if modifiers == {"Shift", "Cmd"} and codes & {
+        KEY_CODES[value] for value in ("3", "4", "5", "6", "Q")
+    }:
+        return True
+    if modifiers == {"Alt", "Shift", "Cmd"} and KEY_CODES["Q"] in codes:
+        return True
+    return modifiers == {"Alt", "Cmd"} and KEY_CODES["D"] in codes
+
+
+def _reserved_control_chord(modifiers: set[str], codes: set[int]) -> bool:
+    """
+    Match reserved Control combinations against physical key identities.
+
+    :param modifiers: Validated canonical modifier names.
+    :type modifiers: set[str]
+    :param codes: Recorded and logical key codes.
+    :type codes: set[int]
+    :return: Whether this modifier family reserves the chord.
+    :rtype: bool
+    """
+
+    if modifiers == {"Ctrl", "Cmd"} and codes & {
+        KEY_CODES["Q"],
+        KEY_CODES["F"],
+    }:
+        return True
+    if modifiers == {"Ctrl", "Alt"} and any(value >= 96 for value in codes):
+        return True
+    return modifiers == {"Ctrl", "Alt", "Cmd"} and bool(
+        codes & {KEY_CODES["8"], KEY_CODES["F5"]}
+    )
+
+
 def shortcut_parts(shortcut: str) -> tuple[int, int]:
     """
     Resolve a validated chord to physical key and Carbon modifiers.
@@ -92,33 +176,9 @@ def shortcut_parts(shortcut: str) -> tuple[int, int]:
     if len(modifiers) < 2:
         raise ValueError("Use at least two modifiers")
     key = match[2]
-    code = int(match[3]) if match[3] is not None else KEY_CODES[key]
-    if code not in KEY_CODES.values():
-        raise ValueError("Unsupported physical key")
+    code = _key_code(key, match[3])
     mask = sum(MODIFIERS[value] for value in modifiers)
     selected = set(modifiers)
-    codes = {code, KEY_CODES[key]}
-    reserved = (
-        (
-            selected == {"Shift", "Cmd"}
-            and bool(
-                codes & {KEY_CODES[key] for key in ("3", "4", "5", "6", "Q")}
-            )
-        )
-        or (selected == {"Alt", "Shift", "Cmd"} and KEY_CODES["Q"] in codes)
-        or (selected == {"Alt", "Cmd"} and KEY_CODES["D"] in codes)
-        or (
-            selected == {"Ctrl", "Cmd"}
-            and bool(codes & {KEY_CODES["Q"], KEY_CODES["F"]})
-        )
-        or (
-            selected == {"Ctrl", "Alt"} and any(value >= 96 for value in codes)
-        )
-        or (
-            selected == {"Ctrl", "Alt", "Cmd"}
-            and bool(codes & {KEY_CODES["8"], KEY_CODES["F5"]})
-        )
-    )
-    if reserved:
+    if _reserved_system_chord(selected, key, code):
         raise ValueError("Reserved system shortcut")
     return code, mask

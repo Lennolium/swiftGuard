@@ -93,16 +93,56 @@ class PowerSnapshot:
     state: str | None
 
 
-def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
+def _add_wifi_interface(
+    interface: object, found: dict[str, WiFiInterface]
+) -> None:
     """
-    Decode WLAN interfaces without tracking nearby scan results.
+    Validate and add one physical interface to the inventory.
+
+    :param interface: Decoded profiler interface record.
+    :type interface: object
+    :param found: Physical interfaces already encountered.
+    :type found: dict[str, WiFiInterface]
+    :return: None.
+    :rtype: None
+    """
+
+    if not isinstance(interface, dict):
+        raise TypeError("Invalid WLAN interface")
+    name = text(interface, "_name")
+    if name.startswith(("awdl", "llw")):
+        return
+    state = text(interface, "spairport_status_information")
+    if state not in (
+        "spairport_status_off",
+        "spairport_status_on",
+        "spairport_status_connected",
+    ):
+        raise ValueError("Unrecognized WLAN radio state")
+    if name in found:
+        raise ValueError("Duplicate WLAN interface")
+    connected = state == "spairport_status_connected"
+    ssid: str | None = None
+    if connected:
+        network = interface.get("spairport_current_network_information")
+        if not isinstance(network, dict):
+            raise ValueError("Missing connected WLAN information")
+        ssid = text(network, "_name")
+        if ssid.casefold() in ("<redacted>", "redacted"):
+            ssid = None
+    found[name] = WiFiInterface(
+        name, state != "spairport_status_off", connected, ssid
+    )
+
+
+def _wifi_inventory(payload: bytes) -> list[object]:
+    """
+    Validate the top-level WLAN profiler inventory.
 
     :param payload: AirPort profiler XML output.
     :type payload: bytes
-    :return: Validated radio, connection and visible SSID states.
-    :rtype: tuple[WiFiInterface, ...]
-    :raises ValueError: If controller or connection data is incomplete.
-    :raises TypeError: If decoded containers have unexpected types.
+    :return: Decoded inventory records.
+    :rtype: list[object]
     """
 
     data: object = plistlib.loads(payload)
@@ -117,6 +157,22 @@ def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
     items = data[0].get("_items")
     if not isinstance(items, list):
         raise TypeError("Missing WLAN inventory")
+    return items
+
+
+def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
+    """
+    Decode WLAN interfaces without tracking nearby scan results.
+
+    :param payload: AirPort profiler XML output.
+    :type payload: bytes
+    :return: Validated radio, connection and visible SSID states.
+    :rtype: tuple[WiFiInterface, ...]
+    :raises ValueError: If controller or connection data is incomplete.
+    :raises TypeError: If decoded containers have unexpected types.
+    """
+
+    items = _wifi_inventory(payload)
     found: dict[str, WiFiInterface] = {}
     for item in items:
         if not isinstance(item, dict):
@@ -125,34 +181,7 @@ def wifi_interfaces(payload: bytes) -> tuple[WiFiInterface, ...]:
         if not isinstance(interfaces, list):
             raise TypeError("Missing WLAN interfaces")
         for interface in interfaces:
-            if not isinstance(interface, dict):
-                raise TypeError("Invalid WLAN interface")
-            name = text(interface, "_name")
-            if name.startswith(("awdl", "llw")):
-                continue
-            state = text(interface, "spairport_status_information")
-            if state not in (
-                "spairport_status_off",
-                "spairport_status_on",
-                "spairport_status_connected",
-            ):
-                raise ValueError("Unrecognized WLAN radio state")
-            if name in found:
-                raise ValueError("Duplicate WLAN interface")
-            connected = state == "spairport_status_connected"
-            ssid: str | None = None
-            if connected:
-                network = interface.get(
-                    "spairport_current_network_information"
-                )
-                if not isinstance(network, dict):
-                    raise ValueError("Missing connected WLAN information")
-                ssid = text(network, "_name")
-                if ssid.casefold() in ("<redacted>", "redacted"):
-                    ssid = None
-            found[name] = WiFiInterface(
-                name, state != "spairport_status_off", connected, ssid
-            )
+            _add_wifi_interface(interface, found)
     if not found:
         raise ValueError("No physical WLAN interface reported")
     return tuple(found[name] for name in sorted(found))
@@ -211,16 +240,111 @@ class BluetoothSnapshot:
     devices: tuple[Device, ...]
 
 
-def bluetooth_devices(payload: bytes) -> BluetoothSnapshot:
+def _add_bluetooth_device(
+    name: object,
+    details: object,
+    *,
+    connected: bool,
+    enabled: bool,
+    found: dict[str, Device],
+) -> None:
     """
-    Decode Bluetooth controller and paired inventory from macOS XML.
+    Validate and add one Bluetooth identity to the inventory.
+
+    :param name: Reported device name.
+    :type name: object
+    :param details: Decoded device properties.
+    :type details: object
+    :param connected: Whether the record is in the connected group.
+    :type connected: bool
+    :param enabled: Whether the controller is enabled.
+    :type enabled: bool
+    :param found: Device identities already encountered.
+    :type found: dict[str, Device]
+    :return: None.
+    :rtype: None
+    """
+
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Bluetooth device name is missing")
+    if not isinstance(details, dict):
+        raise TypeError("Invalid Bluetooth device details")
+    address = text(details, "device_address")
+    normalized = address.replace("-", ":").casefold()
+    if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", normalized):
+        raise ValueError("Bluetooth identity is invalid or hidden")
+    identity = f"{name.strip()} · Bluetooth:{normalized}"
+    if identity in found:
+        raise ValueError("Duplicate Bluetooth identity")
+    if connected and not enabled:
+        raise ValueError("Disabled controller reports connection")
+    found[identity] = Device(
+        identity,
+        "Bluetooth",
+        text(details, "device_minorType", required=False),
+        connected,
+        DeviceIdentity(
+            "Bluetooth",
+            (
+                ("name", name.strip()),
+                ("address", normalized),
+                ("vendor_id", identifier(details, "device_vendorID")),
+                ("product_id", identifier(details, "device_productID")),
+                (
+                    "serial_num",
+                    text(details, "device_serialNumber", required=False),
+                ),
+                ("type", text(details, "device_minorType", required=False)),
+            ),
+        ),
+    )
+
+
+def _add_bluetooth_records(
+    controller: dict[str, object],
+    key: str,
+    enabled: bool,
+    found: dict[str, Device],
+) -> None:
+    """
+    Validate one connected or disconnected profiler record group.
+
+    :param controller: Decoded Bluetooth controller.
+    :type controller: dict[str, object]
+    :param key: Device group in the profiler report.
+    :type key: str
+    :param enabled: Whether the controller is enabled.
+    :type enabled: bool
+    :param found: Device identities already encountered.
+    :type found: dict[str, Device]
+    :return: None.
+    :rtype: None
+    """
+
+    records = controller.get(key, [])
+    if not isinstance(records, list):
+        raise TypeError("Bluetooth device records must contain a list")
+    for record in records:
+        if not isinstance(record, dict):
+            raise TypeError("Invalid Bluetooth device record")
+        for name, details in record.items():
+            _add_bluetooth_device(
+                name,
+                details,
+                connected=key == "device_connected",
+                enabled=enabled,
+                found=found,
+            )
+
+
+def _bluetooth_controller(payload: bytes) -> tuple[dict[str, object], bool]:
+    """
+    Validate the Bluetooth profiler section and controller state.
 
     :param payload: Complete Bluetooth profiler XML property list.
     :type payload: bytes
-    :return: Validated controller and connection snapshot.
-    :rtype: BluetoothSnapshot
-    :raises ValueError: If controller or device identity is invalid.
-    :raises TypeError: If report containers have unexpected types.
+    :return: Controller record and enabled state.
+    :rtype: tuple[dict[str, object], bool]
     """
 
     data: object = plistlib.loads(payload)
@@ -244,66 +368,25 @@ def bluetooth_devices(payload: bytes) -> BluetoothSnapshot:
     if state not in ("attrib_on", "attrib_off"):
         raise ValueError("Unrecognized Bluetooth controller state")
     enabled = state == "attrib_on"
+    return controller, enabled
+
+
+def bluetooth_devices(payload: bytes) -> BluetoothSnapshot:
+    """
+    Decode Bluetooth controller and paired inventory from macOS XML.
+
+    :param payload: Complete Bluetooth profiler XML property list.
+    :type payload: bytes
+    :return: Validated controller and connection snapshot.
+    :rtype: BluetoothSnapshot
+    :raises ValueError: If controller or device identity is invalid.
+    :raises TypeError: If report containers have unexpected types.
+    """
+
+    controller, enabled = _bluetooth_controller(payload)
     found: dict[str, Device] = {}
     for key in ("device_connected", "device_not_connected"):
-        records = controller.get(key, [])
-        if not isinstance(records, list):
-            raise TypeError("Bluetooth device records must contain a list")
-        for record in records:
-            if not isinstance(record, dict):
-                raise TypeError("Invalid Bluetooth device record")
-            for name, details in record.items():
-                if not isinstance(name, str) or not name.strip():
-                    raise ValueError("Bluetooth device name is missing")
-                if not isinstance(details, dict):
-                    raise TypeError("Invalid Bluetooth device details")
-                address = text(details, "device_address")
-                normalized = address.replace("-", ":").casefold()
-                if not re.fullmatch(
-                    r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", normalized
-                ):
-                    raise ValueError("Bluetooth identity is invalid or hidden")
-                identity = f"{name.strip()} · Bluetooth:{normalized}"
-                if identity in found:
-                    raise ValueError("Duplicate Bluetooth identity")
-                connected = key == "device_connected"
-                if connected and not enabled:
-                    raise ValueError("Disabled controller reports connection")
-                found[identity] = Device(
-                    identity,
-                    "Bluetooth",
-                    text(details, "device_minorType", required=False),
-                    connected,
-                    DeviceIdentity(
-                        "Bluetooth",
-                        (
-                            ("name", name.strip()),
-                            ("address", normalized),
-                            (
-                                "vendor_id",
-                                identifier(details, "device_vendorID"),
-                            ),
-                            (
-                                "product_id",
-                                identifier(details, "device_productID"),
-                            ),
-                            (
-                                "serial_num",
-                                text(
-                                    details,
-                                    "device_serialNumber",
-                                    required=False,
-                                ),
-                            ),
-                            (
-                                "type",
-                                text(
-                                    details, "device_minorType", required=False
-                                ),
-                            ),
-                        ),
-                    ),
-                )
+        _add_bluetooth_records(controller, key, enabled, found)
     return BluetoothSnapshot(enabled, tuple(found.values()))
 
 

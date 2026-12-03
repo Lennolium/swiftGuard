@@ -30,7 +30,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from core.exceptions import ConfigurationIntegrityError
-from core.protection.model import Device, DeviceIdentity, ProtectionModel
+from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.protection.monitor import usb_devices
 from core.storage.preferences import (
     Preferences,
@@ -98,6 +98,163 @@ class ConfigurationStoreTests(unittest.TestCase):
     """
     Exercise current settings persistence and fail-closed behavior.
     """
+
+    def test_decoding_validation_order_and_plaintext_smtp(self) -> None:
+        """
+        Preserve failure precedence across preference decoding phases.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        shred = encoded["shred"]
+        rule = encoded["rule"]
+        smtp = encoded["smtp"]
+        assert isinstance(shred, dict)
+        assert isinstance(rule, dict)
+        assert isinstance(smtp, dict)
+        shred["shred_paths"] = [""]
+        encoded["forgotten_device_rows"] = ["\x00"]
+        encoded["version"] = True
+        rule["grace_seconds"] = True
+        smtp["smtp_security"] = "invalid"
+        encoded["approvals"] = "invalid"
+        encoded["last_update_check"] = -1
+        cases = (
+            (ValueError, "Invalid shredding path", shred, "shred_paths", []),
+            (
+                ValueError,
+                "Invalid forgotten device row",
+                encoded,
+                "forgotten_device_rows",
+                [],
+            ),
+            (
+                ValueError,
+                "Unsupported preferences schema",
+                encoded,
+                "version",
+                1,
+            ),
+            (ValueError, "Invalid defuse period", rule, "grace_seconds", 15),
+            (
+                ValueError,
+                "Unsupported SMTP encryption mode",
+                smtp,
+                "smtp_security",
+                "No encryption",
+            ),
+            (TypeError, "Approvals must be a list", encoded, "approvals", []),
+            (
+                ValueError,
+                "Invalid update check time",
+                encoded,
+                "last_update_check",
+                0,
+            ),
+        )
+        for error, message, target, key, valid in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(error, message):
+                    decode_preferences({"Redesign": encoded})
+                target[key] = valid
+        self.assertEqual(
+            decode_preferences({"Redesign": encoded}).smtp["smtp_security"],
+            "No encryption",
+        )
+
+    def test_decoding_switches_before_approval_records(self) -> None:
+        """
+        Validate switch records before individual approval records.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        encoded["approvals"] = [None]
+        encoded["dead_man_switches"] = [None]
+        with patch(
+            "core.storage.preferences.approved_device",
+            side_effect=(ValueError("switch record"), ValueError("approval")),
+        ) as decoder:
+            with self.assertRaisesRegex(ValueError, "switch record"):
+                decode_preferences({"Redesign": encoded})
+            self.assertEqual(decoder.call_count, 1)
+
+    def test_numeric_preferences_reject_boolean_and_coerced_values(
+        self,
+    ) -> None:
+        """
+        Keep schema, countdown and timestamp fields strictly integral.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for field in ("version", "grace_seconds", "last_update_check"):
+            for value in (True, False, 1.0, "1", None):
+                encoded = encode_preferences(Preferences())
+                target = (
+                    encoded["rule"] if field == "grace_seconds" else encoded
+                )
+                target[field] = value
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(ValueError),
+                ):
+                    decode_preferences({"Redesign": encoded})
+        for seconds in (0, 120):
+            preferences = replace(
+                Preferences(), rule=Rule(grace_seconds=seconds)
+            )
+            self.assertEqual(
+                decode_preferences(
+                    {"Redesign": encode_preferences(preferences)}
+                ),
+                preferences,
+            )
+
+    def test_rule_countdown_rejects_non_integer_values(self) -> None:
+        """
+        Reject bools even when constructing rules without decoding.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for value in (True, False, 1.0, "1", None, -1, 121):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Rule(grace_seconds=value)
+
+    def test_state_updates_reject_numeric_boolean_substitutes(self) -> None:
+        """
+        Reject invalid consent and armed states before writing anything.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(setup_completed=True, armed=True)
+        original = store.preferences
+        before = self.path.read_bytes()
+        writes = self.passwords.writes.copy()
+        for field in ("armed", "setup_completed"):
+            for value in (0, 1, 0.0, 1.0, "", "false"):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(ValueError),
+                ):
+                    store.update(**{field: value})
+                self.assertEqual(store.preferences, original)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual(self.passwords.writes, writes)
+        store.update(armed=False)
+        self.assertFalse(store.preferences.armed)
+        store.update(setup_completed=False)
+        self.assertFalse(store.preferences.setup_completed)
 
     def test_approval_requires_identity_even_without_assertions(self) -> None:
         """

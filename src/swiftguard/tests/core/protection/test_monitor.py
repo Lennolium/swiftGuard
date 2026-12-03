@@ -235,6 +235,49 @@ class USBMonitorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wifi_interfaces(plistlib.dumps(report))
 
+    def test_wifi_inventory_order_and_duplicate_validation(self) -> None:
+        """
+        Ignore virtual interfaces and reject duplicate physical names.
+
+        :return: None.
+        :rtype: None
+        """
+
+        interfaces = [
+            {
+                "_name": "en9",
+                "spairport_status_information": "spairport_status_on",
+            },
+            {"_name": "awdl0"},
+            {
+                "_name": "en1",
+                "spairport_status_information": "spairport_status_off",
+            },
+        ]
+        report = [
+            {
+                "_dataType": "SPAirPortDataType",
+                "_items": [{"spairport_airport_interfaces": interfaces}],
+            }
+        ]
+        self.assertEqual(
+            [item.name for item in wifi_interfaces(plistlib.dumps(report))],
+            ["en1", "en9"],
+        )
+        interfaces.append(
+            {
+                "_name": "en9",
+                "spairport_status_information": "spairport_status_connected",
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "Duplicate WLAN interface"):
+            wifi_interfaces(plistlib.dumps(report))
+        interfaces[-1]["spairport_status_information"] = "invalid"
+        with self.assertRaisesRegex(
+            ValueError, "Unrecognized WLAN radio state"
+        ):
+            wifi_interfaces(plistlib.dumps(report))
+
     def test_power_source_charge_and_batteryless_states(self) -> None:
         """
         Record source transitions, not every charge percentage point.
@@ -567,6 +610,36 @@ class USBMonitorTests(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             bluetooth_devices(plistlib.dumps(data))
+
+    def test_bluetooth_duplicate_and_disabled_connection_validation(
+        self,
+    ) -> None:
+        """
+        Reject duplicate identities and off-radio connections.
+
+        :return: None.
+        :rtype: None
+        """
+
+        details = {"device_address": "AA-BB-CC-DD-EE-FF"}
+        controller = {
+            "controller_properties": {"controller_state": "attrib_on"},
+            "device_connected": [{" Headphones ": details}],
+            "device_not_connected": [
+                {"Headphones": {"device_address": "aa:bb:cc:dd:ee:ff"}}
+            ],
+        }
+        report = [{"_dataType": "SPBluetoothDataType", "_items": [controller]}]
+        with self.assertRaisesRegex(
+            ValueError, "Duplicate Bluetooth identity"
+        ):
+            bluetooth_devices(plistlib.dumps(report))
+        controller["device_not_connected"] = []
+        controller["controller_properties"]["controller_state"] = "attrib_off"
+        with self.assertRaisesRegex(
+            ValueError, "Disabled controller reports connection"
+        ):
+            bluetooth_devices(plistlib.dumps(report))
 
     def test_bluetooth_ui_recovery_and_adapter_arguments(self) -> None:
         """

@@ -26,3 +26,33 @@ fn worker_with_executable() -> Result<(), Error> {
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     process.spawn();
 }
+// ok: swiftguard-worker-inherited-environment
+fn worker_with_executable() -> Result<(), Error> {
+    let mut process = worker_process("/fixture/worker");
+    process.spawn();
+}
+// ruleid: swiftguard-worker-factory-inherited-environment
+fn worker_process() -> Process {
+    let mut process = Process::new("/fixture/worker");
+    process
+}
+// ruleid: swiftguard-worker-factory-inherited-environment
+fn worker_process() -> Process {
+    let mut process = Process::new("/fixture/worker");
+    // process.env_clear();
+    let misleading = ".env_clear(";
+    process
+}
+// ok: swiftguard-worker-factory-inherited-environment
+fn worker_process() -> Process {
+    let mut process = Process::new("/fixture/worker");
+    process.env_clear();
+    process
+}
+// ok: swiftguard-worker-factory-inherited-environment
+fn worker_process() -> Process {
+    let mut process = Process::new("/fixture/worker");
+    process.arg("--filesystem-worker").env_clear().current_dir("/")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    process
+}

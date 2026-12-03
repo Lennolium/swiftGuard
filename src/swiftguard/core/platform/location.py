@@ -280,33 +280,12 @@ class LocationPermission(QObject):
             return
         status = self.status()
         if status != Qt.PermissionStatus.Undetermined:
-            granted = status == Qt.PermissionStatus.Granted
-            if not granted and not self._status_error:
-                LOGGER.warning(
-                    "Location authorization unavailable; no system prompt "
-                    "can be requested for an already decided authorization. "
-                    "Check macOS Location Services settings."
-                )
-            self.finished.emit(
-                granted,
-                "" if granted else self._status_error or LOCATION_DENIED,
-            )
+            self._report_decision(status)
             return
         try:
-            from Foundation import NSBundle
-
-            for key in USAGE_KEYS:
-                description = (
-                    NSBundle.mainBundle().objectForInfoDictionaryKey_(key)
-                )
-                if not isinstance(description, str) or not description.strip():
-                    LOGGER.error(
-                        "Location authorization request blocked: "
-                        "missing usage description key=%s",
-                        key,
-                    )
-                    self.finished.emit(False, LOCATION_BUNDLE)
-                    return
+            if not self._has_usage_descriptions():
+                self.finished.emit(False, LOCATION_BUNDLE)
+                return
             if self._manager is None:
                 manager, _ = _native_types()
                 self._manager = manager.alloc().init()
@@ -325,6 +304,51 @@ class LocationPermission(QObject):
             LOGGER.warning("Native location authorization request failed")
             self.pending = False
             self.finished.emit(False, LOCATION_NATIVE)
+
+    def _report_decision(self, status: Qt.PermissionStatus) -> None:
+        """
+        Report an existing OS decision without requesting access.
+
+        :param status: Previously determined authorization status.
+        :type status: Qt.PermissionStatus
+        :return: None.
+        :rtype: None
+        """
+
+        granted = status == Qt.PermissionStatus.Granted
+        if not granted and not self._status_error:
+            LOGGER.warning(
+                "Location authorization unavailable; no system prompt "
+                "can be requested for an already decided authorization. "
+                "Check macOS Location Services settings."
+            )
+        self.finished.emit(
+            granted, "" if granted else self._status_error or LOCATION_DENIED
+        )
+
+    @staticmethod
+    def _has_usage_descriptions() -> bool:
+        """
+        Require all usage strings before asking for access.
+
+        :return: Whether every required description is present.
+        :rtype: bool
+        """
+
+        from Foundation import NSBundle
+
+        for key in USAGE_KEYS:
+            description = NSBundle.mainBundle().objectForInfoDictionaryKey_(
+                key
+            )
+            if not isinstance(description, str) or not description.strip():
+                LOGGER.error(
+                    "Location authorization request blocked: "
+                    "missing usage description key=%s",
+                    key,
+                )
+                return False
+        return True
 
     def _log_status(self, value: int) -> None:
         """

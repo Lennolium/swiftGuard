@@ -101,6 +101,7 @@ class ProtectionSession(QObject):
         )
         self.model.setParent(self)
         self.preferences = PreferenceWriter(configuration_store, self)
+        self.preferences.audited.connect(self.model.record_preference)
         self.helper = HelperService(
             self,
             enabled=(

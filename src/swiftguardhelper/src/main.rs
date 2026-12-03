@@ -118,8 +118,7 @@ fn run_development_service() -> Result<()> {
 
 /// Require a root-owned immutable running helper before any installation verification.
 fn require_root_helper_installation() -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
     swiftguardhelper::filesystem::immutable_installation(&std::env::current_exe()?)
@@ -145,8 +144,7 @@ fn verify_production_helper(path: OsString, hash: OsString) -> Result<()> {
 
 /// Run an unprivileged simulation only after rejecting root execution.
 fn run_test_server(policy_path: OsString, directory: OsString) -> Result<()> {
-    // SAFETY: geteuid has no preconditions or side effects.
-    if unsafe { libc::geteuid() } == 0 {
+    if rustix::process::geteuid().as_raw() == 0 {
         return Err(Error::Denied);
     }
     server::serve(
@@ -267,8 +265,11 @@ mod tests {
     /// Service and verification commands require root even when invoked internally.
     #[test]
     fn command_execution_keeps_privileged_modes_behind_the_root_gate() {
-        // SAFETY: geteuid has no preconditions or side effects.
-        assert_ne!(unsafe { libc::geteuid() }, 0, "Never run tests as root");
+        assert_ne!(
+            rustix::process::geteuid().as_raw(),
+            0,
+            "Never run tests as root"
+        );
 
         assert!(run_command(CliCommand::Serve).is_err());
         #[cfg(feature = "development-service")]

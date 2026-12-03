@@ -204,6 +204,80 @@ class AudioInterfaceTests(unittest.TestCase):
             window.close()
             window.deleteLater()
 
+    def test_history_warning_on_startup_keeps_verified_settings(self) -> None:
+        """
+        Show the history diagnosis without a reset or fixture dispatch.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch("presentation.views.integrity_alert.SoundPlayer.play"),
+            patch("presentation.views.integrity_alert.QThreadPool") as pool,
+        ):
+            path = Path(temporary) / "history.sqlite3"
+            path.write_bytes(b"damaged history")
+            path.chmod(0o600)
+            store = ConfigurationStore(
+                Path(temporary) / "settings.enc", MemoryPasswords()
+            )
+            window = SwiftGuardWindow(
+                history_path=path, monitoring=False, configuration_store=store
+            )
+            try:
+                window.languages.set_language("de")
+                alert = window.history_alert
+                assert alert is not None
+                self.assertTrue(alert.isVisible())
+                self.assertIn("Ereignisprotokoll", alert.windowTitle())
+                self.assertIn("kein Beleg", alert.diagnosis.text())
+                self.assertEqual(alert.file_path.text(), str(path))
+                self.assertFalse(window.model.configuration_error)
+                self.assertFalse(store.failed)
+                self.assertEqual(path.read_bytes(), b"damaged history")
+                pool.globalInstance.assert_not_called()
+            finally:
+                window.close()
+                window.deleteLater()
+
+    def test_live_history_failure_requests_only_one_safety_sleep(self) -> None:
+        """
+        Latch one independent sleep attempt without replay on failure.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch("presentation.views.integrity_alert.SoundPlayer.play"),
+            patch("presentation.views.integrity_alert.QThreadPool") as pool,
+        ):
+            window = SwiftGuardWindow(
+                history_path=Path(temporary) / "history.sqlite3",
+                monitoring=False,
+            )
+            try:
+                window.session.helper.enabled = True
+                window.model.history_writer.failed.emit("queue_full")
+                self.app.processEvents()
+                warning = window.history_alert
+                assert warning is not None
+                self.assertTrue(warning.sleep_pending)
+                assert warning.sleep_task is not None
+                warning.sleep_task.signals.finished.emit("unconfirmed")
+                window.model.history_writer.failed.emit("OperationalError")
+                self.app.processEvents()
+                self.assertIs(window.history_alert, warning)
+                pool.globalInstance.return_value.start.assert_called_once()
+                self.assertFalse(window.model.configuration_error)
+            finally:
+                window.session.helper.enabled = False
+                window.close()
+                window.deleteLater()
+
     def test_startup_warning_reports_blocked_monitoring(self) -> None:
         """
         Start the asynchronous sound only when presenting the dialog.
