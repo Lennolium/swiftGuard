@@ -30,7 +30,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from core.exceptions import ConfigurationIntegrityError
-from core.protection.model import Device, DeviceIdentity, ProtectionModel
+from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.protection.monitor import usb_devices
 from core.storage.preferences import (
     Preferences,
@@ -98,6 +98,79 @@ class ConfigurationStoreTests(unittest.TestCase):
     """
     Exercise current settings persistence and fail-closed behavior.
     """
+
+    def test_numeric_preferences_reject_boolean_and_coerced_values(
+        self,
+    ) -> None:
+        """
+        Keep schema, countdown and timestamp fields strictly integral.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for field in ("version", "grace_seconds", "last_update_check"):
+            for value in (True, False, 1.0, "1", None):
+                encoded = encode_preferences(Preferences())
+                target = (
+                    encoded["rule"] if field == "grace_seconds" else encoded
+                )
+                target[field] = value
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(ValueError),
+                ):
+                    decode_preferences({"Redesign": encoded})
+        for seconds in (0, 120):
+            preferences = replace(
+                Preferences(), rule=Rule(grace_seconds=seconds)
+            )
+            self.assertEqual(
+                decode_preferences(
+                    {"Redesign": encode_preferences(preferences)}
+                ),
+                preferences,
+            )
+
+    def test_rule_countdown_rejects_non_integer_values(self) -> None:
+        """
+        Reject bools even when constructing rules without decoding.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for value in (True, False, 1.0, "1", None, -1, 121):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Rule(grace_seconds=value)
+
+    def test_state_updates_reject_numeric_boolean_substitutes(self) -> None:
+        """
+        Reject invalid consent and armed states before writing anything.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(setup_completed=True, armed=True)
+        original = store.preferences
+        before = self.path.read_bytes()
+        writes = self.passwords.writes.copy()
+        for field in ("armed", "setup_completed"):
+            for value in (0, 1, 0.0, 1.0, "", "false"):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(ValueError),
+                ):
+                    store.update(**{field: value})
+                self.assertEqual(store.preferences, original)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual(self.passwords.writes, writes)
+        store.update(armed=False)
+        self.assertFalse(store.preferences.armed)
+        store.update(setup_completed=False)
+        self.assertFalse(store.preferences.setup_completed)
 
     def test_approval_requires_identity_even_without_assertions(self) -> None:
         """

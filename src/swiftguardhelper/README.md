@@ -38,6 +38,9 @@ The Cargo package version describes the Rust crate, not the app release.
 `LOGIN`, `STATUS` and `VERSION` report the shared release `version` and `build`,
 not the Cargo package version. The app rejects live connections whose LOGIN
 release fields differ from its own, in addition to the binary pins.
+Protocol versions and sequence numbers require exact integers, not booleans.
+Python's `bool` is an `int` subclass, so replacing these exact type checks
+with `isinstance(value, int)` would weaken validation.
 For health polling, connection reuse and authorization details, see the
 [helper integration reference](../../docs/reference/HELPER-REFERENCE.md#incident-ownership-and-helper-integration).
 Its `LSMinimumSystemVersion` and native executable deployment target are

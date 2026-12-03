@@ -20,6 +20,7 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import json
 import os
 import shutil
 import sqlite3
@@ -39,7 +40,7 @@ from PySide6.QtWidgets import QApplication
 
 from core.config import MAX_EVENTS, MAX_GROUP_CHANGES
 from core.protection.model import Event, ProtectionModel, Rule
-from core.storage.event_store import EventStore
+from core.storage.event_store import EventStore, _decode, _encode
 from tests.support.timing import advance_countdown
 
 
@@ -178,6 +179,26 @@ class EventStoreTests(unittest.TestCase):
             end_time=now,
             changes=((now, "Webcam photo", "On"),),
         )
+
+    def test_history_countdown_requires_an_integer(self) -> None:
+        """
+        Reject ambiguous numeric types before restoring a stored rule.
+
+        :return: None.
+        :rtype: None
+        """
+
+        event = self.event()
+        payload = _encode(event)
+        self.assertEqual(_decode(payload), event)
+        for value in (True, False, 27.0, "27", None):
+            fields = json.loads(payload)
+            fields["rule"]["grace_seconds"] = value
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "history defuse period"),
+            ):
+                _decode(json.dumps(fields))
 
     def test_normal_models_are_empty_and_fixture_history_is_seeded_once(
         self,
