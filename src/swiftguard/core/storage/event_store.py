@@ -37,7 +37,7 @@ from weakref import finalize
 from core.config import MAX_AGE, MAX_EVENTS, MAX_GROUP_CHANGES
 
 if TYPE_CHECKING:
-    from core.protection.model import Event
+    from core.protection.model import Event, Rule
 
     QT_TRANSLATE_NOOP: Callable[[str, str], str]
 else:
@@ -161,39 +161,48 @@ def _encode(event: Event) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def _decode(payload: str) -> Event:
+def _decode_rule(raw_rule: object) -> Rule | None:
     """
-    Restore and validate an event snapshot from the versioned schema.
+    Restore an optional rule before validating history changes.
 
-    :param payload: Serialized event JSON.
-    :type payload: str
-    :raises ValueError: If snapshot fields are malformed.
-    :raises KeyError: If required snapshot fields are absent.
-    :return: Immutable restored event.
-    :rtype: Event
+    :param raw_rule: Decoded rule field.
+    :type raw_rule: object
+    :return: Validated rule or None.
+    :rtype: Rule or None
     """
 
-    from core.protection.model import Event, Rule
+    from core.protection.model import Rule as HistoryRule
 
-    fields = _mapping(cast("object", json.loads(payload)))
-    raw_rule = fields["rule"]
-    rule: Rule | None = None
-    if raw_rule is not None:
-        values = _mapping(raw_rule)
-        seconds = values["grace_seconds"]
-        if type(seconds) is not int:
-            raise ValueError("Invalid history defuse period")
-        rule = Rule(
-            name=_string(values["name"]),
-            sensor=_string(values["sensor"]),
-            trigger=_string(values["trigger"]),
-            condition=_string(values["condition"]),
-            action=_string(values["action"]),
-            email=_boolean(values["email"]),
-            grace_seconds=seconds,
-            webcam=_boolean(values["webcam"]),
-        )
-    raw_changes = fields["changes"]
+    if raw_rule is None:
+        return None
+    values = _mapping(raw_rule)
+    seconds = values["grace_seconds"]
+    if type(seconds) is not int:
+        raise ValueError("Invalid history defuse period")
+    return HistoryRule(
+        name=_string(values["name"]),
+        sensor=_string(values["sensor"]),
+        trigger=_string(values["trigger"]),
+        condition=_string(values["condition"]),
+        action=_string(values["action"]),
+        email=_boolean(values["email"]),
+        grace_seconds=seconds,
+        webcam=_boolean(values["webcam"]),
+    )
+
+
+def _decode_changes(
+    raw_changes: object,
+) -> tuple[tuple[datetime, str, str], ...]:
+    """
+    Validate bounded, ordered history setting changes.
+
+    :param raw_changes: Decoded change entries.
+    :type raw_changes: object
+    :return: Validated changes in their original order.
+    :rtype: tuple[tuple[datetime, str, str], ...]
+    """
+
     if (
         not isinstance(raw_changes, list)
         or len(raw_changes) > MAX_GROUP_CHANGES
@@ -210,6 +219,26 @@ def _decode(payload: str) -> Event:
                 _string(raw_change[2]),
             )
         )
+    return tuple(changes)
+
+
+def _decode(payload: str) -> Event:
+    """
+    Restore and validate an event snapshot from the versioned schema.
+
+    :param payload: Serialized event JSON.
+    :type payload: str
+    :raises ValueError: If snapshot fields are malformed.
+    :raises KeyError: If required snapshot fields are absent.
+    :return: Immutable restored event.
+    :rtype: Event
+    """
+
+    from core.protection.model import Event
+
+    fields = _mapping(cast("object", json.loads(payload)))
+    rule = _decode_rule(fields["rule"])
+    changes = _decode_changes(fields["changes"])
     return Event(
         time=_time(fields["time"]),
         title=_string(fields["title"]),
@@ -229,7 +258,7 @@ def _decode(payload: str) -> Event:
         end_time=None
         if fields["end_time"] is None
         else _time(fields["end_time"]),
-        changes=tuple(changes),
+        changes=changes,
     )
 
 

@@ -200,6 +200,43 @@ class EventStoreTests(unittest.TestCase):
             ):
                 _decode(json.dumps(fields))
 
+    def test_decode_rule_changes_and_event_validation_order(self) -> None:
+        """
+        Reject malformed rule and changes before event field failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        fields = json.loads(_encode(self.event()))
+        fields["rule"]["grace_seconds"] = True
+        fields["changes"] = [["bad-change", "field", "value"]]
+        fields["time"] = "bad-event"
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history defuse period"
+        ):
+            _decode(json.dumps(fields))
+        fields["rule"]["grace_seconds"] = 27
+        with self.assertRaisesRegex(ValueError, "bad-change"):
+            _decode(json.dumps(fields))
+        fields["changes"] = [[datetime.now().isoformat(), "field", "value"]]
+        with self.assertRaisesRegex(ValueError, "bad-event"):
+            _decode(json.dumps(fields))
+        fields["time"] = datetime.now().isoformat()
+        fields["changes"] = [[], []]
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history settings change"
+        ):
+            _decode(json.dumps(fields))
+        fields["changes"] = [[]] * (MAX_GROUP_CHANGES + 1)
+        with self.assertRaisesRegex(
+            ValueError, "Invalid history settings changes"
+        ):
+            _decode(json.dumps(fields))
+        fields["rule"] = None
+        fields["changes"] = []
+        self.assertIsNone(_decode(json.dumps(fields)).rule)
+
     def test_normal_models_are_empty_and_fixture_history_is_seeded_once(
         self,
     ) -> None:

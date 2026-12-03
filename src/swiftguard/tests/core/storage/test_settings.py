@@ -99,6 +99,90 @@ class ConfigurationStoreTests(unittest.TestCase):
     Exercise current settings persistence and fail-closed behavior.
     """
 
+    def test_decoding_validation_order_and_plaintext_smtp(self) -> None:
+        """
+        Preserve failure precedence across preference decoding phases.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        shred = encoded["shred"]
+        rule = encoded["rule"]
+        smtp = encoded["smtp"]
+        assert isinstance(shred, dict)
+        assert isinstance(rule, dict)
+        assert isinstance(smtp, dict)
+        shred["shred_paths"] = [""]
+        encoded["forgotten_device_rows"] = ["\x00"]
+        encoded["version"] = True
+        rule["grace_seconds"] = True
+        smtp["smtp_security"] = "invalid"
+        encoded["approvals"] = "invalid"
+        encoded["last_update_check"] = -1
+        cases = (
+            (ValueError, "Invalid shredding path", shred, "shred_paths", []),
+            (
+                ValueError,
+                "Invalid forgotten device row",
+                encoded,
+                "forgotten_device_rows",
+                [],
+            ),
+            (
+                ValueError,
+                "Unsupported preferences schema",
+                encoded,
+                "version",
+                1,
+            ),
+            (ValueError, "Invalid defuse period", rule, "grace_seconds", 15),
+            (
+                ValueError,
+                "Unsupported SMTP encryption mode",
+                smtp,
+                "smtp_security",
+                "No encryption",
+            ),
+            (TypeError, "Approvals must be a list", encoded, "approvals", []),
+            (
+                ValueError,
+                "Invalid update check time",
+                encoded,
+                "last_update_check",
+                0,
+            ),
+        )
+        for error, message, target, key, valid in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(error, message):
+                    decode_preferences({"Redesign": encoded})
+                target[key] = valid
+        self.assertEqual(
+            decode_preferences({"Redesign": encoded}).smtp["smtp_security"],
+            "No encryption",
+        )
+
+    def test_decoding_switches_before_approval_records(self) -> None:
+        """
+        Validate switch records before individual approval records.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        encoded["approvals"] = [None]
+        encoded["dead_man_switches"] = [None]
+        with patch(
+            "core.storage.preferences.approved_device",
+            side_effect=(ValueError("switch record"), ValueError("approval")),
+        ) as decoder:
+            with self.assertRaisesRegex(ValueError, "switch record"):
+                decode_preferences({"Redesign": encoded})
+            self.assertEqual(decoder.call_count, 1)
+
     def test_numeric_preferences_reject_boolean_and_coerced_values(
         self,
     ) -> None:

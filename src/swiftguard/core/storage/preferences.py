@@ -319,25 +319,18 @@ def approved_device(value: object) -> Device:
     )
 
 
-def decode_preferences(document: dict[str, object]) -> Preferences:
+def _decode_shred(
+    extension: dict[str, object],
+) -> tuple[dict[str, object], tuple[str, ...], bool, bool]:
     """
-    Decode the current schema or defaults for a new empty document.
+    Decode shredding fields used before the remaining preferences.
 
-    :param document: Complete authenticated configuration document.
-    :type document: dict[str, object]
-    :return: Typed preferences.
-    :rtype: Preferences
-    :raises ValueError: If the document uses an unsupported schema or
-        security-sensitive fields are malformed.
-    :raises KeyError: If required schema fields are absent.
+    :param extension: Current preferences section.
+    :type extension: dict[str, object]
+    :return: Raw section, paths, enabled flag and force flag.
+    :rtype: tuple[dict[str, object], tuple[str, ...], bool, bool]
     """
 
-    defaults = Preferences()
-    if not document:
-        return replace(defaults, armed=False, setup_completed=False)
-    if "Redesign" not in document:
-        raise ValueError("Unsupported settings schema")
-    extension = object_map(document["Redesign"])
     shred = object_map(extension.get("shred", {}))
     paths = shred.get("shred_paths", [])
     if not isinstance(paths, list):
@@ -347,13 +340,43 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         raise ValueError("Invalid shredding path")
     shred_enabled = boolean(shred.get("shred_enabled", False))
     shred_force = boolean(shred.get("shred_force", False))
-    new = extension
+    return shred, shred_paths, shred_enabled, shred_force
+
+
+def _decode_forgotten(new: dict[str, object]) -> tuple[str, ...]:
+    """
+    Validate and normalize forgotten presentation rows.
+
+    :param new: Current preferences section.
+    :type new: dict[str, object]
+    :return: Sorted unique row names.
+    :rtype: tuple[str, ...]
+    """
+
     forgotten = new.get("forgotten_device_rows", [])
     if not isinstance(forgotten, list):
         raise TypeError("Forgotten device rows must be a list")
     forgotten_rows = tuple(sorted({string(name) for name in forgotten}))
     if any(not name or "\x00" in name for name in forgotten_rows):
         raise ValueError("Invalid forgotten device row")
+    return forgotten_rows
+
+
+def _decode_sections(
+    new: dict[str, object], defaults: Preferences
+) -> tuple[dict[str, object], dict[str, object], int, dict[str, object]]:
+    """
+    Validate schema, sensor, rule and SMTP section structure.
+
+    :param new: Current preferences section.
+    :type new: dict[str, object]
+    :param defaults: Defaults defining the required sensor set.
+    :type defaults: Preferences
+    :return: Sensors, rule, defuse period and SMTP fields.
+    :rtype: tuple[dict[str, object], dict[str, object], int,
+        dict[str, object]]
+    """
+
     if type(new.get("version")) is not int or new["version"] != 1:
         raise ValueError("Unsupported preferences schema")
     sensors = object_map(new["sensors"])
@@ -372,6 +395,21 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         "No encryption",
     ):
         raise ValueError("Unsupported SMTP encryption mode")
+    return sensors, rule, seconds, smtp_fields
+
+
+def _decode_approvals(
+    new: dict[str, object],
+) -> tuple[tuple[Device, ...], tuple[Device, ...]]:
+    """
+    Validate approvals and mutually exclusive dead-man switches.
+
+    :param new: Current preferences section.
+    :type new: dict[str, object]
+    :return: Approved devices followed by dead-man switches.
+    :rtype: tuple[tuple[Device, ...], tuple[Device, ...]]
+    """
+
     approvals = new["approvals"]
     if not isinstance(approvals, list):
         raise TypeError("Approvals must be a list")
@@ -386,6 +424,21 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         for approved in selected_approvals
     ):
         raise ValueError("Dead-man switch and approval are exclusive")
+    return selected_approvals, selected_switches
+
+
+def _decode_state(
+    new: dict[str, object],
+) -> tuple[int, bool, bool, int | None]:
+    """
+    Validate update time, setup consent, arming and countdown volume.
+
+    :param new: Current preferences section.
+    :type new: dict[str, object]
+    :return: Update time, setup state, armed state and volume.
+    :rtype: tuple[int, bool, bool, int or None]
+    """
+
     last_update_check = new.get("last_update_check", 0)
     if type(last_update_check) is not int or last_update_check < 0:
         raise ValueError("Invalid update check time")
@@ -396,6 +449,33 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
     volume = countdown_volume(new.get("countdown_volume"))
     if volume is not None and (volume == 0 or volume % 10):
         volume = None
+    return last_update_check, setup_completed, armed, volume
+
+
+def decode_preferences(document: dict[str, object]) -> Preferences:
+    """
+    Decode the current schema or defaults for a new empty document.
+
+    :param document: Complete authenticated configuration document.
+    :type document: dict[str, object]
+    :return: Typed preferences.
+    :rtype: Preferences
+    :raises ValueError: If the document uses an unsupported schema or
+        security-sensitive fields are malformed.
+    :raises KeyError: If required schema fields are absent.
+    """
+
+    defaults = Preferences()
+    if not document:
+        return replace(defaults, armed=False, setup_completed=False)
+    if "Redesign" not in document:
+        raise ValueError("Unsupported settings schema")
+    new = object_map(document["Redesign"])
+    shred, shred_paths, shred_enabled, shred_force = _decode_shred(new)
+    forgotten_rows = _decode_forgotten(new)
+    sensors, rule, seconds, smtp_fields = _decode_sections(new, defaults)
+    selected_approvals, selected_switches = _decode_approvals(new)
+    last_update_check, setup_completed, armed, volume = _decode_state(new)
     return Preferences(
         sensors={key: boolean(value) for key, value in sensors.items()},
         rule=Rule(
