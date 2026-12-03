@@ -788,6 +788,68 @@ class PackageTests(unittest.TestCase):
         sys.platform == "darwin" and os.geteuid() != 0,
         "Native parser fixtures require a non-root macOS developer machine",
     )
+    def test_native_enrollment_records(self) -> None:
+        """
+        Check both record schemas without opening installed state.
+
+        :return: None.
+        :rtype: None
+        """
+
+        prefix = (
+            (PROJECT_ROOT / "deployment/pkg/Install.swift")
+            .read_text()
+            .split("\ndo {\n    let arguments =", 1)[0]
+        )
+        source = self.root / "records.swift"
+        source.write_text(
+            prefix
+            + """
+let input = FileHandle.standardInput.readDataToEndOfFile()
+do {
+    print(try validateEnrollmentRecord(input, named: CommandLine.arguments[1]))
+} catch {
+    exit(1)
+}
+"""
+        )
+        driver = self.root / "records"
+        build_pkg._run(
+            ["/usr/bin/xcrun", "swiftc", str(source), "-o", str(driver)],
+            self.root,
+        )
+        permit = "enrollment-permit-501.json"
+        key = "request-key-501.json"
+        record = {"version": 1, "uid": 501}
+        public = json.dumps({**record, "public_key": "04" + "ab" * 64})
+        for name, payload, expected in (
+            (permit, json.dumps(record), key),
+            (key, public, permit),
+            (key, json.dumps(record), None),
+            (permit, public, None),
+            ("enrollment-permit-502.json", json.dumps(record), None),
+            (permit, json.dumps({**record, "version": True}), None),
+            (permit, '{"version":1,"uid":501,"\\u0075id":501}', None),
+        ):
+            with self.subTest(name=name, payload=payload):
+                result = subprocess.run(
+                    [str(driver), name],
+                    input=payload,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                if expected is None:
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and os.geteuid() != 0,
+        "Native parser fixtures require a non-root macOS developer machine",
+    )
     def test_native_app_stop_targets_only_selected_processes(self) -> None:
         """
         Send SIGTERM only to an owned inert child selected by app path.
@@ -806,8 +868,8 @@ let fixtureRoot = URL(fileURLWithPath: CommandLine.arguments[1])
 let selectedBinary = fixtureRoot.appendingPathComponent("selected-sleep")
 let unrelatedBinary = fixtureRoot.appendingPathComponent("unrelated-sleep")
 let childBinary = fixtureRoot.appendingPathComponent("fixture-child")
-try fm.copyItem(at: childBinary, to: selectedBinary)
-try fm.copyItem(at: childBinary, to: unrelatedBinary)
+try fileManager.copyItem(at: childBinary, to: selectedBinary)
+try fileManager.copyItem(at: childBinary, to: unrelatedBinary)
 let selected = Process()
 let unrelated = Process()
 let children = [(selected, selectedBinary), (unrelated, unrelatedBinary)]
@@ -835,9 +897,11 @@ try require(unrelated.isRunning, "Unrelated process was stopped")
 try stopRunningApplications(executablePaths: paths)
 let legacy = fixtureRoot.appendingPathComponent("legacy.app")
 let legacyMacOS = legacy.appendingPathComponent("Contents/MacOS")
-try fm.createDirectory(at: legacyMacOS, withIntermediateDirectories: true)
-try fm.createSymbolicLink(at: legacyMacOS.appendingPathComponent("swiftGuard"),
-                          withDestinationURL: unrelatedBinary)
+try fileManager.createDirectory(at: legacyMacOS,
+                                withIntermediateDirectories: true)
+try fileManager.createSymbolicLink(
+    at: legacyMacOS.appendingPathComponent("swiftGuard"),
+    withDestinationURL: unrelatedBinary)
 var rejected = false
 do {
     try requireLegacyApplicationStopped(legacy.path)

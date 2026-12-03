@@ -178,25 +178,7 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         or bool(window.model.configuration_error)
     )
     previous_immediate = bool(window.status.property("motionImmediate"))
-    if alarm or critical or window.model.configuration_error:
-        for panel in (window, *window.boxes.values()):
-            finish_window_reveal(panel)
-    if alarm:
-        if (
-            window.isVisible()
-            and hasattr(window, "animation")
-            and not window.animation.isActive()
-        ):
-            window.animation.start()
-        animate_countdown(window)
-    else:
-        window.rendered_countdown = -1
-        if hasattr(window, "animation"):
-            window.animation.stop()
-    window.countdown_ring.setVisible(alarm or critical)
-    window.mark.setVisible(not alarm and not critical)
-    if critical:
-        window.countdown_ring.set_countdown(0, 1, completed=True)
+    _render_countdown_state(window, alarm, critical)
     for label in (window.status, window.note):
         label.setProperty("motionImmediate", immediate)
     window.status.setText(
@@ -340,6 +322,43 @@ def refresh_status(window: SwiftGuardWindow) -> None:
     _render_rule_summary(window)
     window.fit_timer.start(0)
     window.update_status_item()
+
+
+def _render_countdown_state(
+    window: SwiftGuardWindow, alarm: bool, critical: bool
+) -> None:
+    """
+    Keep incident visibility independent of cosmetic animations.
+
+    :param window: Window owning the countdown controls.
+    :type window: SwiftGuardWindow
+    :param alarm: Whether an active countdown is being displayed.
+    :type alarm: bool
+    :param critical: Whether to show the completed critical countdown.
+    :type critical: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if alarm or critical or window.model.configuration_error:
+        for panel in (window, *window.boxes.values()):
+            finish_window_reveal(panel)
+    if alarm:
+        if (
+            window.isVisible()
+            and hasattr(window, "animation")
+            and not window.animation.isActive()
+        ):
+            window.animation.start()
+        animate_countdown(window)
+    else:
+        window.rendered_countdown = -1
+        if hasattr(window, "animation"):
+            window.animation.stop()
+    window.countdown_ring.setVisible(alarm or critical)
+    window.mark.setVisible(not alarm and not critical)
+    if critical:
+        window.countdown_ring.set_countdown(0, 1, completed=True)
 
 
 def _render_incident(

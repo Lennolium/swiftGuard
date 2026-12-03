@@ -94,20 +94,11 @@ def verify() -> int:
         "ui",
     ):
         importlib.import_module(module)
-    import Security as native
     from cryptography.fernet import Fernet
     from Foundation import NSObject
-    from PySide6.QtCore import (
-        QBuffer,
-        QByteArray,
-        QCoreApplication,
-        QFile,
-        QIODevice,
-    )
-    from PySide6.QtGui import QImage, QImageWriter
+    from PySide6.QtCore import QCoreApplication
 
     import resources  # noqa: F401 - Registers the compiled Qt collection.
-    from core.platform.helper_signing import NativeSigningKey
     from core.platform.location import _native_types
 
     _application = QCoreApplication(["swiftGuard-build-check"])
@@ -116,7 +107,55 @@ def verify() -> int:
     if NSObject.alloc().init() is None:
         raise RuntimeError("Native object bridge unavailable")
     _native_types()
-    # This memory-only key never accesses the user's Keychain.
+    _verify_signing()
+    cipher = Fernet(Fernet.generate_key())
+    if cipher.decrypt(cipher.encrypt(b"build-check")) != b"build-check":
+        raise RuntimeError("Bundled encryption unavailable")
+    context = ssl.create_default_context()
+    if not context.cert_store_stats()["x509_ca"]:
+        raise RuntimeError("System TLS certificate roots unavailable")
+    _verify_image_resources()
+    print(json.dumps({"production": True, "helper_cdhash": HELPER_CDHASH}))
+    return 0
+
+
+def _verify_image_resources() -> None:
+    """
+    Verify the embedded icon and encode a JPEG in memory.
+
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If a resource or encoder is unavailable.
+    """
+
+    from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice
+    from PySide6.QtGui import QImage, QImageWriter
+
+    if not QFile.exists(":/swiftguard/assets/icons/tether.svg"):
+        raise RuntimeError("Compiled resources unavailable")
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    image.fill(0)
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise RuntimeError("Build-check buffer unavailable")
+    writer = QImageWriter(buffer, QByteArray(b"jpeg"))
+    if not writer.write(image):
+        raise RuntimeError("Bundled JPEG image plug-in unavailable")
+
+
+def _verify_signing() -> None:
+    """
+    Verify a signature with an ephemeral, memory-only key.
+
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: If native key creation or validation fails.
+    """
+
+    import Security as native
+
+    from core.platform.helper_signing import NativeSigningKey
+
     ephemeral, error = native.SecKeyCreateRandomKey(
         {
             native.kSecAttrKeyType: native.kSecAttrKeyTypeECSECPrimeRandom,
@@ -151,21 +190,3 @@ def verify() -> int:
     )
     if not verified or error is not None:
         raise RuntimeError("Native signing verification failed")
-    cipher = Fernet(Fernet.generate_key())
-    if cipher.decrypt(cipher.encrypt(b"build-check")) != b"build-check":
-        raise RuntimeError("Bundled encryption unavailable")
-    context = ssl.create_default_context()
-    if not context.cert_store_stats()["x509_ca"]:
-        raise RuntimeError("System TLS certificate roots unavailable")
-    if not QFile.exists(":/swiftguard/assets/icons/tether.svg"):
-        raise RuntimeError("Compiled resources unavailable")
-    image = QImage(2, 2, QImage.Format.Format_RGB32)
-    image.fill(0)
-    buffer = QBuffer()
-    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise RuntimeError("Build-check buffer unavailable")
-    writer = QImageWriter(buffer, QByteArray(b"jpeg"))
-    if not writer.write(image):
-        raise RuntimeError("Bundled JPEG image plug-in unavailable")
-    print(json.dumps({"production": True, "helper_cdhash": HELPER_CDHASH}))
-    return 0

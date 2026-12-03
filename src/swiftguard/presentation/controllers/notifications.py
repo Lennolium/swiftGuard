@@ -43,6 +43,49 @@ from presentation.styling.themes import Theme
 
 LOGGER = logging.getLogger(__name__)
 
+_ALARM_LABELS = {
+    "live_test": (
+        QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard: Live developer test"),
+        QT_TRANSLATE_NOOP(
+            "swiftGuard", "Developer test · real helper actions"
+        ),
+    ),
+    "simulation": (
+        QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard: Simulation alarm"),
+        QT_TRANSLATE_NOOP("swiftGuard", "Developer simulation"),
+    ),
+    "incident": (
+        QT_TRANSLATE_NOOP("swiftGuard", "swiftGuard: Protection alarm"),
+        QT_TRANSLATE_NOOP("swiftGuard", "Monitored change"),
+    ),
+}
+
+
+def _alarm_photo(
+    photo: bytes | None, result: str
+) -> tuple[bytes | None, tuple[int, int], str]:
+    """
+    Prepare an optional image; mail does not depend on capture.
+
+    :param photo: Captured image bytes, if available.
+    :type photo: bytes or None
+    :param result: Camera outcome before encoding.
+    :type result: str
+    :return: Optional attachment, template dimensions and outcome.
+    :rtype: tuple[bytes | None, tuple[int, int], str]
+    """
+
+    if photo is not None:
+        try:
+            encoded, size = prepare_photo(photo)
+            return encoded, size, result
+        except ValueError:
+            LOGGER.error(
+                "Email photo preparation failed; sending without photo"
+            )
+            result = "encoding"
+    return None, (1280, 720), result
+
 
 class Notifications(QObject):
     """
@@ -171,6 +214,77 @@ class Notifications(QObject):
             len(self._preferences.preferences.shred_paths),
         )
 
+    def _shred_summary(self, incident_id: str) -> tuple[bool, int]:
+        """
+        Describe the shredding selection without exposing paths.
+
+        :param incident_id: Incident owning the captured selection.
+        :type incident_id: str
+        :return: Captured enablement and target count, or false/zero.
+        :rtype: tuple[bool, int]
+        """
+
+        snapshot = self._shred_snapshot
+        if snapshot is None or snapshot[0] != incident_id:
+            return False, 0
+        return snapshot[1], snapshot[2]
+
+    def _alarm_fields(self, incident_id: str) -> dict[str, str] | None:
+        """
+        Validate saved settings before any camera or mail work.
+
+        :param incident_id: Notification to finish if validation fails.
+        :type incident_id: str
+        :return: Verified SMTP fields, or None after reporting failure.
+        :rtype: dict[str, str] or None
+        """
+
+        if not self._preferences.flush() or self._model.configuration_error:
+            LOGGER.error(
+                "Alarm notification blocked: configuration verification failed"
+            )
+        else:
+            fields = self._preferences.preferences.smtp
+            try:
+                validated_smtp(fields)
+                return fields
+            except (ValueError, KeyError):
+                LOGGER.error(
+                    "Alarm email cannot be sent: "
+                    "SMTP configuration is incomplete"
+                )
+        self._completed("alarm", False, "configuration")
+        self.alarm_finished.emit(incident_id)
+        return None
+
+    def _alarm_scenario(
+        self, event: Event, incident: Incident | None, simulation: bool
+    ) -> str:
+        """
+        Match simulated live actions to their original incident.
+
+        :param event: Event to describe in the notification.
+        :type event: Event
+        :param incident: Current incident, if any.
+        :type incident: Incident or None
+        :param simulation: Whether this was a developer-generated event.
+        :type simulation: bool
+        :return: Template scenario for this event.
+        :rtype: str
+        """
+
+        response = self._model.local_response
+        if (
+            simulation
+            and response is not None
+            and incident is not None
+            and response.request.incident.identifier == incident.identifier
+            and response.request.incident.event == event
+            and response.request.live_test
+        ):
+            return "live_test"
+        return "simulation" if simulation else "incident"
+
     def notify(self, event: Event, simulation: bool) -> None:
         """
         Snapshot verified settings and send one expired incident.
@@ -191,57 +305,13 @@ class Notifications(QObject):
             if incident is not None and incident.event == event
             else ""
         )
-        shred_enabled = bool(
-            self._shred_snapshot is not None
-            and self._shred_snapshot[0] == incident_id
-            and self._shred_snapshot[1]
-        )
-        shred_count = (
-            self._shred_snapshot[2]
-            if self._shred_snapshot is not None
-            and self._shred_snapshot[0] == incident_id
-            else 0
-        )
-        if not self._preferences.flush() or self._model.configuration_error:
-            LOGGER.error(
-                "Alarm notification blocked: configuration verification failed"
-            )
-            self._completed("alarm", False, "configuration")
-            self.alarm_finished.emit(incident_id)
+        shred_enabled, shred_count = self._shred_summary(incident_id)
+        fields = self._alarm_fields(incident_id)
+        if fields is None:
             return
-        fields = self._preferences.preferences.smtp
-        try:
-            validated_smtp(fields)
-        except (ValueError, KeyError):
-            LOGGER.error(
-                "Alarm email cannot be sent: SMTP configuration is incomplete"
-            )
-            self._completed("alarm", False, "configuration")
-            self.alarm_finished.emit(incident_id)
-            return
-        response = self._model.local_response
-        live_test = bool(
-            simulation
-            and response is not None
-            and incident is not None
-            and response.request.incident.identifier == incident.identifier
-            and response.request.incident.event == event
-            and response.request.live_test
-        )
-        scenario = (
-            "live_test"
-            if live_test
-            else "simulation"
-            if simulation
-            else "incident"
-        )
-        subject = (
-            translate("swiftGuard", "swiftGuard: Live developer test")
-            if live_test
-            else translate("swiftGuard", "swiftGuard: Simulation alarm")
-            if simulation
-            else translate("swiftGuard", "swiftGuard: Protection alarm")
-        )
+        scenario = self._alarm_scenario(event, incident, simulation)
+        subject_key, origin_key = _ALARM_LABELS[scenario]
+        subject = translate("swiftGuard", subject_key)
         self.status_changed.emit(
             "alarm",
             QT_TRANSLATE_NOOP("swiftGuard", "Alarm email queued."),
@@ -252,13 +322,7 @@ class Notifications(QObject):
         theme = self._theme()
         values = {
             "info_heading": subject,
-            "info_origin": (
-                translate("swiftGuard", "Developer test · real helper actions")
-                if live_test
-                else translate("swiftGuard", "Developer simulation")
-                if simulation
-                else translate("swiftGuard", "Monitored change")
-            ),
+            "info_origin": translate("swiftGuard", origin_key),
             "info_interface": translate("swiftGuard", event.sensor),
             "info_bold": translate("swiftGuard", event.title),
             "info_date": stamp.strftime("%Y-%m-%d"),
@@ -298,16 +362,7 @@ class Notifications(QObject):
                 self._completed("alarm", False, "configuration")
                 self.alarm_finished.emit(incident_id)
                 return
-            photo_size = (1280, 720)
-            if photo is not None:
-                try:
-                    photo, photo_size = prepare_photo(photo)
-                except ValueError:
-                    LOGGER.error(
-                        "Email photo preparation failed; sending without photo"
-                    )
-                    photo = None
-                    result = "encoding"
+            photo, photo_size, result = _alarm_photo(photo, result)
             photo_status = (
                 QT_TRANSLATE_NOOP("swiftGuard", "Webcam photo attached.")
                 if photo

@@ -57,6 +57,7 @@ from presentation.styling.styles import style
 from presentation.styling.themes import THEMES
 
 if TYPE_CHECKING:
+    from core.platform.helper import HelperHealth
     from presentation.window import SwiftGuardWindow
 
 
@@ -609,6 +610,34 @@ def refresh_helper(window: SwiftGuardWindow) -> None:
     limited = health.state == "ready" and not all(
         (health.shutdown, health.hibernate, health.filesystem)
     )
+    _render_helper_indicator(window, health, limited, unarmed)
+    _render_helper_controls(window, health)
+    detail = _helper_capabilities(health)
+    window.helper_status.setToolTip(detail)
+    window.helper_dot.setToolTip(detail)
+
+
+def _render_helper_indicator(
+    window: SwiftGuardWindow,
+    health: HelperHealth,
+    limited: bool,
+    unarmed: bool,
+) -> None:
+    """
+    Distinguish availability, partial capability and maintenance.
+
+    :param window: Settings window displaying the indicator.
+    :type window: SwiftGuardWindow
+    :param health: Captured helper health sample.
+    :type health: HelperHealth
+    :param limited: Whether a ready helper lacks a capability.
+    :type limited: bool
+    :param unarmed: Whether developer actions are not armed.
+    :type unarmed: bool
+    :return: None.
+    :rtype: None
+    """
+
     text = {
         "unchecked": QT_TRANSLATE_NOOP("swiftGuard", "Helper not checked"),
         "checking": QT_TRANSLATE_NOOP(
@@ -656,6 +685,22 @@ def refresh_helper(window: SwiftGuardWindow) -> None:
         "motionImmediate", health.state == "unavailable"
     )
     window.helper_status.setText(translate("swiftGuard", text))
+
+
+def _render_helper_controls(
+    window: SwiftGuardWindow, health: HelperHealth
+) -> None:
+    """
+    Use process state, not the last health sample, for Start/Stop.
+
+    :param window: Window owning the maintenance controls.
+    :type window: SwiftGuardWindow
+    :param health: Sample used for the separate check button.
+    :type health: HelperHealth
+    :return: None.
+    :rtype: None
+    """
+
     window.helper_check.setEnabled(
         window.session.helper.enabled
         and not window.maintenance.busy
@@ -685,24 +730,30 @@ def refresh_helper(window: SwiftGuardWindow) -> None:
             ),
         )
     )
-    detail = ""
-    if health.state == "ready":
-        states = [
-            translate("swiftGuard", "On" if enabled else "Off")
-            for enabled in (
-                health.shutdown,
-                health.hibernate,
-                health.filesystem,
-            )
-        ]
-        detail = translate(
-            "swiftGuard",
-            "Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3",
-        )
-        for index, state in enumerate(states, 1):
-            detail = detail.replace(f"%{index}", state)
-    window.helper_status.setToolTip(detail)
-    window.helper_dot.setToolTip(detail)
+
+
+def _helper_capabilities(health: HelperHealth) -> str:
+    """
+    Describe capabilities only for a ready helper sample.
+
+    :param health: Captured helper health sample.
+    :type health: HelperHealth
+    :return: Localized tooltip, or an empty string when not ready.
+    :rtype: str
+    """
+
+    if health.state != "ready":
+        return ""
+    detail = translate(
+        "swiftGuard",
+        "Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3",
+    )
+    for index, enabled in enumerate(
+        (health.shutdown, health.hibernate, health.filesystem), 1
+    ):
+        state = translate("swiftGuard", "On" if enabled else "Off")
+        detail = detail.replace(f"%{index}", state)
+    return detail
 
 
 def refresh_authentication_options(
@@ -741,6 +792,21 @@ def refresh_authentication_options(
                 "Set up a macOS account password to enable authentication.",
             ),
         )
+    _refresh_touch_id(window, available)
+
+
+def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
+    """
+    Reflect the current policy and hardware capability.
+
+    :param window: Window owning the biometric options.
+    :type window: SwiftGuardWindow
+    :param available: Whether system authentication is available.
+    :type available: bool
+    :return: None.
+    :rtype: None
+    """
+
     enabled = (
         (
             window.require_defuse_auth.isChecked()
@@ -843,6 +909,32 @@ def refresh_email_configuration(window: SwiftGuardWindow, *_: object) -> None:
             "sender and valid recipients.",
         )
     )
+    _refresh_mail_test_buttons(window, valid)
+    window.email_status.setVisible(valid or window.rule_email.isChecked())
+    insecure = window.smtp_security.currentData() == "No encryption"
+    window.smtp_warning.setVisible(insecure)
+    window.smtp_warning.setStyleSheet(
+        style(
+            "label",
+            size=11,
+            weight=600,
+            color="#e5a89c" if THEMES[window.theme].dark else "#a84b2c",
+        )
+    )
+
+
+def _refresh_mail_test_buttons(window: SwiftGuardWindow, valid: bool) -> None:
+    """
+    Enable explicit tests only for usable mail settings.
+
+    :param window: Window owning the mail test buttons.
+    :type window: SwiftGuardWindow
+    :param valid: Whether the SMTP fields passed validation.
+    :type valid: bool
+    :return: None.
+    :rtype: None
+    """
+
     for button in (window.test_connection, window.test_email):
         busy = window.session.mail.busy
         enabled = valid and not busy and not window.model.configuration_error
@@ -866,17 +958,6 @@ def refresh_email_configuration(window: SwiftGuardWindow, *_: object) -> None:
                 "sender and valid recipients.",
             ),
         )
-    window.email_status.setVisible(valid or window.rule_email.isChecked())
-    insecure = window.smtp_security.currentData() == "No encryption"
-    window.smtp_warning.setVisible(insecure)
-    window.smtp_warning.setStyleSheet(
-        style(
-            "label",
-            size=11,
-            weight=600,
-            color="#e5a89c" if THEMES[window.theme].dark else "#a84b2c",
-        )
-    )
 
 
 def smtp_text_fields(window: SwiftGuardWindow) -> dict[str, QLineEdit]:
