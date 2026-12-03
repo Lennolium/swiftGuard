@@ -281,7 +281,11 @@ never blindly delete it or automatically retry shredding. Logs report recovery
 categories without target paths. The current GUI surfaces an unknown result,
 not a per-path recovery listing.
 
-Regular files are exclusively advisory-locked. Length and modification/change
+Regular files are exclusively advisory-locked. Operation-owned guards explicitly
+unlock on success and error paths, so descriptors inherited by concurrent child
+processes cannot prolong a finished operation's lock until exec or exit. Active
+operations still reject lock conflicts immediately; no retries bypass them.
+Length and modification/change
 timestamps are checked across writes, and the final pass is read back and
 SHA-256 compared with the bytes actually written. Detected growth or modification
 fails with an unknown/possibly partial result. The permission preflight remains

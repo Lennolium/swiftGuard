@@ -339,10 +339,59 @@ pub(crate) fn immutable_installation_checked(
 
 /// Keep open descriptors and original identity for one preflighted filesystem entry.
 struct Node {
-    file: File,
+    file: PreflightFile,
     parent: File,
     name: OsString,
     original: Metadata,
+}
+
+/// Bind an advisory lock to the operation, not inherited descriptor lifetime.
+struct PreflightFile {
+    file: File,
+    locked: bool,
+}
+
+impl PreflightFile {
+    /// Acquire exclusively without waiting or weakening a real lock conflict.
+    fn new(file: File, locked: bool) -> Result<Self> {
+        if locked
+            && let Err(error) = rustix::fs::flock(&file, FlockOperation::NonBlockingLockExclusive)
+        {
+            let source = std::io::Error::from(error);
+            logging::event(&format!(
+                "filesystem_lock_failed operation=exclusive_nonblocking errno={} \
+                     io_kind={:?} lock_conflict={}",
+                source.raw_os_error().unwrap_or(0),
+                source.kind(),
+                source.kind() == std::io::ErrorKind::WouldBlock
+            ));
+            return Err(Error::Busy);
+        }
+        Ok(Self { file, locked })
+    }
+}
+
+impl std::ops::Deref for PreflightFile {
+    type Target = File;
+
+    /// Borrow the descriptor without transferring its lock ownership.
+    fn deref(&self) -> &File {
+        &self.file
+    }
+}
+
+impl Drop for PreflightFile {
+    /// Explicitly release even when a forked process still holds a duplicate.
+    fn drop(&mut self) {
+        if self.locked
+            && let Err(error) = rustix::fs::flock(&self.file, FlockOperation::Unlock)
+        {
+            logging::event(&format!(
+                "filesystem_unlock_failed errno={}",
+                std::io::Error::from(error).raw_os_error().unwrap_or(0)
+            ));
+        }
+    }
 }
 
 /// Enforce aggregate entry and byte limits across one filesystem operation.
@@ -405,14 +454,19 @@ impl Plan<'_> {
         let (probe, metadata) = self.probe_visit(&parent, &name, device)?;
         let file = self.open_visit_file(&parent, &name, probe, &metadata)?;
         let opened = self.check_visit_opened(&file, &metadata)?;
+        let directory = if opened.is_dir() {
+            Some(file.try_clone()?)
+        } else {
+            None
+        };
         self.nodes.push(Node {
             parent,
             name,
             original: opened,
-            file: file.try_clone()?,
+            file,
         });
-        if file.metadata()?.is_dir() {
-            self.visit_children(&file, &path, device, depth)?;
+        if let Some(directory) = directory {
+            self.visit_children(&directory, &path, device, depth)?;
         }
         Ok(())
     }
@@ -460,26 +514,13 @@ impl Plan<'_> {
         name: &OsStr,
         probe: File,
         metadata: &Metadata,
-    ) -> Result<File> {
+    ) -> Result<PreflightFile> {
         if metadata.is_file() {
             let writable = open_at(parent, name, libc::O_RDWR | libc::O_NONBLOCK, 0)?;
             if !same(metadata, &writable.metadata()?) {
                 return Err(Error::Denied);
             }
-            if self.lock
-                && let Err(error) =
-                    rustix::fs::flock(&writable, FlockOperation::NonBlockingLockExclusive)
-            {
-                let source = std::io::Error::from(error);
-                logging::event(&format!(
-                    "filesystem_lock_failed operation=exclusive_nonblocking errno={} \
-                         io_kind={:?} lock_conflict={}",
-                    source.raw_os_error().unwrap_or(0),
-                    source.kind(),
-                    source.kind() == std::io::ErrorKind::WouldBlock
-                ));
-                return Err(Error::Busy);
-            }
+            let writable = PreflightFile::new(writable, self.lock)?;
             let bytes = self
                 .bytes
                 .checked_add(metadata.len())
@@ -491,7 +532,7 @@ impl Plan<'_> {
             Ok(writable)
         } else {
             writable_directory(&probe)?;
-            Ok(probe)
+            PreflightFile::new(probe, false)
         }
     }
 
@@ -1656,6 +1697,54 @@ mod tests {
         let plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
         assert_eq!(plan.nodes[0].original.len(), 26);
         assert_eq!(std::fs::read(&path).unwrap(), b"edited after GUI selection");
+    }
+
+    /// An inherited descriptor must not extend a completed preflight's lock.
+    #[test]
+    fn completed_preflight_unlocks_descriptors_retained_by_a_child() {
+        let (_directory, policy, path) = fixture();
+        let plan = preflight(&policy, std::slice::from_ref(&path)).unwrap();
+        let inherited = plan.nodes[0].file.try_clone().unwrap();
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(std::process::Stdio::from(inherited))
+            .spawn()
+            .unwrap();
+        let locked = permissions(&policy, std::slice::from_ref(&path));
+        drop(plan);
+        let released = permissions(&policy, std::slice::from_ref(&path));
+        let stopped = child.kill();
+        let waited = child.wait();
+        stopped.unwrap();
+        waited.unwrap();
+        assert!(matches!(locked, Err(Error::Busy)));
+        assert!(
+            released.is_ok(),
+            "Completed preflight retained a child-owned lock: {released:?}"
+        );
+    }
+
+    /// Error unwinding releases a lock even if another descriptor survives.
+    #[test]
+    fn failed_preflight_scope_unlocks_retained_descriptors() {
+        let (_directory, policy, path) = fixture();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let retained = file.try_clone().unwrap();
+        let result = (|| -> Result<()> {
+            let _guard = PreflightFile::new(file, true)?;
+            assert!(matches!(
+                permissions(&policy, std::slice::from_ref(&path)),
+                Err(Error::Busy)
+            ));
+            Err(Error::SizeLimit)
+        })();
+        assert!(matches!(result, Err(Error::SizeLimit)));
+        permissions(&policy, std::slice::from_ref(&path)).unwrap();
+        assert_eq!(retained.metadata().unwrap().len(), 131_123);
     }
 
     /// A replacement at the original path is neither overwritten nor unlinked.

@@ -196,7 +196,7 @@ mod tests {
         let uid = original.uid();
         assert_ne!(uid, 0, "Never run quarantine tests as root");
         let node = Node {
-            file,
+            file: crate::filesystem::PreflightFile::new(file, false).unwrap(),
             parent: File::open(directory.path()).unwrap(),
             name: OsString::from("selected"),
             original,
