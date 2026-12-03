@@ -7614,13 +7614,13 @@ controller.close()
         self.assertEqual(s.model.events[-1].category, "security")
         self.assertEqual(
             s.model.events[-1].changes[-1][1:],
-            ("Authentication to defuse", "On"),
+            ("Authentication to defuse or pause", "On"),
         )
         s.languages.set_language("de")
         self.assertTrue(s.require_defuse_auth.isChecked())
         self.assertEqual(
             s.require_defuse_auth.text(),
-            "Authentifizierung beim Entschärfen verlangen",
+            "Authentifizierung beim Entschärfen und Pausieren verlangen",
         )
         s.model.simulate("usb")
         with patch.object(s.model.authentication, "request") as request:
@@ -7769,7 +7769,12 @@ controller.close()
             )
         with patch.object(s.model.authentication, "request") as request:
             s.model.set_armed(False)
-            request.assert_not_called()
+            request.assert_called_once()
+            self.assertTrue(s.model.armed)
+            s.model.authentication.completed.emit(
+                request.call_args.args[0], True
+            )
+            self.assertFalse(s.model.armed)
         with patch.object(s.preferences.authentication, "request") as policy:
             s.require_defuse_auth.setChecked(False)
             self.assertTrue(s.require_defuse_auth.isChecked())

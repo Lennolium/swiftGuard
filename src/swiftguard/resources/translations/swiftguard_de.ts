@@ -4,6 +4,38 @@
 <context>
     <name>swiftGuard</name>
     <message>
+        <source>Event exceeds the history text limit.</source>
+        <translation>Das Ereignis überschreitet die Textgrenze des Ereignisprotokolls.</translation>
+    </message>
+    <message>
+        <source>Authentication to defuse or pause</source>
+        <translation>Authentifizierung beim Entschärfen und Pausieren</translation>
+    </message>
+    <message>
+        <source>Event history warning</source>
+        <translation>Warnung zum Ereignisprotokoll</translation>
+    </message>
+    <message>
+        <source>Event history unavailable</source>
+        <translation>Ereignisprotokoll nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>Affected event database</source>
+        <translation>Betroffene Ereignisdatenbank</translation>
+    </message>
+    <message>
+        <source>The event database could not be opened, read or updated reliably. This does not establish that the configuration was changed.</source>
+        <translation>Die Ereignisdatenbank konnte nicht zuverlässig geöffnet, gelesen oder aktualisiert werden. Das ist kein Beleg dafür, dass die Konfiguration geändert wurde.</translation>
+    </message>
+    <message>
+        <source>Monitoring continues with verified settings. Events shown during this session may not be available after restart.</source>
+        <translation>Die Überwachung läuft mit den verifizierten Einstellungen weiter. Ereignisse aus dieser Sitzung sind nach einem Neustart möglicherweise nicht mehr verfügbar.</translation>
+    </message>
+    <message>
+        <source>Check available disk space, database permissions and the application log. Preserve the database before attempting recovery. Do not reset settings or remove Keychain entries.</source>
+        <translation>Prüfe den freien Speicherplatz, die Zugriffsrechte der Datenbank und das Anwendungsprotokoll. Sichere die Datenbank vor einem Wiederherstellungsversuch. Setze keine Einstellungen zurück und lösche keine Schlüsselbundeinträge.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="632"/>
         <location filename="../../presentation/views/status.py" line="263"/>
         <source>Connecting to helper…</source>
@@ -1054,8 +1086,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
-        <source>Require authentication to defuse</source>
-        <translation>Authentifizierung beim Entschärfen verlangen</translation>
+        <source>Require authentication to defuse or pause protection</source>
+        <translation>Authentifizierung beim Entschärfen und Pausieren verlangen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="320"/>
@@ -2411,6 +2443,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../core/protection/incident.py" line="345"/>
         <source>Authenticate to change protection.</source>
         <translation>Authentifiziere dich, um den Schutz zu ändern.</translation>
+    </message>
+    <message>
+        <source>Authenticate to pause protection.</source>
+        <translation>Authentifiziere dich, um den Schutz zu pausieren.</translation>
     </message>
     <message>
         <location filename="../../core/protection/incident.py" line="349"/>

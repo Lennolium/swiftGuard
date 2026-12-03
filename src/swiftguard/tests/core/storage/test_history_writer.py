@@ -34,7 +34,7 @@ from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from core.protection.model import Event, ProtectionModel, Rule
-from core.storage.event_store import EventStore
+from core.storage.event_store import MAX_PAYLOAD_BYTES, EventStore
 from core.storage.history_writer import HistoryWrite, HistoryWriter
 from tests.support.timing import advance_countdown
 
@@ -152,6 +152,95 @@ class HistoryWriterTests(unittest.TestCase):
             writer.start()
             writer.close()
             self.assertTrue(writer.finished.wait(5))
+
+    def test_queue_budget_counts_pending_and_inflight_and_refunds(
+        self,
+    ) -> None:
+        """
+        Accept the exact budget, refund commits and latch overflows.
+
+        :return: None.
+        :rtype: None
+        """
+
+        writer = HistoryWriter(None, [])
+        failed = QSignalSpy(writer.failed)
+        event = Event(datetime.now(), "One", "Details", "USB", "Pending")
+        write = HistoryWrite(1, event, replace(event, title="Other"))
+        assert write.charge is not None and write.event_charge is not None
+        self.assertGreater(write.charge, write.event_charge)
+        self.assertEqual(
+            HistoryWrite(1, event, event).charge, write.event_charge
+        )
+        writer.BYTE_BUDGET = write.charge
+        entered, release = ThreadEvent(), ThreadEvent()
+        original_save = EventStore.save
+
+        def delayed_save(
+            store: EventStore,
+            event: Event,
+            pending: Event | None,
+            event_id: int | None = None,
+        ) -> tuple[int, tuple[int, ...]]:
+            """
+            Hold the in-flight reservation during the next submission.
+
+            :return: The stored row and pruned identifiers.
+            :rtype: tuple[int, tuple[int, ...]]
+            """
+
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("Test did not release storage")
+            return original_save(store, event, pending, event_id)
+
+        writer.start()
+        try:
+            writer.submit(write)
+            self.assertTrue(writer.idle.wait(5))
+            self.assertEqual(writer._inflight_bytes, 0)
+            self.assertEqual(failed.count(), 0)
+            with patch.object(EventStore, "save", delayed_save):
+                writer.submit(write)
+                self.assertTrue(entered.wait(5))
+                writer.submit(HistoryWrite(2, event, None))
+                writer.submit(write)
+                self.assertEqual(failed.count(), 1)
+                self.assertEqual(failed.at(0), ["queue_bytes"])
+        finally:
+            release.set()
+            writer.close()
+            self.assertTrue(writer.finished.wait(5))
+
+    def test_oversized_raw_text_is_not_queued_or_retained_by_history(
+        self,
+    ) -> None:
+        """
+        Count UTF-8 bytes and report the existing persistence failure.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = ProtectionModel(unified_reactions=True)
+        try:
+            text = "é" * (MAX_PAYLOAD_BYTES // 2 + 1)
+            event = Event(datetime.now(), "", "", "", "")
+            self.assertIsNotNone(
+                HistoryWrite(1, replace(event, detail=text[:-1]), None).charge
+            )
+            self.assertIsNone(
+                HistoryWrite(1, event, replace(event, detail=text)).charge
+            )
+            failed = QSignalSpy(model.history_failed)
+            model.add_event("Oversized", text)
+            self.assertTrue(model.history_writer.finished.wait(5))
+            self.app.processEvents()
+            self.assertEqual(failed.count(), 1)
+            self.assertEqual(model.events[-1].title, "History not saved")
+            self.assertNotIn(text, model.events[-1].detail)
+        finally:
+            model.close()
 
     def test_interpreter_exit_drains_before_qt_teardown(self) -> None:
         """
