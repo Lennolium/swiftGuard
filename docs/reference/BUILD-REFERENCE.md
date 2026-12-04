@@ -69,7 +69,8 @@ app/helper/install path before then.
 
 The fixed `certificate_pinned_v1` production profile rejects ad-hoc app/helper
 signatures while preserving exact CDHash pins, runtime/hard/kill enforcement,
-strict helper Library Validation and the existing app-only library exception.
+strict helper Library Validation and the app-only library exception, which a
+CDHash Library Load Constraint narrows to the bundled libraries.
 An upgrade must install the newly signed app **and** helper with the newly
 approved manifest; an old running helper is not granted a signature fallback.
 The installer preserves enrollment/journal state. Keychain access, Full Disk
@@ -99,7 +100,7 @@ python3.15 -m venv .venv-python315
 ../../build.command --no-format
 # Explicitly skip security and duplication analysis:
 ../../build.command --skip-analysis
-# Skip source scanners only, retaining architecture-specific SBOMs:
+# Skip source scanners only, retaining architecture-specific SBOMs and scans:
 ../../build.command --skip-source-analysis
 # Set the application version for both architectures:
 ../../build.command --version 1.2.3
@@ -279,9 +280,10 @@ Trivy vulnerability scans.
 The source checks exclude Python test files and generated resources.
 Findings are displayed without stopping the build; missing tools, invalid
 models and other analysis errors stop it. `--skip-analysis` explicitly skips
-these source checks and SBOM generation and is logged; `--skip-tests` does
-not skip them. Source analysis runs once on the host for combined builds,
-before the Intel child. `--skip-source-analysis` retains SBOM generation.
+these source checks and SBOM generation and scanning and is logged;
+`--skip-tests` does not skip them. Source analysis runs once on the host for
+combined builds, before the Intel child. `--skip-source-analysis` retains SBOM
+generation and scanning.
 Each scanner prints `PASS` with zero findings or `WARN` with finding counts
 and safe locations/rule IDs. Gitleaks never prints matched secret values.
 Malformed reports and scanner execution errors stop the build; a successful
@@ -326,16 +328,28 @@ configured exception is the exact public release-signing fingerprint at its
 known source location, not arbitrary keys or tokens.
 
 Each architecture generates `sbom-inputs-<architecture>.cdx.json` and
-`sbom-app-<architecture>.cdx.json` with Syft, locally in its `build/<build-id>/`
-directory.
+`sbom-app-<architecture>.cdx.json`, locally in its `build/<build-id>/`
+directory. Trivy writes both inventories, so Trivy evaluates them as its own
+SBOMs rather than as third-party files.
 The input inventory uses that architecture's installed runtime dependency
 metadata and the helper's `Cargo.lock`; Python build/test-only tools are
 excluded, while Cargo's lockfile can include test/build dependencies.
-The app inventory contains components Syft can detect in the compiled bundle;
-compilation can remove package metadata, so neither inventory proves the
-exact complete shipped dependency set. Syft's online enrichment and update
-checks are disabled. These are local developer reports, not signed release
-downloads. Only the PKG is listed in the installer's signed `SHA256SUMS`.
+The app inventory lists the Python distributions from Nuitka's
+`compilation-report.xml`; their versions must match the installed metadata.
+It adds the components Syft's binary classifiers detect in the bundle (for
+example the ffmpeg libraries), the Python runtime and other bundled native
+libraries. Homebrew libraries are named by formula and version, others by
+file name. These native entries are generic package URLs: they document the
+shipped versions, but Trivy has no advisory data to match them against.
+Compilation removes package metadata from the bundle, so neither inventory
+proves the exact complete shipped dependency set. Syft's online enrichment
+and update checks and Trivy's telemetry and version checks are disabled.
+These are local developer reports, not signed release downloads. Only the
+PKG is listed in the installer's signed `SHA256SUMS`.
+
+After writing them, each architecture scans its app inventory with
+`trivy sbom` and reports the result as `Trivy app SBOM`, including the Intel
+build that skips source analysis.
 
 Artifact inspection is read-only and always runs, including with
 `--skip-analysis` and `--skip-tests`. It checks signatures, hardened flags,
@@ -350,10 +364,11 @@ local search paths and requiring affected `@rpath` libraries to resolve
 inside the bundle. These inspections do not launch the normal app or helper.
 
 Trivy downloads and refreshes its vulnerability database over the network;
-the first download can take longer. Its Python scan inventories all packages
-installed in the host build environment, including build tools, rather than
-the exact contents of the finished app. Intel-specific Python packages and
-other bundled native libraries are not fully covered. The Rust scan covers
+the first download can take longer. Its Python environment scan inventories
+all packages installed in the host build environment, including build tools;
+the per-architecture app SBOM scan covers the Python distributions compiled
+into each app, including Intel-specific ones. Bundled native libraries are
+inventoried but not matched against advisories. The Rust scan covers
 the helper's `Cargo.lock`. The scoped Pysa model checks data from `os.getenv`,
 socket `recv` and Qt `QIODevice.readAll` reaching `os.system`,
 `subprocess.run` or `subprocess.Popen`; it does not cover every source or
@@ -560,20 +575,36 @@ app: macOS otherwise suppresses the location prompt under Hardened Runtime
 even when the required usage descriptions are present. No location or camera
 entitlement is granted to the helper.
 
-Apple also provides Library Load Constraints, including CDHash allowlists.
-They can narrow the app-only exception, but are distinct from classic Library
-Validation and are enforced only starting with macOS 14. They are not enabled
-by this profile; do not mistake the app/helper pins for a native per-library
-load allowlist. See [Apple's explanation and availability](https://developer.apple.com/videos/play/wwdc2023/10266/).
+The app signature narrows that exception with a Library Load Constraint
+(enforced from macOS 14, the minimum supported version): a CDHash allowlist
+of every Mach-O library and plug-in inside the bundle, for each architecture.
+dyld refuses any other non-OS library. This covers a replaced library in a
+copied bundle as well as third-party plug-ins that macOS frameworks would load
+into the process, for example legacy CoreMediaIO DAL camera plug-ins; such
+plug-ins do not work with swiftGuard. macOS's own libraries are always
+allowed. The build signs all nested code first, then signs the app with
+`--library-constraint` and `--enforce-constraint-validity`. Artifact
+inspection recomputes the allowlist from the signed bundle and compares its
+hash with the constraint slot of the app signature; a missing or different
+constraint stops the build. The constraint does not restrict what loaded,
+allowed code does. See [Apple's explanation and availability](https://developer.apple.com/videos/play/wwdc2023/10266/)
+and `man codesign`.
 
 Hardened Runtime, hard/kill signature enforcement, no debugger/JIT/unsigned-code
 or DYLD-environment entitlements, isolated Python imports and root-protected
 installation remain required. Before importing the UI, production startup
 rejects external Python paths, strips Python/Qt/QML/OpenSSL loader overrides
 and TLS key-log environment configuration, and fixes Qt's plug-in search roots
-to the bundled plug-ins only. OpenSSL configuration is explicitly disabled and
-provider/engine paths are bounded to the bundle, rather than inheriting the
-bundled libraries' original Homebrew defaults. Python TLS uses macOS's shipped
+to the bundled plug-ins only. It also changes the working directory to `/`
+and limits the fallback search of `ctypes.util.find_library` to `/usr/lib`
+and `/System/Library/Frameworks`. Otherwise a `libSecurity.dylib` in the
+working directory, `~/lib` or a Homebrew prefix would be loaded in place of
+the Security framework that keyring opens by name. The build-time
+verification imports keyring's macOS backend directly, because keyring
+itself hides a failed backend import. OpenSSL configuration is explicitly
+disabled and provider/engine paths are bounded to the bundle, rather than
+inheriting the bundled libraries' original Homebrew defaults.
+Python TLS uses macOS's shipped
 `/etc/ssl/cert.pem`, not a development machine's Homebrew certificate directory
 or caller-supplied SSL environment overrides. This is the OS PEM certificate
 set, not a live import of custom certificates from the user's Keychain.

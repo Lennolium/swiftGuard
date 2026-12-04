@@ -88,6 +88,56 @@ def _private_file(name: str, directory: int) -> os.stat_result:
     return info
 
 
+def _roll_back_journal(
+    name: str,
+    directory: int,
+    target: Path,
+    identity: tuple[int, int] | None,
+    key: bytes,
+) -> None:
+    """
+    Let SQLite restore an interrupted transaction before pinning.
+
+    Rollback deletes the journal, so it must finish before the
+    namespace watch starts. Page HMACs reject journal pages that were
+    not written with this key.
+
+    :param name: Database basename.
+    :type name: str
+    :param directory: Pinned private parent directory.
+    :type directory: int
+    :param target: Pinned database path passed to SQLite.
+    :type target: pathlib.Path
+    :param identity: Required startup device/inode for the live writer.
+    :type identity: tuple[int, int] or None
+    :param key: Purpose-derived, 256-bit history encryption key.
+    :type key: bytes
+    :return: None.
+    :rtype: None
+    :raises OSError: If an entry is unsafe or the database changes.
+    :raises apsw.Error: If the journal cannot be authenticated.
+    """
+
+    try:
+        _private_file(name + "-journal", directory)
+    except FileNotFoundError:
+        return
+    before = _private_file(name, directory)
+    if identity is not None and (before.st_dev, before.st_ino) != identity:
+        raise OSError("History database replaced before writer startup")
+    connection = apsw.Connection(
+        target.as_uri() + "?mode=rw",
+        flags=apsw.SQLITE_OPEN_READWRITE | apsw.SQLITE_OPEN_URI,
+        statementcachesize=0,
+    )
+    try:
+        _key_connection(connection, key).pragma("user_version")
+    finally:
+        connection.close()
+    if not os.path.samestat(before, _private_file(name, directory)):
+        raise OSError("History database replaced during recovery")
+
+
 def open_history(
     path: Path, identity: tuple[int, int] | None, key: bytes
 ) -> tuple[apsw.Connection, tuple[int, int]]:
@@ -129,17 +179,19 @@ def open_history(
                 )
             )
         target = path.absolute()
-        watcher = None
         if sys.platform == "darwin":
-            # The volume/file-ID directory survives ancestor renames. A
-            # vnode watch also catches replacing and restoring a name
-            # between the file checks (including SQLite journal names).
+            # The volume/file-ID directory survives ancestor renames.
             target = (
                 Path("/.vol")
                 / str(parent.st_dev)
                 / str(parent.st_ino)
                 / path.name
             )
+        _roll_back_journal(path.name, directory, target, identity, key)
+        watcher = None
+        if sys.platform == "darwin":
+            # A vnode watch catches replacing and restoring a name
+            # between the file checks (including SQLite journal names).
             watcher = select.kqueue()
             stack.callback(watcher.close)
             watcher.control(

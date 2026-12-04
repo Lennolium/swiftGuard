@@ -545,17 +545,25 @@ A fresh installation starts with defaults: alarm email and defusal
 authentication are off, and countdown sound is on. `Preferences` in
 `core/storage/preferences.py` defines editable defaults; its `rule` uses
 `Rule` in `core/protection/model.py` for reaction defaults.
-The first saved change creates
-encrypted settings. Old-only schemas and malformed settings fail explicitly,
+The first start writes these defaults as
+encrypted settings before the event history opens, because both use the same
+Keychain root. Old-only schemas and malformed settings fail explicitly,
 rather than being silently overwritten or interpreted as defaults.
 
 The configuration Keychain entries remain:
 `swiftGuard-key` and `swiftGuard-hash`, account `swiftguard@lennolium.dev`.
 Existing encryption keys are never rotated automatically. A fresh key is created
 only when both settings and configuration Keychain entries are absent.
-Existing Keychain entries without the configuration intentionally block silent
-regeneration and require an explicit reset. Helper communication keys are not
-read or changed.
+Before storing it, the first start writes a pending value to `swiftGuard-hash`
+that is derived from the new key. If the app stops before the settings and
+their real checksum are stored, the next start finds this value, checks it
+against the stored key and finishes the first start with the same key; an
+existing settings file must then decrypt with that key. If the key itself
+was not stored yet, the first start begins again with a new key. No further
+Keychain entry is involved. A pending value that does not match the stored key, and
+any other Keychain entries without the configuration, intentionally block
+silent regeneration and require an explicit reset. Helper communication keys
+are not read or changed.
 
 Startup and commits verify both Keychain state and ciphertext. A separate
 read-only worker checks the authoritative configuration every ten seconds
@@ -1062,7 +1070,10 @@ The database and existing journal files must be private `0600`, owned by the
 user, regular and singly linked, in a private owned directory. An unsafe file is
 rejected rather than chmodded. On macOS, SQLite opens relative to the parent
 directory's volume/file ID; directory changes during the open invalidate the
-connection before SQL runs. The writer must reopen the startup file identity.
+connection before SQL runs. A rollback journal left by an interrupted write is
+restored and removed before this directory watch starts; journal pages that do
+not authenticate with the history key stop the open. The writer must reopen the
+startup file identity.
 Processes running as the same user and administrators can still alter or delete
 the files. Page HMACs authenticate content when read, not its freshness or
 completeness. Detecting deletion or rollback requires independent trusted state
