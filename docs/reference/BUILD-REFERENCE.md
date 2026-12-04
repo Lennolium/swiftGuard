@@ -44,9 +44,12 @@ ad hoc; it cannot authenticate as a production app.
 The helper's embedded `CFBundleShortVersionString`, `CFBundleVersion` and
 `--version` output use the same `release-metadata.json` version/build as the
 app, not the independent Cargo crate version. The native maintenance tool
-also embeds its own identifier, executable name, copyright and the shared
-version/build before signing. These metadata describe the executable; they
-do not replace code-signing or identity checks.
+and the app executable in `Contents/MacOS` also embed their identifier,
+executable name, copyright and the shared version/build in
+`__TEXT,__info_plist` before signing. The app executable receives the
+section through Nuitka's inherited `LDFLAGS`; the build reads it back and
+stops unless it matches the release exactly. These metadata describe the
+executable; they do not replace code-signing or identity checks.
 
 The certificate expires on **2031-11-18 at 09:02:43 UTC**. Its private key
 is in the build user's login Keychain, with `/usr/bin/codesign` as the allowed
@@ -262,8 +265,7 @@ Before publishing:
   the environment requests. It reuses the committed build number.
 - Check both packages, embedded app/helper/maintenance versions, signatures,
   combined checksums and installation behavior before publishing the draft.
-- Remove the preparation notice in the changelog when publication is ready;
-  keep its date aligned with the prepared metadata. If another build is
+- Keep the changelog date aligned with the prepared metadata. If another build is
   allocated first, update this release entry and checklist to match it.
 
 For a local rebuild of this identity, use
@@ -715,9 +717,14 @@ below macOS 14 (also when the version cannot be determined).
 Every Mach-O slice in the complete app and helper is still inspected;
 missing deployment metadata or non-macOS platforms fail the package build.
 The build reports the highest bundled requirement separately from this
-installer policy. Current Qt artifacts declare macOS **26.0**, while the
-app executable declares 15.0. The lower package gate is an explicitly accepted
+installer policy. In the 1.0.0 ARM build, the PySide6/Shiboken libraries
+declare macOS **26.0**, the app executable and Python runtime 15.0 and the
+Qt frameworks 14.4. The lower package gate is an explicitly accepted
 compatibility workaround, not a claim that these binaries support macOS 14/15.
+Finder therefore shows two different minimums: `14.0` for `swiftGuard.app`
+(its `LSMinimumSystemVersion`) and 15.0 for `Contents/MacOS/swiftGuard`
+(the compiler target in its load commands). This is expected, not a
+packaging error.
 The app's native compiler target remains unchanged: an executable or library deployment target
 can prevent launch before Python can log anything. In particular, permitting
 installation on macOS 14 does not lower the executable's macOS 15 target.
@@ -727,8 +734,10 @@ and helper metadata. The helper is also compiled with
 `MACOSX_DEPLOYMENT_TARGET=14.0`. These settings deliberately do not lower or
 patch the existing Python/PySide/Qt binaries: the app compiler derives its
 native target from Python. Finder's minimum-version label is not proof of
-runtime compatibility. The dynamic loader can still refuse a launch before
-the app starts, rather than merely crashing later.
+runtime compatibility. On macOS 15.8.1 the 1.0.0 build launches despite
+its 26.0 libraries; launch on macOS 14 is untested. There, a bundled
+library may require a system symbol that does not exist yet, and the app
+can then fail before the startup version warning is logged.
 Libraries and their signatures are not patched. The inert compiled build
 check succeeded on macOS 15.8.1, but GUI, multimedia and other runtime paths
 still need validation there; installation eligibility does not establish

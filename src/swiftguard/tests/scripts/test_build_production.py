@@ -929,6 +929,16 @@ class ProductionBuildTests(unittest.TestCase):
                         self.build_machine = previous
                     elif "--keep-deployment-files" in command:
                         self.assertTrue(stream)
+                        self.assertIsNotNone(overrides)
+                        flags = (overrides or {})["LDFLAGS"].split()
+                        self.assertEqual(
+                            flags[1::2],
+                            ["-sectcreate", "__TEXT", "__info_plist"]
+                            + flags[-1:],
+                        )
+                        self.embedded = plistlib.loads(
+                            Path(flags[-1]).read_bytes()
+                        )
                         spec = Path(command[command.index("-c") + 1])
                         config = configparser.ConfigParser(interpolation=None)
                         config.read(spec)
@@ -1017,6 +1027,9 @@ class ProductionBuildTests(unittest.TestCase):
                         stage_sources=unittest.mock.DEFAULT,
                         release_checksums=unittest.mock.DEFAULT,
                         trivy_scan=unittest.mock.DEFAULT,
+                        embedded_info=unittest.mock.Mock(
+                            side_effect=lambda _: self.embedded
+                        ),
                     ) as checks,
                     patch.object(build, "deployment_spec", side_effect=spec),
                     patch.object(build, "build_maintenance"),
@@ -1550,6 +1563,39 @@ class ProductionBuildTests(unittest.TestCase):
                 self.assertIn(flag, arguments)
             self.assertNotIn("disable-library-validation", arguments)
             self.assertNotIn("onefile", arguments)
+
+    def test_executable_info_matches_release_identity(self) -> None:
+        """
+        Embed version, build and license details in a linkable form.
+
+        :return: None.
+        :rtype: None
+        """
+
+        metadata = ReleaseMetadata("1.2.3", "2026.42", "2026-11-17")
+        info = build.executable_info(build.IDENTIFIER, "swiftGuard", metadata)
+        self.assertEqual(info["CFBundleIdentifier"], build.IDENTIFIER)
+        self.assertEqual(info["CFBundleExecutable"], "swiftGuard")
+        self.assertEqual(info["CFBundleShortVersionString"], "1.2.3")
+        self.assertEqual(info["CFBundleVersion"], "2026.42")
+        self.assertEqual(info["LSMinimumSystemVersion"], "14.0")
+        self.assertEqual(info["NSHumanReadableCopyright"], build.COPYRIGHT)
+        self.assertEqual(
+            build.embedded_info_flags(Path("/tmp/Info.plist")).split(),
+            [
+                "-Xlinker",
+                "-sectcreate",
+                "-Xlinker",
+                "__TEXT",
+                "-Xlinker",
+                "__info_plist",
+                "-Xlinker",
+                "/tmp/Info.plist",
+            ],
+        )
+        for path in ("/tmp/with space/Info.plist", "Info.plist"):
+            with self.assertRaises(ValueError):
+                build.embedded_info_flags(Path(path))
 
     def test_cdhash_rejects_missing_or_ambiguous_signature(self) -> None:
         """

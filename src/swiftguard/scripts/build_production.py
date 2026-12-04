@@ -56,6 +56,10 @@ IDENTIFIER = "dev.lennolium.swiftguard"
 HELPER_PATH = "/Library/PrivilegedHelperTools/swiftGuardhelper"
 SIGN_OPTIONS = "runtime,hard,kill,restrict,library"
 DEFAULT_GPG_KEY = "F452A2521A91043CA02D4C065BE3C31EF9DFCEA7"
+COPYRIGHT = (
+    "Copyright (c) Lennart Haack. "
+    "Licensed under the GNU General Public License v3.0 (GPLv3)."
+)
 
 
 def run(
@@ -345,11 +349,7 @@ def prepare_bundle(
         CFBundleIdentifier=IDENTIFIER,
         CFBundleName="swiftGuard",
         CFBundleDisplayName="swiftGuard",
-        NSHumanReadableCopyright=(
-            "Copyright (c) Lennart Haack. "
-            "Licensed under the GNU General Public License v3.0 ("
-            "GPLv3)."
-        ),
+        NSHumanReadableCopyright=COPYRIGHT,
         CFBundleVersion=metadata.build,
         CFBundleShortVersionString=metadata.version,
         LSMinimumSystemVersion="14.0",
@@ -425,6 +425,93 @@ def prepare_bundle(
     )
 
 
+def executable_info(
+    identifier: str, name: str, metadata: ReleaseMetadata
+) -> dict[str, str]:
+    """
+    Describe a native executable for its embedded Info.plist section.
+
+    Finder and ``codesign`` show these values when the executable is
+    inspected on its own, outside the bundle's ``Info.plist``.
+
+    :param identifier: Bundle identifier, matching the signature.
+    :type identifier: str
+    :param name: Executable file name.
+    :type name: str
+    :param metadata: Shared release identity.
+    :type metadata: ReleaseMetadata
+    :return: Property list entries to embed.
+    :rtype: dict[str, str]
+    """
+
+    return {
+        "CFBundleIdentifier": identifier,
+        "CFBundleName": name,
+        "CFBundleDisplayName": name,
+        "CFBundleExecutable": name,
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "LSMinimumSystemVersion": "14.0",
+        "CFBundleShortVersionString": metadata.version,
+        "CFBundleVersion": metadata.build,
+        "NSHumanReadableCopyright": COPYRIGHT,
+    }
+
+
+def embedded_info_flags(plist: Path) -> str:
+    """
+    Build linker flags that embed an Info.plist into the executable.
+
+    Nuitka splits inherited ``LDFLAGS`` on whitespace, so a path with
+    whitespace is rejected rather than passed to the linker truncated.
+
+    :param plist: Absolute property list path.
+    :type plist: pathlib.Path
+    :return: Value for the compiler's ``LDFLAGS``.
+    :rtype: str
+    :raises ValueError: The path is relative or contains whitespace.
+    """
+
+    text = str(plist)
+    if not plist.is_absolute() or any(char.isspace() for char in text):
+        raise ValueError(f"Unsupported embedded Info.plist path: {text}")
+    return " ".join(
+        f"-Xlinker {argument}"
+        for argument in ("-sectcreate", "__TEXT", "__info_plist", text)
+    )
+
+
+def embedded_info(binary: Path) -> dict[str, object]:
+    """
+    Read the single embedded Info.plist of a thin Mach-O executable.
+
+    :param binary: Compiled executable.
+    :type binary: pathlib.Path
+    :return: Decoded property list.
+    :rtype: dict[str, object]
+    :raises RuntimeError: The section is missing or ambiguous.
+    :raises TypeError: The property list is not a dictionary.
+    """
+
+    commands = run(
+        ["/usr/bin/otool", "-l", str(binary)], binary.parent, quiet=True
+    )
+    sections = re.findall(
+        r"sectname __info_plist\s+segname __TEXT\s+"
+        r"addr 0x[0-9a-fA-F]+\s+size (0x[0-9a-fA-F]+)\s+"
+        r"offset ([0-9]+)",
+        commands,
+    )
+    if len(sections) != 1:
+        raise RuntimeError(f"No unique embedded Info.plist: {binary.name}")
+    size, offset = sections[0]
+    with binary.open("rb") as stream:
+        stream.seek(int(offset))
+        info: object = plistlib.loads(stream.read(int(size, 16)))
+    if not isinstance(info, dict):
+        raise TypeError(f"Invalid embedded Info.plist: {binary.name}")
+    return info
+
+
 def build_maintenance(
     bundle: Path, work: Path, metadata: ReleaseMetadata | None = None
 ) -> None:
@@ -458,21 +545,9 @@ def build_maintenance(
     plist = work / "Maintenance-Info.plist"
     plist.write_bytes(
         plistlib.dumps(
-            {
-                "CFBundleIdentifier": f"{IDENTIFIER}.maintenance",
-                "CFBundleName": "swiftguard-maintenance",
-                "CFBundleDisplayName": "swiftguard-maintenance",
-                "CFBundleExecutable": "swiftguard-maintenance",
-                "CFBundleInfoDictionaryVersion": "6.0",
-                "LSMinimumSystemVersion": "14.0",
-                "CFBundleShortVersionString": metadata.version,
-                "CFBundleVersion": metadata.build,
-                "NSHumanReadableCopyright": (
-                    "Copyright (c) Lennart Haack. "
-                    "Licensed under the GNU General Public License v3.0 "
-                    "(GPLv3)."
-                ),
-            }
+            executable_info(
+                f"{IDENTIFIER}.maintenance", "swiftguard-maintenance", metadata
+            )
         )
     )
     run(
@@ -1841,22 +1916,30 @@ def _compile_release_bundle(
     )
     spec = deployment_spec(stage, output, metadata)
     deploy = Path(sys.executable).with_name("pyside6-deploy")
+    info = executable_info(IDENTIFIER, "swiftGuard", metadata)
     progress(machine, "Compiling swiftGuard.app with PySide6 and Nuitka")
-    run(
-        [
-            str(deploy),
-            "-c",
-            str(spec),
-            "--force",
-            "--no-install",
-            "--keep-deployment-files",
-        ],
-        stage,
-        stream=True,
-    )
+    # The system temporary directory avoids whitespace in project paths.
+    with tempfile.TemporaryDirectory() as directory:
+        plist = Path(directory) / "swiftGuard-Info.plist"
+        plist.write_bytes(plistlib.dumps(info))
+        run(
+            [
+                str(deploy),
+                "-c",
+                str(spec),
+                "--force",
+                "--no-install",
+                "--keep-deployment-files",
+            ],
+            stage,
+            overrides={"LDFLAGS": embedded_info_flags(plist)},
+            stream=True,
+        )
     bundle = output / "swiftGuard.app"
     if not bundle.is_dir():
         raise RuntimeError("pyside6-deploy did not produce swiftGuard.app")
+    if embedded_info(bundle / "Contents/MacOS/swiftGuard") != info:
+        raise RuntimeError("Executable Info.plist does not match the release")
     progress(
         machine, "Building the native maintenance tool and signing the app"
     )
