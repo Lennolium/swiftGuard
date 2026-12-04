@@ -132,6 +132,46 @@ fn shreds_only_the_selected_temporary_tree() {
     assert_eq!(fs::read(&sentinel).unwrap(), b"outside selection");
 }
 
+/// A selection-time probe does not freeze the contents of a selected directory.
+#[test]
+fn shred_batch_uses_current_contents_after_selection_time_probe() {
+    let temporary = support::temporary();
+    let folder = temporary.path().join("selected");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("edited"), b"original").unwrap();
+    fs::write(folder.join("removed"), b"no longer present at the incident").unwrap();
+    let sentinel = temporary.path().join("untouched");
+    fs::write(&sentinel, b"outside selection").unwrap();
+    let mut policy = support::policy(temporary.path());
+    let paths = vec![folder.to_str().unwrap().to_owned()];
+    permissions(&policy, &paths).unwrap();
+
+    fs::write(folder.join("edited"), b"changed since selection").unwrap();
+    fs::remove_file(folder.join("removed")).unwrap();
+    fs::create_dir_all(folder.join("added/nested")).unwrap();
+    fs::write(folder.join("added/nested/new"), b"added after selection").unwrap();
+    fs::write(folder.join("added/empty"), b"").unwrap();
+    let edited = fs::File::open(folder.join("edited")).unwrap();
+    let added = fs::File::open(folder.join("added/nested/new")).unwrap();
+    policy.max_bytes = edited.metadata().unwrap().len() + added.metadata().unwrap().len();
+    let report = swiftguardhelper::filesystem::shred_batch(&policy, &paths, false, 0).unwrap();
+    assert_eq!(report.completed_indices, vec![0]);
+    assert!(report.failed_indices.is_empty());
+    assert!(!folder.exists());
+    // Retained descriptors prove that both versions were unlinked and overwritten.
+    use std::os::unix::fs::{FileExt, MetadataExt};
+    for (file, original) in [
+        (edited, b"changed since selection".as_slice()),
+        (added, b"added after selection".as_slice()),
+    ] {
+        assert_eq!(file.metadata().unwrap().nlink(), 0);
+        let mut bytes = vec![0; original.len()];
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        assert_ne!(bytes, original);
+    }
+    assert_eq!(fs::read(sentinel).unwrap(), b"outside selection");
+}
+
 /// Protected descendants prevent mutation of the entire selected tree.
 #[test]
 fn protected_descendants_fail_preflight_without_touching_selected_tree() {

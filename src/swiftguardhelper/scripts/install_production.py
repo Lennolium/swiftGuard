@@ -6,6 +6,8 @@ scripts/install_production.py: Deploy an approved local build.
 The wrappers capture this code before approval and pass it to Python -c.
 """
 
+from __future__ import annotations
+
 # Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
@@ -32,6 +34,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from typing import NoReturn, TypedDict
 
 LABEL = "dev.lennolium.swiftguardhelper"
 BASE = Path("/Library/Application Support/dev.lennolium.swiftguard")
@@ -45,23 +48,39 @@ RUNTIME = BASE / "helper-run"
 ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 MAX_ENTRIES = 100_000
 MAX_BYTES = 8 << 30
+EnrollmentRecord = tuple[str, int, int, bytes]
+EnrollmentSnapshot = tuple[EnrollmentRecord, ...]
 
 
-def fail(message):
+class Manifest(TypedDict):
+    """
+    Release manifest fields after complete validation.
+    """
+
+    version: int
+    app_profile: str
+    app_bundle: str
+    app_cdhash: str
+    helper_binary: str
+    helper_cdhash: str
+    helper_sha256: str
+
+
+def fail(message: str) -> NoReturn:
     """
     Reject deployment with a diagnostic suitable for the installer.
 
     :param message: Fixed failure description.
     :type message: str
     :return: Never; always raises ValueError.
-    :rtype: None
+    :rtype: NoReturn
     :raises ValueError: For the rejected deployment.
     """
 
     raise ValueError(message)
 
 
-def strict_object(pairs):
+def strict_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """
     Reject duplicate keys while decoding security-sensitive JSON.
 
@@ -71,7 +90,7 @@ def strict_object(pairs):
     :rtype: dict[str, object]
     """
 
-    result = {}
+    result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
             fail("Duplicate JSON field")
@@ -79,33 +98,42 @@ def strict_object(pairs):
     return result
 
 
-def decode_manifest(data):
+def decode_manifest(data: bytes) -> Manifest:
     """
     Validate the bounded manifest and its fixed artifact identities.
 
     :param data: JSON manifest bytes.
     :type data: bytes
     :return: Validated manifest.
-    :rtype: dict[str, object]
+    :rtype: Manifest
     """
 
     if len(data) > 4096:
         fail("Manifest too large")
-    manifest = json.loads(data, object_pairs_hook=strict_object)
-    validate_manifest_structure(manifest)
+    manifest = validate_manifest_structure(
+        json.loads(data, object_pairs_hook=strict_object)
+    )
     validate_manifest_identity(manifest)
-    validate_manifest_digests(manifest)
-    return manifest
+    digests = validate_manifest_digests(manifest)
+    return {
+        "version": 1,
+        "app_profile": "certificate_pinned_v1",
+        "app_bundle": "swiftGuard.app",
+        "helper_binary": "swiftguardhelper",
+        "app_cdhash": digests["app_cdhash"],
+        "helper_cdhash": digests["helper_cdhash"],
+        "helper_sha256": digests["helper_sha256"],
+    }
 
 
-def validate_manifest_structure(manifest):
+def validate_manifest_structure(manifest: object) -> dict[str, object]:
     """
     Validate the manifest fields and version.
 
     :param manifest: Decoded manifest.
     :type manifest: object
-    :return: None.
-    :rtype: None
+    :return: Manifest with the exact required fields.
+    :rtype: dict[str, object]
     """
 
     if not isinstance(manifest, dict) or set(manifest) != {
@@ -120,9 +148,10 @@ def validate_manifest_structure(manifest):
         fail("Unexpected manifest fields")
     if type(manifest["version"]) is not int or manifest["version"] != 1:
         fail("Unsupported manifest version")
+    return manifest
 
 
-def validate_manifest_identity(manifest):
+def validate_manifest_identity(manifest: dict[str, object]) -> None:
     """
     Validate the fixed manifest profile and artifact names.
 
@@ -141,28 +170,34 @@ def validate_manifest_identity(manifest):
         fail("Unexpected artifact names")
 
 
-def validate_manifest_digests(manifest):
+def validate_manifest_digests(
+    manifest: dict[str, object],
+) -> dict[str, str]:
     """
     Validate the manifest identity digests.
 
     :param manifest: Structurally validated manifest.
     :type manifest: dict[str, object]
-    :return: None.
-    :rtype: None
+    :return: Validated identity digests.
+    :rtype: dict[str, str]
     """
 
+    digests: dict[str, str] = {}
     for field, length in (
         ("app_cdhash", 40),
         ("helper_cdhash", 40),
         ("helper_sha256", 64),
     ):
-        if not isinstance(manifest[field], str) or not re.fullmatch(
-            "[0-9a-f]{" + str(length) + "}", manifest[field]
+        digest = manifest[field]
+        if not isinstance(digest, str) or not re.fullmatch(
+            "[0-9a-f]{" + str(length) + "}", digest
         ):
             fail("Invalid identity digest")
+        digests[field] = digest
+    return digests
 
 
-def check_acl_entry(lib, entry):
+def check_acl_entry(lib: ctypes.CDLL, entry: ctypes.c_void_p) -> None:
     """
     Reject write-permitting or unverifiable ACL entries.
 
@@ -187,7 +222,7 @@ def check_acl_entry(lib, entry):
                 fail("Write-permitting or unverifiable ACL")
 
 
-def no_write_acl(fd):
+def no_write_acl(fd: int) -> None:
     """
     Match the helper's fail-closed macOS extended write-ACL policy.
 
@@ -229,7 +264,7 @@ def no_write_acl(fd):
         lib.acl_free(acl)
 
 
-def trusted_fd(fd):
+def trusted_fd(fd: int) -> os.stat_result:
     """
     Require a root-owned, non-writable regular file or directory.
 
@@ -250,7 +285,9 @@ def trusted_fd(fd):
     return metadata
 
 
-def open_path(path, protected=False, directory=False):
+def open_path(
+    path: str | Path, protected: bool = False, directory: bool = False
+) -> int:
     """
     Open every path component without following symbolic links.
 
@@ -289,7 +326,7 @@ def open_path(path, protected=False, directory=False):
         raise
 
 
-def check_path(path, directory=False):
+def check_path(path: str | Path, directory: bool = False) -> None:
     """
     Validate a protected path and close its verified descriptor.
 
@@ -305,7 +342,7 @@ def check_path(path, directory=False):
     os.close(fd)
 
 
-def read_bounded(fd, limit):
+def read_bounded(fd: int, limit: int) -> bytes:
     """
     Read an open file, rejecting content beyond the given limit.
 
@@ -324,7 +361,9 @@ def read_bounded(fd, limit):
     return data
 
 
-def copy_regular_file(fd, metadata, destination, budget):
+def copy_regular_file(
+    fd: int, metadata: os.stat_result, destination: Path, budget: list[int]
+) -> None:
     """
     Copy one regular artifact with bounded size and fixed permissions.
 
@@ -369,7 +408,13 @@ def copy_regular_file(fd, metadata, destination, budget):
         os.close(target)
 
 
-def copy_entry(source_parent, name, destination, budget, depth=0):
+def copy_entry(
+    source_parent: int,
+    name: str,
+    destination: Path,
+    budget: list[int],
+    depth: int = 0,
+) -> None:
     """
     Copy a bounded artifact tree without following or accepting links.
 
@@ -410,7 +455,7 @@ def copy_entry(source_parent, name, destination, budget, depth=0):
         os.close(fd)
 
 
-def run(*arguments):
+def run(*arguments: str) -> None:
     """
     Run a bounded deployment command with a sanitized environment.
 
@@ -425,7 +470,7 @@ def run(*arguments):
     )
 
 
-def sha256(path):
+def sha256(path: str | Path) -> str:
     """
     Hash a verified protected file through its open descriptor.
 
@@ -446,7 +491,7 @@ def sha256(path):
         os.close(fd)
 
 
-def write_new(path, data, mode):
+def write_new(path: str | Path, data: bytes, mode: int) -> None:
     """
     Create, sync and verify a protected file without following links.
 
@@ -473,7 +518,7 @@ def write_new(path, data, mode):
         os.close(fd)
 
 
-def console_uid():
+def console_uid() -> int:
     """
     Resolve the active console account without trusting the environment.
 
@@ -519,7 +564,7 @@ def console_uid():
     return uid.value
 
 
-def validate_enrollment_record(record, kind, uid):
+def validate_enrollment_record(record: object, kind: str, uid: int) -> None:
     """
     Validate one decoded enrollment record.
 
@@ -553,7 +598,7 @@ def validate_enrollment_record(record, kind, uid):
         validate_enrollment_public_key(record["public_key"])
 
 
-def validate_enrollment_public_key(public_key):
+def validate_enrollment_public_key(public_key: object) -> None:
     """
     Validate the encoded enrollment public key.
 
@@ -569,7 +614,9 @@ def validate_enrollment_public_key(public_key):
         fail("Malformed enrollment public key")
 
 
-def enrollment_record_snapshot(path, kind, uid):
+def enrollment_record_snapshot(
+    path: Path, kind: str, uid: int
+) -> EnrollmentRecord:
     """
     Validate and snapshot one existing enrollment record.
 
@@ -580,7 +627,7 @@ def enrollment_record_snapshot(path, kind, uid):
     :param uid: Authorized console UID.
     :type uid: int
     :return: Record kind, file identity, and original bytes.
-    :rtype: tuple
+    :rtype: EnrollmentRecord
     """
 
     fd = open_path(path, protected=True)
@@ -596,14 +643,14 @@ def enrollment_record_snapshot(path, kind, uid):
         os.close(fd)
 
 
-def enrollment_snapshot(uid):
+def enrollment_snapshot(uid: int) -> EnrollmentSnapshot | None:
     """
     Check enrollment records without repairing interrupted state.
 
     :param uid: Authorized console UID.
     :type uid: int
     :return: Validated record snapshots, or None if absent.
-    :rtype: tuple or None
+    :rtype: EnrollmentSnapshot or None
     """
 
     if not os.path.lexists(STATE):
@@ -620,7 +667,7 @@ def enrollment_snapshot(uid):
                 "Interrupted enrollment requires explicit "
                 "administrator recovery"
             )
-    result = []
+    result: list[EnrollmentRecord] = []
     for kind in ("request-key", "enrollment-permit"):
         path = STATE / f"{kind}-{uid}.json"
         if not os.path.lexists(path):
@@ -631,7 +678,7 @@ def enrollment_snapshot(uid):
     return tuple(result)
 
 
-def authorize_enrollment(uid):
+def authorize_enrollment(uid: int) -> None:
     """
     Authorize the console UID without replacing existing enrollment.
 
@@ -673,12 +720,14 @@ def authorize_enrollment(uid):
         os.close(fd)
 
 
-def all_enrollment_snapshot():
+def all_enrollment_snapshot() -> (
+    tuple[tuple[int, EnrollmentSnapshot | None], ...] | None
+):
     """
     Validate and snapshot all enrollment records before replacement.
 
     :return: Per-user snapshots, or None if the directory is absent.
-    :rtype: tuple or None
+    :rtype: tuple[tuple[int, EnrollmentSnapshot or None], ...] or None
     """
 
     if not os.path.lexists(STATE):
@@ -686,7 +735,7 @@ def all_enrollment_snapshot():
     check_path(STATE, directory=True)
     if STATE.stat().st_mode & 0o077:
         fail("Unsafe enrollment directory permissions")
-    users = set()
+    users: set[int] = set()
     entries = os.listdir(STATE)
     if len(entries) > 1024:
         fail("Too many enrollment entries")
@@ -708,7 +757,7 @@ def all_enrollment_snapshot():
     return tuple((uid, enrollment_snapshot(uid)) for uid in sorted(users))
 
 
-def journal_snapshot():
+def journal_snapshot() -> tuple[int, int, int, str] | None:
     """
     Capture the protected replay journal's identity, length and digest.
 
@@ -739,7 +788,7 @@ def journal_snapshot():
         os.close(fd)
 
 
-def daemon_plist():
+def daemon_plist() -> bytes:
     """
     Serialize the fixed production launchd service configuration.
 
@@ -762,7 +811,7 @@ def daemon_plist():
     )
 
 
-def development_plist():
+def development_plist() -> bytes:
     """
     Serialize the complete fixed development launchd configuration.
 
@@ -783,7 +832,7 @@ def development_plist():
     )
 
 
-def install_development(source, approved_sha256):
+def install_development(source: str, approved_sha256: str) -> None:
     """
     Install the approved development helper without reading a template.
 
@@ -799,11 +848,11 @@ def install_development(source, approved_sha256):
     if not re.fullmatch("[0-9a-f]{64}", approved_sha256):
         fail("Explicit approved helper digest required")
     os.umask(0o022)
-    source = Path(source)
-    parent = open_path(source.parent, directory=True)
-    stages = []
-    lock = None
-    service_lock = None
+    source_path = Path(source)
+    parent = open_path(source_path.parent, directory=True)
+    stages: list[Path] = []
+    lock: int | None = None
+    service_lock: int | None = None
     try:
         for directory in (BASE.parent, HELPER.parent, PLIST.parent):
             check_path(directory, directory=True)
@@ -832,7 +881,7 @@ def install_development(source, approved_sha256):
             check_path(stage, directory=True)
         helper_stage, plist_stage = stages
         staged_helper = helper_stage / "swiftguardhelper"
-        copy_entry(parent, source.name, staged_helper, [1, MAX_BYTES])
+        copy_entry(parent, source_path.name, staged_helper, [1, MAX_BYTES])
         if not os.stat(staged_helper).st_mode & 0o111:
             fail("Helper is not executable")
         os.chmod(staged_helper, 0o755)
@@ -894,7 +943,9 @@ def install_development(source, approved_sha256):
             os.close(lock)
 
 
-def read_approved_manifest(source, approved_manifest_sha256):
+def read_approved_manifest(
+    source: int, approved_manifest_sha256: str
+) -> Manifest:
     """
     Read and validate the approved release manifest.
 
@@ -903,7 +954,7 @@ def read_approved_manifest(source, approved_manifest_sha256):
     :param approved_manifest_sha256: Approved manifest digest.
     :type approved_manifest_sha256: str
     :return: Validated manifest.
-    :rtype: dict[str, object]
+    :rtype: Manifest
     """
 
     manifest_fd = os.open(
@@ -926,7 +977,7 @@ def read_approved_manifest(source, approved_manifest_sha256):
     return manifest
 
 
-def check_install_targets():
+def check_install_targets() -> None:
     """
     Validate existing installation targets before staging.
 
@@ -943,14 +994,16 @@ def check_install_targets():
             check_path(RUNTIME / "service.lock")
 
 
-def stage_production_artifacts(source, manifest, stages):
+def stage_production_artifacts(
+    source: int, manifest: Manifest, stages: list[Path]
+) -> tuple[Path, Path]:
     """
     Create staging directories and copy the approved artifacts.
 
     :param source: Open release directory descriptor.
     :type source: int
     :param manifest: Validated manifest.
-    :type manifest: dict[str, object]
+    :type manifest: Manifest
     :param stages: Staging directories to clean up.
     :type stages: list[pathlib.Path]
     :return: Staged app and helper paths.
@@ -972,13 +1025,17 @@ def stage_production_artifacts(source, manifest, stages):
 
 
 def validate_staged_production(
-    manifest, stages, staged_app, staged_helper, uid
-):
+    manifest: Manifest,
+    stages: list[Path],
+    staged_app: Path,
+    staged_helper: Path,
+    uid: int,
+) -> None:
     """
     Validate staged artifacts and prepare service configuration.
 
     :param manifest: Validated manifest.
-    :type manifest: dict[str, object]
+    :type manifest: Manifest
     :param stages: Staging directories.
     :type stages: list[pathlib.Path]
     :param staged_app: Staged application path.
@@ -1050,7 +1107,7 @@ def validate_staged_production(
     write_new(plist_stage / "daemon.plist", daemon_plist(), 0o644)
 
 
-def stop_production_service(service_lock):
+def stop_production_service(service_lock: list[int | None]) -> None:
     """
     Stop the service and retain its lock until publication.
 
@@ -1074,13 +1131,12 @@ def stop_production_service(service_lock):
         check_path(RUNTIME, directory=True)
         lock_file = RUNTIME / "service.lock"
         if os.path.lexists(lock_file):
-            service_lock[0] = open_path(lock_file, protected=True)
+            descriptor = open_path(lock_file, protected=True)
+            service_lock[0] = descriptor
             deadline = time.monotonic() + 45
             while True:
                 try:
-                    fcntl.flock(
-                        service_lock[0], fcntl.LOCK_EX | fcntl.LOCK_NB
-                    )
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
@@ -1088,7 +1144,9 @@ def stop_production_service(service_lock):
                     time.sleep(0.1)
 
 
-def publish_production(stages, authorized_uid, service_lock):
+def publish_production(
+    stages: list[Path], authorized_uid: int, service_lock: list[int | None]
+) -> None:
     """
     Publish staged artifacts without rollback and preserve state.
 
@@ -1140,7 +1198,7 @@ def publish_production(stages, authorized_uid, service_lock):
         service_lock[0] = None
 
 
-def install(release, approved_manifest_sha256):
+def install(release: str | Path, approved_manifest_sha256: str) -> None:
     """
     Install approved artifacts while preserving service state.
 
@@ -1158,9 +1216,9 @@ def install(release, approved_manifest_sha256):
         fail("Explicit approved manifest digest required")
     os.umask(0o022)
     source = open_path(release, directory=True)
-    stages = []
-    lock = None
-    service_lock = [None]
+    stages: list[Path] = []
+    lock: int | None = None
+    service_lock: list[int | None] = [None]
     try:
         manifest = read_approved_manifest(source, approved_manifest_sha256)
         for parent in (BASE.parent, HELPER.parent, PLIST.parent):

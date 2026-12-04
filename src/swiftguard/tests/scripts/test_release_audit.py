@@ -27,6 +27,7 @@ from unittest.mock import patch
 
 from scripts import release_audit as audit
 from scripts.scan_sources import stage_scan_sources
+from scripts.scanner_reports import JSONObject, JSONValue
 from tests import PROJECT_ROOT
 
 
@@ -34,6 +35,128 @@ class ReleaseAuditTests(unittest.TestCase):
     """
     Reject invalid artifacts without executing any fixture binary.
     """
+
+    def test_inventory_field_types_and_metadata_preservation(self) -> None:
+        """
+        Reject malformed dependency graphs without dropping tool data.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for invalid in (None, True, "root", {"ref": "root"}, [None]):
+            inventory: JSONObject = {
+                "metadata": {
+                    "component": {"bom-ref": "root"},
+                    "tools": {"components": []},
+                },
+                "components": [],
+                "dependencies": invalid,
+            }
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaises((ValueError, TypeError)),
+            ):
+                audit._extend_inventory(inventory, [], [])
+        for targets in ("pkg:test", [False], [None], [{}]):
+            inventory = {
+                "metadata": {
+                    "component": {"bom-ref": "root"},
+                    "tools": {"components": []},
+                },
+                "components": [],
+                "dependencies": [{"ref": "root", "dependsOn": targets}],
+            }
+            with (
+                self.subTest(targets=targets),
+                self.assertRaises((ValueError, TypeError)),
+            ):
+                audit._extend_inventory(inventory, [], [])
+        metadata: JSONObject = {
+            "component": {"bom-ref": "root"},
+            "tools": {"components": [{"name": "trivy"}]},
+            "properties": [{"name": "fixture", "value": "preserved"}],
+        }
+        inventory = {
+            "metadata": metadata,
+            "components": [{"purl": "pkg:fixture/retained"}],
+            "dependencies": [
+                {"ref": "root", "dependsOn": []},
+                {"ref": "pkg:fixture/retained"},
+            ],
+            "serialNumber": "fixture-serial",
+        }
+        tool: JSONObject = {
+            "name": "syft",
+            "hashes": [{"alg": "SHA-256", "content": "fixture"}],
+        }
+        audit._extend_inventory(
+            inventory, [audit._generic_component("python", "3.15")], [tool]
+        )
+        self.assertEqual(inventory["serialNumber"], "fixture-serial")
+        self.assertEqual(
+            metadata["properties"],
+            [{"name": "fixture", "value": "preserved"}],
+        )
+        self.assertEqual(
+            metadata["tools"],
+            {"components": [{"name": "trivy"}, tool]},
+        )
+
+    def test_scanner_inventory_shapes_fail_explicitly(self) -> None:
+        """
+        Validate external component values rather than trusting JSON.
+
+        :return: None.
+        :rtype: None
+        """
+
+        invalid_components: list[JSONValue] = [
+            "packages",
+            [False],
+            [{"type": [], "name": "package"}],
+            [{"type": "library", "name": [], "purl": "pkg:fixture/item"}],
+            [{"type": "library", "name": "item", "purl": True}],
+            [
+                {
+                    "type": "library",
+                    "name": "item",
+                    "purl": "pkg:fixture/item",
+                    "version": 1,
+                }
+            ],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            output = base / "inventory.json"
+            for components in invalid_components:
+                output.write_text(
+                    json.dumps(
+                        {
+                            "bomFormat": "CycloneDX",
+                            "components": components,
+                            "metadata": {"tools": {"components": []}},
+                        }
+                    )
+                )
+                with (
+                    self.subTest(components=components),
+                    patch.object(audit, "run"),
+                    self.assertRaises((ValueError, TypeError)),
+                ):
+                    audit._binary_components(base, base, output)
+            for components in ("packages", [True], [{"purl": 1}]):
+                output.write_text(
+                    json.dumps(
+                        {"bomFormat": "CycloneDX", "components": components}
+                    )
+                )
+                with (
+                    self.subTest(components=components),
+                    patch.object(audit, "run"),
+                    self.assertRaises((ValueError, TypeError)),
+                ):
+                    audit._trivy_inventory(base, base, output)
 
     def test_rpath_normalization_preserves_local_paths_and_dependencies(
         self,

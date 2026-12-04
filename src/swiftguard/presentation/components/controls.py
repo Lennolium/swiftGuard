@@ -347,13 +347,12 @@ class DesignComboBox(QComboBox):
 
         theme = THEMES[self.controller.theme]
         popup = self.view().window()
-        if TYPE_CHECKING:
-            assert isinstance(popup, QFrame)
         popup.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         popup.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         popup.setAutoFillBackground(False)
-        popup.setFrameShape(QFrame.Shape.NoFrame)
+        if isinstance(popup, QFrame):
+            popup.setFrameShape(QFrame.Shape.NoFrame)
         popup.setObjectName("designComboPopup")
         popup.setStyleSheet(
             style("dropdown-popup", card=theme.card, line=theme.line)
@@ -1524,9 +1523,7 @@ class OutsideClickObserver:
         :rtype: None
         """
 
-        if self.monitor is not None:
-            if TYPE_CHECKING:
-                assert self.appkit is not None
+        if self.monitor is not None and self.appkit is not None:
             self.appkit.NSEvent.removeMonitor_(self.monitor)
             self.monitor = None
 

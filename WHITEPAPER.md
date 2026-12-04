@@ -783,6 +783,14 @@ Team ID, notarization or automatic Gatekeeper acceptance. Code-signing trust is
 restricted to the build user's domain, not distributed to other users. Updates
 still need an administrator-approved matched app/helper/manifest installation.
 
+The helper resolves its own executable through the kernel's `proc_pidpath`.
+At production startup and privileged installation verification, it reads its
+own kernel CDHash and signing status through `csops(0, ...)` and requires the
+protected disk image to match that hash and the strict helper signature
+profile. Live signing status is checked before and after static validation.
+This detects a mismatch between running and installed code; it does not
+replace the installer manifest or the app's approved helper pin.
+
 The helper is installed as `/Library/PrivilegedHelperTools/swiftGuardhelper`,
 with executable/display name `swiftGuardhelper` in its signed Mach-O Info.plist.
 Bundle identifier and launchd label remain `dev.lennolium.swiftguardhelper`.
@@ -801,6 +809,10 @@ Shredding is optional and requires app selection and the helper's fixed checks.
 The helper is root, but the filesystem worker permanently drops supplementary
 groups, GID and UID **before exec** and works as the verified user.
 Consequently, root-only and other-user files are deliberately unsupported.
+The app stores selected paths, not directory inventories. The worker traverses
+their current contents when SHRED runs, including files and subdirectories
+added or edited since selection. All traversal and resource limits still
+apply; changes during execution can leave a target incomplete.
 
 Fixed limits are **32 selected top-level paths**, **256 total entries**, depth
 **64**, and **1,073,741,824 bytes (1 GiB)** for the aggregate request, not per file.
