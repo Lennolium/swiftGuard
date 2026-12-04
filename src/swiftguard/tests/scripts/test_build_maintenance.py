@@ -15,8 +15,6 @@ __date__ = "2026-12-04"
 __status__ = "Development"
 
 import os
-import plistlib
-import re
 import shutil
 import subprocess
 import sys
@@ -157,23 +155,7 @@ class NativeMaintenanceTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-            result = subprocess.run(
-                ["/usr/bin/otool", "-l", str(tool)],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            sections = re.findall(
-                r"sectname __info_plist\s+segname __TEXT\s+"
-                r"addr 0x[0-9a-fA-F]+\s+size (0x[0-9a-fA-F]+)\s+"
-                r"offset ([0-9]+)",
-                result.stdout,
-            )
-            self.assertEqual(len(sections), 1)
-            size, offset = sections[0]
-            with tool.open("rb") as stream:
-                stream.seek(int(offset))
-                info = plistlib.loads(stream.read(int(size, 16)))
+            info = build_production.embedded_info(tool)
             metadata = read_metadata(PROJECT_ROOT)
             self.assertEqual(
                 info,
@@ -195,6 +177,17 @@ class NativeMaintenanceTests(unittest.TestCase):
                     ),
                 },
             )
+
+    def test_embedded_metadata_is_required(self) -> None:
+        """
+        Reject executables without exactly one embedded Info.plist.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with self.assertRaisesRegex(RuntimeError, "No unique embedded"):
+            build_production.embedded_info(Path("/usr/bin/true"))
 
     def test_cleanup_never_follows_links_outside_exact_target(self) -> None:
         """

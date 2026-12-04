@@ -7,8 +7,7 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.0.0] - 2026-12-04
 
-Prepared for release as build `2026.40`; not yet published. The date identifies
-this prepared build, not a completed GitHub release.
+Build `2026.40`.
 
 ### Added
 
@@ -19,7 +18,8 @@ this prepared build, not a completed GitHub release.
 - Encrypted event history using apsw-sqlite3mc. Configuration and history keys
   are derived separately from one root key in the macOS Keychain.
 - Matched app/helper packages, installation verification, first-run permission
-  guidance and a maintenance tool with embedded executable metadata.
+  guidance and a maintenance tool. The app executable and maintenance
+  tool embed version, build and license metadata.
 - macOS CI, build progress reporting, dependency inventories and a manually
   approved workflow that builds both architectures and creates a draft release
   with signed checksums.
