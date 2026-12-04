@@ -24,13 +24,19 @@ import tempfile
 import xml.etree.ElementTree as ET
 from importlib.metadata import Distribution, distribution
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from scripts.build_common import MACHO_MAGICS, run
+from scripts.scanner_reports import (
+    JSONObject,
+    JSONValue,
+    json_array,
+    json_object,
+    json_string,
+)
 
 
 def _local_link(
@@ -102,12 +108,18 @@ def _bundle_executable(bundle: Path) -> Path:
     :return: Resolved executable path.
     :rtype: pathlib.Path
     :raises RuntimeError: The executable escapes the bundle.
+    :raises TypeError: The property list is not a dictionary.
     """
 
-    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-    executable = (
-        bundle / "Contents/MacOS" / info["CFBundleExecutable"]
-    ).resolve()
+    info: object = plistlib.loads(
+        (bundle / "Contents/Info.plist").read_bytes()
+    )
+    if not isinstance(info, dict):
+        raise TypeError("Invalid application Info.plist")
+    name: object = info.get("CFBundleExecutable")
+    if not isinstance(name, str) or not name:
+        raise RuntimeError("Missing application executable name")
+    executable = (bundle / "Contents/MacOS" / name).resolve()
     if not executable.is_relative_to(bundle):
         raise RuntimeError("Application executable escapes the bundle")
     return executable
@@ -356,7 +368,12 @@ def _constraint_slot(target: Path) -> str:
         capture_stderr=True,
         quiet=True,
     )
-    slots = re.findall(r"^\s*-11=([0-9a-f]{64})$", signature, re.MULTILINE)
+    slots = [
+        match.group(1)
+        for match in re.finditer(
+            r"^\s*-11=([0-9a-f]{64})$", signature, re.MULTILINE
+        )
+    ]
     if len(slots) != 1 or not slots[0].strip("0"):
         raise RuntimeError(f"Missing library load constraint: {target.name}")
     return slots[0]
@@ -792,7 +809,7 @@ def _native_components(report: ET.Element) -> list[dict[str, str]]:
 
 def _binary_components(
     root: Path, bundle: Path, destination: Path
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, str]], list[JSONObject]]:
     """
     Detect versioned native binaries with Syft's classifiers.
 
@@ -803,7 +820,7 @@ def _binary_components(
     :param destination: Temporary Syft inventory path.
     :type destination: pathlib.Path
     :return: Package components and Syft tool entries.
-    :rtype: tuple[list[dict[str, Any]], list[dict[str, Any]]]
+    :rtype: tuple[list[dict[str, str]], list[JSONObject]]
     :raises RuntimeError: Syft emits an invalid inventory.
     """
 
@@ -825,26 +842,36 @@ def _binary_components(
             "SYFT_PYTHON_SEARCH_REMOTE_LICENSES": "false",
         },
     )
-    inventory = json.loads(destination.read_text())
+    inventory = json_object(json.loads(destination.read_text()))
     if inventory.get("bomFormat") != "CycloneDX":
         raise RuntimeError("Invalid Syft app inventory")
-    components = [
-        {
-            "bom-ref": component["purl"],
-            **{
-                key: component[key]
-                for key in ("type", "name", "version")
-                if key in component
-            },
-            "purl": component["purl"],
+    components: list[dict[str, str]] = []
+    for value in json_array(inventory.get("components", [])):
+        component = json_object(value)
+        kind = json_string(component["type"])
+        purl = component.get("purl")
+        if kind == "file" or purl is None:
+            continue
+        package = json_string(purl)
+        if not package:
+            continue
+        entry = {
+            "bom-ref": package,
+            "purl": package,
+            "type": kind,
+            "name": json_string(component["name"]),
         }
-        for component in inventory.get("components", [])
-        if component.get("type") != "file" and component.get("purl")
+        if "version" in component:
+            entry["version"] = json_string(component["version"])
+        components.append(entry)
+    metadata = json_object(inventory["metadata"])
+    tools = json_object(metadata["tools"])
+    return components, [
+        json_object(tool) for tool in json_array(tools["components"])
     ]
-    return components, inventory["metadata"]["tools"]["components"]
 
 
-def _trivy_inventory(root: Path, source: Path, output: Path) -> dict[str, Any]:
+def _trivy_inventory(root: Path, source: Path, output: Path) -> JSONObject:
     """
     Inventory installed Python metadata and Cargo lockfiles with Trivy.
 
@@ -855,7 +882,7 @@ def _trivy_inventory(root: Path, source: Path, output: Path) -> dict[str, Any]:
     :param output: Temporary inventory path.
     :type output: pathlib.Path
     :return: Decoded CycloneDX inventory.
-    :rtype: dict[str, Any]
+    :rtype: JSONObject
     :raises RuntimeError: Trivy emits an invalid or empty inventory.
     """
 
@@ -875,50 +902,69 @@ def _trivy_inventory(root: Path, source: Path, output: Path) -> dict[str, Any]:
         root,
         quiet=True,
     )
-    inventory = json.loads(output.read_text())
+    inventory = json_object(json.loads(output.read_text()))
     if inventory.get("bomFormat") != "CycloneDX" or not inventory.get(
         "components"
     ):
         raise RuntimeError("Invalid or empty Trivy inventory")
+    for value in json_array(inventory["components"]):
+        component = json_object(value)
+        if "purl" in component:
+            json_string(component["purl"])
     return inventory
 
 
 def _extend_inventory(
-    inventory: dict[str, Any],
-    components: list[dict[str, Any]],
-    tools: list[dict[str, Any]],
+    inventory: JSONObject,
+    components: list[dict[str, str]],
+    tools: list[JSONObject],
 ) -> None:
     """
     Attach additional components to the inventory's root component.
 
     :param inventory: Decoded Trivy inventory to modify.
-    :type inventory: dict[str, Any]
+    :type inventory: JSONObject
     :param components: Components to add once per package URL.
-    :type components: list[dict[str, Any]]
+    :type components: list[dict[str, str]]
     :param tools: Additional generating tools.
-    :type tools: list[dict[str, Any]]
+    :type tools: list[JSONObject]
     :return: None.
     :rtype: None
     :raises RuntimeError: The inventory has no root dependency entry.
     """
 
-    reference = inventory["metadata"]["component"]["bom-ref"]
-    dependencies = inventory.setdefault("dependencies", [])
-    graph = next(
-        (entry for entry in dependencies if entry.get("ref") == reference),
-        None,
-    )
+    metadata = json_object(inventory["metadata"])
+    reference = json_string(json_object(metadata["component"])["bom-ref"])
+    dependencies = json_array(inventory.setdefault("dependencies", []))
+    graph: list[JSONValue] | None = None
+    for value in dependencies:
+        entry = json_object(value)
+        dependency = json_string(entry["ref"])
+        targets = json_array(entry.get("dependsOn", []))
+        for target in targets:
+            json_string(target)
+        if dependency == reference:
+            entry["dependsOn"] = targets
+            graph = targets
     if graph is None:
         raise RuntimeError("Missing Trivy inventory root")
-    inventory["metadata"]["tools"]["components"].extend(tools)
-    present = {component.get("purl") for component in inventory["components"]}
+    tool_entries = json_array(json_object(metadata["tools"])["components"])
+    for tool in tool_entries:
+        json_object(tool)
+    tool_entries.extend(tools)
+    packages = json_array(inventory["components"])
+    present = {
+        json_string(json_object(component)["purl"])
+        for component in packages
+        if "purl" in json_object(component)
+    }
     for component in components:
         if component["purl"] in present:
             continue
         present.add(component["purl"])
-        inventory["components"].append(component)
+        packages.append(dict(component))
         dependencies.append({"ref": component["bom-ref"], "dependsOn": []})
-        graph["dependsOn"].append(component["bom-ref"])
+        graph.append(component["bom-ref"])
 
 
 def write_sboms(
@@ -976,7 +1022,8 @@ def write_sboms(
             ("app", app, binaries + _native_components(report), tools),
         ):
             inventory = _trivy_inventory(root, source, base / "trivy.json")
-            inventory["metadata"]["component"].update(
+            metadata = json_object(inventory["metadata"])
+            json_object(metadata["component"]).update(
                 name=f"swiftGuard-{label}-{machine}", version=version
             )
             _extend_inventory(inventory, components, sources)

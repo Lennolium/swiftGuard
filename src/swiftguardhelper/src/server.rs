@@ -885,10 +885,15 @@ fn validate_runtime_policy(policy: Policy, privileged: bool) -> Result<Validated
 
 /// Validate the helper and enabled power executables before opening the service.
 fn validate_runtime_executables(policy: &ValidatedPolicy) -> Result<()> {
-    let executable = open_absolute(&std::env::current_exe()?, false, Some(0))?;
-    let metadata = executable.metadata()?;
-    if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 || !metadata.is_file() {
-        return Err(Error::Denied);
+    let path = crate::filesystem::running_executable()?;
+    if matches!(policy.identity, crate::policy::Identity::PinnedCode { .. }) {
+        crate::identity::validate_running_helper(&path)?;
+    } else {
+        let executable = open_absolute(&path, false, Some(0))?;
+        let metadata = executable.metadata()?;
+        if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 || !metadata.is_file() {
+            return Err(Error::Denied);
+        }
     }
     for program in [
         policy.allow_shutdown.then_some("/sbin/shutdown"),

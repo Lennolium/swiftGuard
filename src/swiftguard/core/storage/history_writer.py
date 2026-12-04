@@ -188,7 +188,7 @@ class HistoryWriter(QObject):
         self._identity = identity
         self._history = dict(history)
         self._condition = Condition()
-        self._queue: deque[HistoryWrite] = deque()
+        self._queue: deque[tuple[HistoryWrite, int]] = deque()
         self._queued_bytes = 0
         self._inflight_bytes = 0
         self._closing = False
@@ -230,23 +230,24 @@ class HistoryWriter(QObject):
         """
 
         reason = ""
+        charge = write.charge
         with self._condition:
             if self._failed or self._closing:
                 LOGGER.error("History write rejected: storage unavailable")
                 return
             if len(self._queue) >= self.CAPACITY:
                 reason = "queue_full"
-            elif write.charge is None:
+            elif charge is None:
                 reason = "snapshot_size"
             elif (
-                self._queued_bytes + self._inflight_bytes + write.charge
+                self._queued_bytes + self._inflight_bytes + charge
                 > self.BYTE_BUDGET
             ):
                 reason = "queue_bytes"
             else:
                 self.idle.clear()
-                self._queue.append(write)
-                self._queued_bytes += write.charge
+                self._queue.append((write, charge))
+                self._queued_bytes += charge
             if reason:
                 self._failed = True
                 self._queue.clear()
@@ -314,10 +315,9 @@ class HistoryWriter(QObject):
                                 "History drain incomplete; queued writes lost"
                             )
                         break
-                    write = self._queue.popleft()
-                    assert write.charge is not None
-                    self._queued_bytes -= write.charge
-                    self._inflight_bytes = write.charge
+                    write, charge = self._queue.popleft()
+                    self._queued_bytes -= charge
+                    self._inflight_bytes = charge
                 identifier, removed = store.save(
                     write.event,
                     pending=write.pending,

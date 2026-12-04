@@ -43,6 +43,7 @@ dist/
 /build/
 
 # Application-local outputs
+/src/swiftguard/.probe-*/
 /src/swiftguard/**/screenshots/
 /src/swiftguard/**/.development/
 /src/swiftguard/**/.coverage

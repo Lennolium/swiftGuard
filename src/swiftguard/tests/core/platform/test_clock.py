@@ -17,10 +17,36 @@ __status__ = "Development"
 
 # Imports.
 import unittest
-from typing import Any
+from typing import Protocol
 from unittest.mock import patch
 
 from core.platform.clock import _macos_clock
+
+
+class Timebase(Protocol):
+    """
+    Expose the native clock conversion output fields.
+    """
+
+    numer: int
+    denom: int
+
+
+class TimebaseReference(Protocol):
+    """
+    Describe the structure retained by ctypes.byref.
+    """
+
+    @property
+    def _obj(self) -> Timebase:
+        """
+        Return the writable timebase structure.
+
+        :return: Native-style conversion output.
+        :rtype: Timebase
+        """
+
+        ...
 
 
 class Function:
@@ -43,12 +69,12 @@ class Function:
         self.result = result
         self.timebase = timebase
 
-    def __call__(self, *args: Any) -> int:
+    def __call__(self, *args: TimebaseReference) -> int:
         """
         Emulate a ctypes call without accessing the operating system.
 
         :param args: Native-style call arguments.
-        :type args: Any
+        :type args: TimebaseReference
         :return: Configured native result.
         :rtype: int
         """

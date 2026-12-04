@@ -213,7 +213,12 @@ administrator dialog is not an Apple Events Automation permission request.
 ### Response dispatch and development safety
 
 Shredding enablement and paths are captured when the incident starts, not when
-its countdown expires. SHRED precedes HIBERNATE/SHUTDOWN. Failed or uncertain
+its countdown expires. Directory contents are not captured with them: the
+helper walks each selected directory when SHRED runs. Files and subdirectories
+added or edited since selection are included, subject to the same ownership,
+link, mount, entry, depth, byte and time limits. Concurrent changes during
+execution can produce an incomplete result.
+SHRED precedes HIBERNATE/SHUTDOWN. Failed or uncertain
 shredding still permits the **distinct** power request; both results are recorded
 separately without target paths in history. Mutations use stable per-incident,
 per-command IDs and are never automatically replayed. A reconnect after a failed

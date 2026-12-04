@@ -217,6 +217,10 @@ replayed and no file is deleted by these checks. A macOS privacy dialog is
 controlled by macOS and cannot be guaranteed by the helper.
 This preflight is a point-in-time assessment,
 not a guarantee that later execution can delete a changed target.
+The app stores selected paths, not a list of their children. SHRED walks each
+selected directory again when it runs, so files and subdirectories added or
+changed after selection are included under the same safety and resource limits.
+Concurrent changes during SHRED can still leave a target incomplete.
 
 `STATUS` also advertises `privacy_access_probe: true`. Explicit GUI picker
 requests use `PRIVACY_ACCESS` while guidance remains open. The GUI waits two
@@ -657,6 +661,17 @@ file, maximum 4096 bytes, with no symlink or write-ACL bypass at any ancestor:
 Unknown/duplicate fields, alternate paths, malformed hashes or policy fields
 are rejected. There is no environment/path override. The helper also verifies
 its own canonical executable location and immutable installation before serving.
+That location comes from the kernel process table (`proc_pidpath`), not from
+the path the launching process passed to `execve`.
+At production startup and privileged installation verification, the helper
+also reads its own live CDHash and signing status with `csops(0, ...)`.
+The protected executable must satisfy that exact hash and the strict helper
+signature profile; debugged, invalid and weakened running code is rejected.
+This binds the disk image to the running code, not to an additional
+administrator-approved helper hash in the trust file. The installer manifest
+and app's helper pin still establish which build is approved.
+Native path and signing queries use bounded FFI buffers behind safe Rust
+functions; the calls themselves require documented `unsafe` blocks.
 Trust schema v2 binds the service to the installer-approved numeric `service_uid`
 (at least 501). Old v1 trust is intentionally rejected; an explicitly authorized
 reinstallation is required. The release manifest remains schema v1.
