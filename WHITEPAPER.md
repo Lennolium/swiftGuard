@@ -773,7 +773,11 @@ not ad-hoc signatures (`certificate_pinned_v1`). This changes the signing
 identity, not the authorization boundary: exact app/helper CDHashes, kernel
 audit-token checks, root-protected installation, runtime/hard/kill enforcement
 and helper Library Validation remain required. Static profiles reject ad-hoc
-signatures. The existing app-only library-validation exception remains explicit.
+signatures. The app-only library-validation exception remains explicit and is
+narrowed by a Library Load Constraint in the app signature: besides macOS
+system libraries, dyld loads only code whose CDHash matches a bundled library
+or plug-in. A copied bundle therefore cannot load a planted library, and the
+release audit checks the constraint against the bundled files.
 The certificate's name is self-asserted; it provides no Apple-verified publisher,
 Team ID, notarization or automatic Gatekeeper acceptance. Code-signing trust is
 restricted to the build user's domain, not distributed to other users. Updates
@@ -1083,7 +1087,9 @@ its SQLCipher-compatible codec, requires page HMACs and configures
 Temporary SQLite storage stays in RAM. The store uses DELETE-mode rollback
 journals with encrypted page content, rather than a persistent WAL.
 It retains the existing private-directory, file-permission and file-identity
-checks. The startup reader and the writer's worker-owned connection use the
+checks. A journal left by an interrupted write is rolled back with the history
+key before the directory watch starts, so that recovery is not reported as a
+namespace change; journal pages that fail authentication stop the open. The startup reader and the writer's worker-owned connection use the
 same derived history key; the writer still runs independently of protection
 timing. Normal and development histories use separate files, not separate
 Keychain roots. The production app does not import plaintext histories or
@@ -1100,7 +1106,7 @@ independent and does not decrypt these files.
 
 ### Integrity checks and failure handling
 
-The configuration writer rechecks existing file and Keychain state under a nonblocking writer lock, publishes flushed ciphertext in a private directory, then updates its Keychain anchor. Disk and Keychain are **not one atomic store**. An interrupted commit or denied access can produce an integrity warning without a malicious edit. At runtime, a worker checks at most one snapshot at a time, nominally every ten seconds, against the last verified in-memory anchor; superseded results are discarded. It does not read the Keychain on every timer tick. Keychain dialogs at launch or after updates are macOS decisions, not a reliable count of keys or evidence of interference.
+The configuration writer rechecks existing file and Keychain state under a nonblocking writer lock, publishes flushed ciphertext in a private directory, then updates its Keychain anchor. Disk and Keychain are **not one atomic store**. The first start writes default settings before the history opens. Before creating the storage root it puts a value derived from that root into `swiftGuard-hash`; if the start stops before the real reference is stored, the next start matches this value against the stored root and completes the first publication with it. A value that does not match the root is handled like any other inconsistent state. An interrupted commit or denied access can produce an integrity warning without a malicious edit. At runtime, a worker checks at most one snapshot at a time, nominally every ten seconds, against the last verified in-memory anchor; superseded results are discarded. It does not read the Keychain on every timer tick. Keychain dialogs at launch or after updates are macOS decisions, not a reliable count of keys or evidence of interference.
 
 Unreadable or inconsistent settings at startup must not silently become trusted defaults. During monitoring the first current verification failure is latched: edits are blocked, and the last verified preferences remain in effect. The production emergency path for confirmed hash mismatch or loss of an established configuration attempts **one fixed sleep request**, independent of the unreadable rule. Ordinary I/O errors or denied Keychain access alone are not authorization for this action. It does not select shredding, camera or mail, and does not retry an uncertain sleep.
 
@@ -1171,7 +1177,7 @@ Three different signatures or pins matter. **Release verification** checks packa
 
 **Installation verification** uses a manifest digest compiled into the native installer. Under administrator authorization it checks the approved app/helper identities, transferred helper digest, staged contents and code signatures, publishes the matched artifacts and commits trust last. The canonical app is under `/Library/Application Support/dev.lennolium.swiftguard/`; the `/Applications` entry is a link. The privileged executable is `/Library/PrivilegedHelperTools/swiftGuardhelper`. Launchd registration is verified, but a successful installation does not prove that the user's first authenticated `LOGIN`, camera permission or file-access probe has succeeded. Disruption after the old service has stopped may require administrator recovery; an update is not an uninterrupted handover.
 
-**Runtime identity** pins the matched binaries; it does not certify the publisher. Production uses a dedicated self-signed code-signing certificate, not Apple Developer ID notarization. The GUI has an explicit Library Validation exception; therefore protected bundle ownership, isolated Python import paths, fixed Qt plug-in roots and checks on bundled native dependencies matter. The helper does not inherit that app exception. Neither the entitlement nor a privacy-settings label proves effective access.
+**Runtime identity** pins the matched binaries; it does not certify the publisher. Production uses a dedicated self-signed code-signing certificate, not Apple Developer ID notarization. The GUI has an explicit Library Validation exception, limited by a CDHash Library Load Constraint to the bundled libraries; protected bundle ownership, isolated Python import paths, fixed Qt plug-in roots, `ctypes.util.find_library` restricted to system paths and checks on bundled native dependencies still matter. The helper does not inherit that app exception. Neither the entitlement nor a privacy-settings label proves effective access.
 
 Updates preserve enrollment and the entire replay journal. An explicitly authorized **uninstall** is different: maintenance removes the system installation, including helper state. Personal data for the user is kept unless removal is explicitly selected. Reinstallation is not a way to rotate a live journal while claiming continuity. For administrator decisions use the [installation guide](INSTALL.md), [native installer](src/swiftguard/deployment/pkg/Install.swift), [maintenance implementation](src/swiftguard/deployment/Maintenance.swift), [app entitlements](src/swiftguard/deployment/app.entitlements), [runtime isolation](src/swiftguard/core/platform/production_runtime.py) and [artifact audit](src/swiftguard/scripts/release_audit.py).
 

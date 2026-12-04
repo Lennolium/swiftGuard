@@ -278,6 +278,9 @@ def sign(path: Path, *, app: bool = False) -> None:
     """
     Sign using the dedicated identity and required runtime flags.
 
+    The app signature embeds a library load constraint for the already
+    signed nested code, narrowing its Library Validation exception.
+
     :param path: Code object to sign.
     :type path: pathlib.Path
     :param app: Whether this is the final Python/Qt app bundle.
@@ -295,11 +298,24 @@ def sign(path: Path, *, app: bool = False) -> None:
         "runtime,hard,kill" if app else SIGN_OPTIONS,
         "--timestamp=none",
     ]
-    if app:
+    if not app:
+        run([*arguments, str(path)], path.parent)
+        return
+    from scripts.release_audit import library_constraint
+
+    with tempfile.TemporaryDirectory() as directory:
+        constraint = Path(directory) / "library-constraint.plist"
+        constraint.write_bytes(plistlib.dumps(library_constraint(path)))
         arguments.extend(
-            ["--entitlements", str(ROOT / "deployment/app.entitlements")]
+            [
+                "--entitlements",
+                str(ROOT / "deployment/app.entitlements"),
+                "--enforce-constraint-validity",
+                "--library-constraint",
+                str(constraint),
+            ]
         )
-    run([*arguments, str(path)], path.parent)
+        run([*arguments, str(path)], path.parent)
 
 
 def prepare_bundle(
@@ -1333,6 +1349,57 @@ def run_duplication_analysis(
         )
 
 
+def trivy_scan(
+    machine: str,
+    label: str,
+    target: list[str],
+    counts: dict[str, int] | None = None,
+) -> None:
+    """
+    Report Trivy vulnerability findings for one target.
+
+    :param machine: Build architecture.
+    :type machine: str
+    :param label: Scanner and scan scope.
+    :type label: str
+    :param target: Trivy subcommand followed by its target arguments.
+    :type target: list[str]
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
+    :return: None.
+    :rtype: None
+    """
+
+    results = json_findings(
+        run(
+            [
+                "trivy",
+                target[0],
+                "--scanners",
+                "vuln",
+                "--skip-version-check",
+                "--disable-telemetry",
+                "--no-progress",
+                "--format",
+                "json",
+                *target[1:],
+            ],
+            ROOT,
+            quiet=True,
+        ),
+        "Results",
+    )
+    details = [
+        f"{result['Target']}: {item['PkgName']} "
+        f"{item['InstalledVersion']} [{item['VulnerabilityID']}, "
+        f"{item['Severity']}] fixed: "
+        f"{item.get('FixedVersion', 'n/a')}"
+        for result in results
+        for item in finding_array(result.get("Vulnerabilities") or [])
+    ]
+    analysis_summary(machine, label, details, counts)
+
+
 def run_dependency_analysis(
     machine: str, helper_root: Path, counts: dict[str, int] | None = None
 ) -> None:
@@ -1361,38 +1428,15 @@ def run_dependency_analysis(
         requirements = Path(directory) / "requirements.txt"
         requirements.write_text(packages, encoding="utf-8")
         for target in (Path(directory), helper_root):
-            results = json_findings(
-                run(
-                    [
-                        "trivy",
-                        "fs",
-                        "--scanners",
-                        "vuln",
-                        "--skip-dirs",
-                        "target",
-                        "--skip-version-check",
-                        "--no-progress",
-                        "--format",
-                        "json",
-                        str(target),
-                    ],
-                    ROOT,
-                    quiet=True,
-                ),
-                "Results",
-            )
-            details = [
-                f"{result['Target']}: {item['PkgName']} "
-                f"{item['InstalledVersion']} [{item['VulnerabilityID']}, "
-                f"{item['Severity']}] fixed: "
-                f"{item.get('FixedVersion', 'n/a')}"
-                for result in results
-                for item in finding_array(result.get("Vulnerabilities") or [])
-            ]
             scope = (
                 "Python environment" if target != helper_root else "Cargo.lock"
             )
-            analysis_summary(machine, f"Trivy {scope}", details, counts)
+            trivy_scan(
+                machine,
+                f"Trivy {scope}",
+                ["fs", "--skip-dirs", "target", str(target)],
+                counts,
+            )
 
 
 def parse_arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
@@ -1831,7 +1875,7 @@ def _audit_release_bundle(
     skip_analysis: bool,
 ) -> None:
     """
-    Inspect the compiled release and conditionally write its SBOMs.
+    Inspect the compiled release and conditionally write and scan SBOMs.
 
     :param machine: Build host architecture.
     :type machine: str
@@ -1845,7 +1889,7 @@ def _audit_release_bundle(
     :type work: pathlib.Path
     :param metadata: Shared release identity.
     :type metadata: ReleaseMetadata
-    :param skip_analysis: Whether SBOM generation was disabled.
+    :param skip_analysis: Whether SBOM generation and scans are off.
     :type skip_analysis: bool
     :return: None.
     :rtype: None
@@ -1861,7 +1905,11 @@ def _audit_release_bundle(
         progress(machine, "Skipping SBOM generation")
     else:
         progress(machine, "Generating architecture-specific CycloneDX SBOMs")
-        write_sboms(ROOT, helper_root, bundle, work, machine, metadata.version)
+        sbom = write_sboms(
+            ROOT, helper_root, bundle, work, machine, metadata.version
+        )
+        progress(machine, "Scanning the app SBOM with Trivy")
+        trivy_scan(machine, "Trivy app SBOM", ["sbom", str(sbom)])
 
 
 def _publish_release(

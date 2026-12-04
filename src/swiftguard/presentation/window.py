@@ -310,7 +310,7 @@ class SwiftGuardWindow(Box):
 
         first_contrast = (
             configuration_store is not None
-            and configuration_store.source is None
+            and configuration_store.created
             and theme == "system"
             and increased_contrast_enabled()
         )

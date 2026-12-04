@@ -769,6 +769,89 @@ class EventStoreTests(unittest.TestCase):
         with self.assertRaises(apsw.Error):
             self.store(self.path)
 
+    def test_history_journal_is_encrypted_and_recovers_after_crash(
+        self,
+    ) -> None:
+        """
+        Encrypt journal pages and restore an interrupted commit once.
+
+        :return: None.
+        :rtype: None
+        """
+
+        marker = "journal-device-original"
+        devices = {f"{marker}-{index:03d}" for index in range(200)}
+        store = self.store(self.path)
+        for device in sorted(devices):
+            store.save(
+                replace(self.event(), device=device, detail="x" * 600),
+                pending=None,
+            )
+        connection = store.connection
+        # A tiny cache spills changed pages before commit, like a crash.
+        connection.pragma("cache_size", 2)
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "UPDATE events SET payload = replace(payload, ?, ?)",
+            (marker, "journal-device-replaced"),
+        )
+        journal = Path(f"{self.path}-journal")
+        self.assertGreater(journal.stat().st_size, 0)
+        self.assertNotIn(marker.encode(), journal.read_bytes())
+        crash = self.directory / "crash"
+        crash.mkdir(mode=0o700)
+        for source in (self.path, journal):
+            shutil.copyfile(source, crash / source.name)
+            (crash / source.name).chmod(0o600)
+        connection.execute("ROLLBACK")
+        self.assertFalse(journal.exists())
+        self.assertEqual({event.device for _, event in store.load()}, devices)
+        copied = crash / self.path.name
+        hot_journal = crash / journal.name
+        self.assertNotEqual(copied.read_bytes(), self.path.read_bytes())
+        interrupted = (copied.read_bytes(), hot_journal.read_bytes())
+        with self.assertRaises(apsw.Error):
+            EventStore(
+                copied, encryption_key=bytes(reversed(TEST_HISTORY_KEY))
+            )
+        self.assertEqual(
+            (copied.read_bytes(), hot_journal.read_bytes()), interrupted
+        )
+        recovered = self.store(copied)
+        self.assertFalse(hot_journal.exists())
+        self.assertEqual(
+            {event.device for _, event in recovered.load()}, devices
+        )
+
+    def test_modified_late_page_fails_when_read(self) -> None:
+        """
+        Detect a modified data page beyond the schema on first read.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store(self.path)
+        for index in range(200):
+            store.save(
+                replace(
+                    self.event(),
+                    device=f"late-page-{index:03d}",
+                    detail="x" * 600,
+                ),
+                pending=None,
+            )
+        page_size = store.connection.pragma("page_size")
+        pages = store.connection.pragma("page_count")
+        store.close()
+        self.assertGreater(pages, 8)
+        damaged = bytearray(self.path.read_bytes())
+        damaged[(pages - 1) * page_size + page_size // 2] ^= 1
+        self.path.write_bytes(damaged)
+        reopened = self.store(self.path)
+        with self.assertRaises(apsw.Error):
+            reopened.load()
+
     def test_persistent_history_rejects_missing_key_and_plaintext(
         self,
     ) -> None:

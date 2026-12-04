@@ -24,7 +24,7 @@ from pathlib import Path
 
 def configure() -> None:
     """
-    Reject external Python paths and replace Qt's plug-in search roots.
+    Reject external Python paths and pin native and Qt loader roots.
 
     Run before importing the application or creating any Qt objects.
     No settings, permissions, hardware or helper are accessed.
@@ -64,6 +64,16 @@ def configure() -> None:
     os.environ["OPENSSL_ENGINES"] = str(binary_directory)
     os.environ["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"
     os.environ["SSL_CERT_DIR"] = str(binary_directory)
+    # ctypes.util.find_library otherwise prefers the working directory,
+    # HOME and Homebrew over system frameworks, e.g. for keyring.
+    os.chdir("/")
+    from ctypes.macholib import dyld
+
+    # Typeshed omits both fallback lists.
+    library = dyld.DEFAULT_LIBRARY_FALLBACK  # type: ignore[attr-defined]
+    framework = dyld.DEFAULT_FRAMEWORK_FALLBACK  # type: ignore[attr-defined]
+    library[:] = ["/usr/lib"]
+    framework[:] = ["/System/Library/Frameworks"]
     plugins = binary_directory / "PySide6/qt-plugins"
     if not plugins.is_dir() or not plugins.resolve().is_relative_to(
         binary_directory

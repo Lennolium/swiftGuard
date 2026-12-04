@@ -223,7 +223,7 @@ class AudioInterfaceTests(unittest.TestCase):
             store = ConfigurationStore(
                 Path(temporary) / "settings.enc", MemoryPasswords()
             )
-            store.prepare_storage_key()
+            store.initialize()
             window = SwiftGuardWindow(
                 history_path=path, monitoring=False, configuration_store=store
             )

@@ -17,9 +17,10 @@ __status__ = "Development"
 import json
 import plistlib
 import shutil
+import sys
 import tempfile
 import unittest
-from importlib.metadata import PackagePath
+from importlib.metadata import PackagePath, distribution
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -100,32 +101,70 @@ class ReleaseAuditTests(unittest.TestCase):
                 audit.normalize_bundle_rpaths(bundle)
             run.assert_not_called()
 
-    def test_sbom_outputs_are_architecture_scoped_and_errors_propagate(
-        self,
-    ) -> None:
+    def test_sbom_inventories_cover_bundled_components(self) -> None:
         """
-        Require real CycloneDX output and propagate scanner failures.
+        Merge Trivy packages with bundled binaries and fail closed.
 
         :return: None.
         :rtype: None
         """
 
+        package = distribution("packaging")
+        calls: list[list[str]] = []
+        empty: list[bool] = []
         with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
+            base = Path(directory).resolve()
             helper = base / "helper"
             helper.mkdir()
             (helper / "Cargo.lock").write_text("fixture")
+            bundle = base / "dist/swiftGuard.app"
+            bundle.mkdir(parents=True)
             output = base / "output"
             output.mkdir()
-            calls: list[list[str]] = []
+            cellar = base / "Cellar/openssl@4/4.1.0/lib"
+            libraries = "".join(
+                f'<included_dll name="{Path(path).name}" '
+                f'source_path="{path}" ignored="{ignored}" />'
+                for path, ignored in (
+                    (Path(sys.base_prefix) / "Python", "no"),
+                    (cellar / "libssl.4.dylib", "no"),
+                    (cellar / "libcrypto.4.dylib", "no"),
+                    (base / "lib/libfixture.dylib", "no"),
+                    (base / "lib/libignored.dylib", "yes"),
+                    ("${sys.prefix}/lib/libpackaged.dylib", "no"),
+                )
+            )
+
+            def report(version: str, runtime: str = "3.15.2") -> None:
+                """
+                Write a Nuitka report fixture beside the bundle.
+
+                :param version: Reported distribution version, or empty.
+                :type version: str
+                :param runtime: Reported Python version, or empty.
+                :type runtime: str
+                :return: None.
+                :rtype: None
+                """
+
+                distributions = (
+                    f'<distribution name="packaging" version="{version}" />'
+                    if version
+                    else ""
+                )
+                bundle.with_name("compilation-report.xml").write_text(
+                    f'<report><python python_version="{runtime}" />'
+                    f"<distributions>{distributions}</distributions>"
+                    f"{libraries}</report>"
+                )
 
             def execute(
                 command: list[str], cwd: Path, **kwargs: object
             ) -> str:
                 """
-                Emit an inventory at Syft's requested destination.
+                Emit a Trivy or Syft inventory at its destination.
 
-                :param command: Proposed Syft command.
+                :param command: Proposed scanner command.
                 :type command: list[str]
                 :param cwd: Requested working directory.
                 :type cwd: pathlib.Path
@@ -137,38 +176,134 @@ class ReleaseAuditTests(unittest.TestCase):
 
                 calls.append(command)
                 destination = command[command.index("--output") + 1]
-                Path(destination.split("=", 1)[1]).write_text(
-                    json.dumps(
-                        {
-                            "bomFormat": "CycloneDX",
-                            "components": [{"name": "fixture"}],
-                        }
-                    )
+                if command[0] == "syft":
+                    destination = destination.split("=", 1)[1]
+                    inventory = {
+                        "metadata": {
+                            "tools": {"components": [{"name": "syft"}]}
+                        },
+                        "components": [
+                            {
+                                "type": "application",
+                                "name": "ffmpeg",
+                                "version": "9.0.2",
+                                "purl": "pkg:generic/ffmpeg@9.0.2",
+                                "properties": [],
+                            },
+                            {"type": "file", "purl": "pkg:generic/file"},
+                            {"type": "library", "name": "unversioned"},
+                        ],
+                    }
+                else:
+                    inventory = {
+                        "metadata": {
+                            "component": {"bom-ref": "root"},
+                            "tools": {"components": [{"name": "trivy"}]},
+                        },
+                        "components": [
+                            {"purl": f"pkg:fixture/{entry.name}"}
+                            for entry in Path(command[-1]).iterdir()
+                            if not empty
+                        ],
+                        "dependencies": [{"ref": "root", "dependsOn": []}],
+                    }
+                Path(destination).write_text(
+                    json.dumps({"bomFormat": "CycloneDX", **inventory})
                 )
                 return ""
 
+            report(package.version)
             with (
                 patch.object(audit.shutil, "which", return_value="/tool"),
                 patch.object(audit, "_runtime_metadata"),
                 patch.object(audit, "run", side_effect=execute),
             ):
                 for machine in ("arm64", "x86_64"):
-                    audit.write_sboms(
-                        PROJECT_ROOT, helper, base, output, machine, "1.2.3"
+                    self.assertEqual(
+                        audit.write_sboms(
+                            PROJECT_ROOT, helper, bundle, output, machine, "1"
+                        ),
+                        output / f"sbom-app-{machine}.cdx.json",
                     )
             self.assertEqual(len(list(output.glob("*.cdx.json"))), 4)
-            self.assertTrue(all("--config" in command for command in calls))
+            inputs = json.loads(
+                (output / "sbom-inputs-arm64.cdx.json").read_text()
+            )
+            self.assertEqual(
+                inputs["metadata"]["component"],
+                {
+                    "bom-ref": "root",
+                    "name": "swiftGuard-inputs-arm64",
+                    "version": "1",
+                },
+            )
+            self.assertEqual(
+                inputs["components"], [{"purl": "pkg:fixture/Cargo.lock"}]
+            )
+            app = json.loads((output / "sbom-app-x86_64.cdx.json").read_text())
+            self.assertEqual(
+                app["metadata"]["tools"]["components"],
+                [{"name": "trivy"}, {"name": "syft"}],
+            )
+            native = [
+                "pkg:generic/ffmpeg@9.0.2",
+                "pkg:generic/python@3.15.2",
+                "pkg:generic/openssl%404@4.1.0",
+                "pkg:generic/libfixture.dylib",
+            ]
+            purls = [component["purl"] for component in app["components"]]
+            self.assertRegex(
+                purls[0], r"^pkg:fixture/packaging-.+\.dist-info$"
+            )
+            self.assertEqual(purls[1:], native)
+            self.assertEqual(app["dependencies"][0]["dependsOn"], native)
+            self.assertEqual(
+                app["components"][1],
+                {
+                    "bom-ref": native[0],
+                    "type": "application",
+                    "name": "ffmpeg",
+                    "version": "9.0.2",
+                    "purl": native[0],
+                },
+            )
+            self.assertNotIn("version", app["components"][-1])
             for command in calls:
-                self.assertEqual(
-                    command[command.index("--config") + 1],
-                    str(PROJECT_ROOT / "scripts/analysis/syft.yml"),
-                )
+                if command[0] == "syft":
+                    self.assertEqual(
+                        command[command.index("--config") + 1],
+                        str(PROJECT_ROOT / "scripts/analysis/syft.yml"),
+                    )
+                else:
+                    self.assertEqual(command[:2], ["trivy", "rootfs"])
+                    self.assertIn("--disable-telemetry", command)
+            failures = (
+                ("0", "3.15.2", "Mismatched SBOM distribution: packaging"),
+                ("", "3.15.2", "Missing compiled distribution report"),
+                (package.version, "", "Missing compiled Python runtime"),
+            )
+            for version, runtime, message in failures:
+                report(version, runtime)
+                with (
+                    patch.object(audit.shutil, "which", return_value="/tool"),
+                    patch.object(audit, "_runtime_metadata"),
+                    patch.object(audit, "run", side_effect=execute),
+                    self.assertRaisesRegex(RuntimeError, message),
+                ):
+                    audit.write_sboms(
+                        PROJECT_ROOT, helper, bundle, output, "arm64", "1"
+                    )
+            report(package.version)
             with (
-                patch.object(audit.shutil, "which", return_value=None),
+                patch.object(
+                    audit.shutil,
+                    "which",
+                    side_effect=lambda tool: None if tool == "syft" else "/",
+                ),
                 self.assertRaisesRegex(RuntimeError, "syft"),
             ):
                 audit.write_sboms(
-                    PROJECT_ROOT, helper, base, output, "arm64", "1.2.3"
+                    PROJECT_ROOT, helper, bundle, output, "arm64", "1"
                 )
             with (
                 patch.object(audit.shutil, "which", return_value="/tool"),
@@ -179,7 +314,17 @@ class ReleaseAuditTests(unittest.TestCase):
                 self.assertRaisesRegex(OSError, "scanner failed"),
             ):
                 audit.write_sboms(
-                    PROJECT_ROOT, helper, base, output, "arm64", "1.2.3"
+                    PROJECT_ROOT, helper, bundle, output, "arm64", "1"
+                )
+            empty.append(True)
+            with (
+                patch.object(audit.shutil, "which", return_value="/tool"),
+                patch.object(audit, "_runtime_metadata"),
+                patch.object(audit, "run", side_effect=execute),
+                self.assertRaisesRegex(RuntimeError, "empty Trivy inventory"),
+            ):
+                audit.write_sboms(
+                    PROJECT_ROOT, helper, bundle, output, "arm64", "1"
                 )
 
     def test_gitignore_snapshot_and_symlink_boundary(self) -> None:
@@ -526,6 +671,7 @@ class ReleaseAuditTests(unittest.TestCase):
             flags = "hard,kill,restrict,library-validation,runtime"
             adhoc = False
             valid_entitlements = True
+            constraint = "a" * 64
 
             def execute(
                 command: list[str], cwd: Path, **kwargs: object
@@ -558,6 +704,9 @@ class ReleaseAuditTests(unittest.TestCase):
                     return f"CodeDirectory flags=0x12b00({flags})" + (
                         "\nSignature=adhoc" if adhoc else ""
                     )
+                if "--verbose=6" in command:
+                    signed = command[-1].endswith(".app")
+                    return f"   -11={constraint if signed else 'a' * 64}"
                 if command[0] == "/usr/bin/lipo":
                     return architecture
                 return ""
@@ -579,12 +728,25 @@ class ReleaseAuditTests(unittest.TestCase):
                         "/usr/bin/codesign",
                         "/usr/bin/codesign",
                         "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
+                        "/usr/bin/codesign",
                         "/usr/bin/lipo",
                         "/usr/bin/otool",
                         "/usr/bin/lipo",
                         "/usr/bin/otool",
                     ],
                 )
+                probe = calls[5]
+                self.assertEqual(probe[1:4], ["--force", "--sign", "-"])
+                self.assertNotIn(str(bundle.resolve()), probe)
+                constraint = "b" * 64
+                with self.assertRaisesRegex(RuntimeError, "does not match"):
+                    audit.inspect_release(bundle, helper, "arm64", report)
+                constraint = "0" * 64
+                with self.assertRaisesRegex(RuntimeError, "Missing library"):
+                    audit.inspect_release(bundle, helper, "arm64", report)
+                constraint = "a" * 64
                 architecture = "x86_64"
                 with self.assertRaisesRegex(RuntimeError, "architecture"):
                     audit.inspect_release(bundle, helper, "arm64", report)

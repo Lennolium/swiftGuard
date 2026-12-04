@@ -304,6 +304,7 @@ class PreferenceInterfaceTests(unittest.TestCase):
         fresh = ConfigurationStore(
             self.path.parent / "fresh.enc", MemoryPasswords()
         )
+        fresh.initialize()
         with patch(
             "presentation.window.increased_contrast_enabled", return_value=True
         ):

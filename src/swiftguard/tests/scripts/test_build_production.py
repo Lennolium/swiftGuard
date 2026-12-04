@@ -310,6 +310,7 @@ class ProductionBuildTests(unittest.TestCase):
                 all("--no-fail-on-violation" in c for c in calls[4:6])
             )
             self.assertEqual([c[0] for c in calls[7:]], ["trivy", "trivy"])
+            self.assertTrue(all("--disable-telemetry" in c for c in calls[7:]))
             self.assertFalse(requirements_paths[0].exists())
             (root.parent.parent / ".git").mkdir()
             calls.clear()
@@ -1015,7 +1016,8 @@ class ProductionBuildTests(unittest.TestCase):
                         run_release_analysis=unittest.mock.DEFAULT,
                         stage_sources=unittest.mock.DEFAULT,
                         release_checksums=unittest.mock.DEFAULT,
-                    ),
+                        trivy_scan=unittest.mock.DEFAULT,
+                    ) as checks,
                     patch.object(build, "deployment_spec", side_effect=spec),
                     patch.object(build, "build_maintenance"),
                     patch.object(
@@ -1057,6 +1059,17 @@ class ProductionBuildTests(unittest.TestCase):
                     self.assertEqual(
                         badges.call_args_list[1].args[0].name, "README.de.md"
                     )
+                sbom = str(audits["write_sboms"].return_value)
+                self.assertEqual(
+                    checks["trivy_scan"].call_args_list,
+                    [
+                        unittest.mock.call(
+                            machine, "Trivy app SBOM", ["sbom", sbom]
+                        )
+                        for machine in expected
+                        if "--skip-analysis" not in flags
+                    ],
+                )
                 milestones = output.getvalue()
                 for architecture in expected:
                     self.assertTrue(
@@ -1730,6 +1743,70 @@ class ProductionBuildTests(unittest.TestCase):
                 True,
             )
 
+    @unittest.skipUnless(sys.platform == "darwin", "Requires macOS codesign")
+    def test_signed_app_constraint_covers_bundled_code(self) -> None:
+        """
+        Embed the native-code allowlist and detect later bundle changes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from scripts import release_audit
+
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory).resolve() / "Inert.app"
+            contents = bundle / "Contents"
+            executable = contents / "MacOS/inert"
+            executable.parent.mkdir(parents=True)
+            shutil.copyfile("/usr/bin/true", executable)
+            library = contents / "Frameworks/libfixture.dylib"
+            library.parent.mkdir()
+            shutil.copyfile("/usr/bin/true", library)
+            (contents / "Info.plist").write_bytes(
+                plistlib.dumps(
+                    {
+                        "CFBundleIdentifier": "dev.lennolium.swiftguard.test",
+                        "CFBundleExecutable": "inert",
+                        "CFBundlePackageType": "APPL",
+                    }
+                )
+            )
+            allowed = release_audit.library_constraint(bundle)["cdhash"]
+            self.assertEqual(
+                allowed,
+                {
+                    "$in": [
+                        bytes.fromhex(value)
+                        for value in sorted(
+                            release_audit.code_directory_hashes(library)
+                        )
+                    ]
+                },
+            )
+            with patch.object(build, "signing_identity", return_value="-"):
+                build.sign(bundle, app=True)
+            release_audit._verify_library_constraint(bundle)
+            shutil.copyfile("/usr/bin/false", contents / "Frameworks/extra")
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                release_audit._verify_library_constraint(bundle)
+            with patch.object(build, "signing_identity", return_value="-"):
+                build.sign(bundle, app=True)
+            release_audit._verify_library_constraint(bundle)
+            subprocess.run(
+                [
+                    "/usr/bin/codesign",
+                    "--force",
+                    "--sign",
+                    "-",
+                    str(bundle),
+                ],
+                capture_output=True,
+                check=True,
+            )
+            with self.assertRaisesRegex(RuntimeError, "Missing library"):
+                release_audit._verify_library_constraint(bundle)
+
     def test_nested_signing_and_external_symlinks(self) -> None:
         """
         Finalize metadata, sign inside out and reject outside links.
@@ -1894,7 +1971,13 @@ class ProductionBuildTests(unittest.TestCase):
         :rtype: None
         """
 
-        with patch("scripts.build_production.run") as run:
+        with (
+            patch("scripts.build_production.run") as run,
+            patch(
+                "scripts.release_audit.library_constraint",
+                return_value={"cdhash": {"$in": []}},
+            ) as constraint,
+        ):
             build.sign(Path("/fixture/helper"))
             helper_arguments = run.call_args.args[0]
             self.assertEqual(
@@ -1905,10 +1988,15 @@ class ProductionBuildTests(unittest.TestCase):
                 "runtime,hard,kill,restrict,library", helper_arguments
             )
             self.assertNotIn("--entitlements", helper_arguments)
+            self.assertNotIn("--library-constraint", helper_arguments)
+            constraint.assert_not_called()
             build.sign(Path("/fixture/app"), app=True)
             app_arguments = run.call_args.args[0]
             self.assertIn("runtime,hard,kill", app_arguments)
             self.assertIn("--entitlements", app_arguments)
+            self.assertIn("--enforce-constraint-validity", app_arguments)
+            self.assertIn("--library-constraint", app_arguments)
+            constraint.assert_called_once_with(Path("/fixture/app"))
             self.assertEqual(
                 app_arguments[app_arguments.index("--sign") + 1], "c" * 40
             )
@@ -1926,16 +2014,22 @@ class ProductionBuildTests(unittest.TestCase):
 
     def test_production_loader_roots_and_environment(self) -> None:
         """
-        Reject foreign imports and strip Qt plug-in injection controls.
+        Reject foreign imports, strip loader controls, pin find_library.
 
         :return: None.
         :rtype: None
         """
 
+        from ctypes.macholib import dyld
+        from ctypes.util import find_library
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             plugins = root / "PySide6/qt-plugins"
             plugins.mkdir(parents=True)
+            planted = root / "lib"
+            planted.mkdir()
+            (planted / "libSecurity.dylib").write_bytes(b"")
             with (
                 patch.object(
                     production_runtime.sys, "executable", str(root / "app")
@@ -1959,10 +2053,30 @@ class ProductionBuildTests(unittest.TestCase):
                     },
                 ),
                 patch.object(QCoreApplication, "setLibraryPaths") as setter,
+                patch.object(production_runtime.os, "chdir") as chdir,
+                patch.object(
+                    dyld,
+                    "DEFAULT_LIBRARY_FALLBACK",
+                    [str(planted), "/usr/lib"],
+                ),
+                patch.object(
+                    dyld,
+                    "DEFAULT_FRAMEWORK_FALLBACK",
+                    [str(root), "/System/Library/Frameworks"],
+                ),
             ):
                 production_runtime.sys.modules.pop("site", None)
+                self.assertEqual(
+                    find_library("Security"),
+                    str(planted / "libSecurity.dylib"),
+                )
                 production_runtime.configure()
                 setter.assert_called_once_with([str(plugins)])
+                chdir.assert_called_once_with("/")
+                self.assertEqual(
+                    find_library("Security"),
+                    "/System/Library/Frameworks/Security.framework/Security",
+                )
                 environment = production_runtime.os.environ
                 self.assertNotIn("QT_PLUGIN_PATH", environment)
                 self.assertNotIn("QT_QPA_PLATFORM_PLUGIN_PATH", environment)

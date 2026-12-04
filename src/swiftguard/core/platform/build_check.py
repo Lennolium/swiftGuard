@@ -86,6 +86,7 @@ def verify() -> int:
         "core.platform.helper_signing",
         "LocalAuthentication",
         "keyring.backends.macOS",
+        "keyring.backends.macOS.api",
         "cryptography.fernet",
         "PySide6.QtWidgets",
         "PySide6.QtSvg",

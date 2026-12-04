@@ -22,6 +22,7 @@ __status__ = "Development"
 import base64
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -30,7 +31,11 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from core.exceptions import ConfigurationIntegrityError
+from core.exceptions import (
+    ConfigurationIntegrityError,
+    ConfigurationMissingError,
+    configuration_emergency_reason,
+)
 from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.protection.monitor import usb_devices
 from core.storage.keys import configuration_fernet_key
@@ -41,11 +46,19 @@ from core.storage.preferences import (
 )
 from core.storage.settings import (
     CONFIGURATION_ACCOUNT,
+    PENDING_ANCHOR_PREFIX,
     ConfigurationStore,
     SettingsTransferError,
+    pending_anchor,
     read_settings,
 )
 from tests.core.protection.test_monitor import snapshot
+
+FIRST_WRITES = [
+    ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+    ("swiftGuard-key", CONFIGURATION_ACCOUNT),
+    ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+]
 
 
 class MemoryPasswords:
@@ -63,6 +76,7 @@ class MemoryPasswords:
 
         self.values: dict[tuple[str, str], str] = {}
         self.writes: list[tuple[str, str]] = []
+        self.fail_at: int | None = None
 
     def get_password(self, service: str, username: str) -> str | None:
         """
@@ -90,9 +104,12 @@ class MemoryPasswords:
         :type password: str
         :return: None.
         :rtype: None
+        :raises SettingsTransferError: At the selected write position.
         """
 
         self.writes.append((service, username))
+        if len(self.writes) == self.fail_at:
+            raise SettingsTransferError("fixture interruption")
         self.values[service, username] = password
 
 
@@ -517,33 +534,137 @@ class ConfigurationStoreTests(unittest.TestCase):
         store.update(sensors={**store.preferences.sensors, "USB": False})
         restored = self.store()
         self.assertFalse(restored.preferences.sensors["USB"])
-        self.assertEqual(
-            self.passwords.writes,
-            [
-                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
-                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
-            ],
-        )
+        self.assertEqual(self.passwords.writes, FIRST_WRITES)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
 
-    def test_prepare_root_key_only_for_new_installation(self) -> None:
+    def test_initialize_publishes_defaults_once(self) -> None:
         """
-        Provision the root slot before the first history write.
+        Anchor first-start defaults before the history key is used.
 
         :return: None.
         :rtype: None
         """
 
         store = self.store()
-        store.prepare_storage_key()
-        self.assertEqual(
-            self.passwords.writes,
-            [("swiftGuard-key", CONFIGURATION_ACCOUNT)],
-        )
+        store.initialize()
+        self.assertEqual(self.passwords.writes, FIRST_WRITES)
+        self.assertTrue(store.created)
+        self.assertFalse(store.pending)
         self.assertEqual(len(store.history_key), 32)
-        store.prepare_storage_key()
-        self.assertEqual(len(self.passwords.writes), 1)
+        store.initialize()
+        reopened = self.store()
+        reopened.initialize()
+        self.assertEqual(self.passwords.writes, FIRST_WRITES)
+        self.assertFalse(reopened.created)
+        self.assertEqual(reopened.history_key, store.history_key)
+        self.assertEqual(
+            reopened.preferences,
+            replace(Preferences(), armed=False, setup_completed=False),
+        )
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        self.assertFalse(store.created)
+
+    def test_interrupted_first_start_resumes_without_emergency(
+        self,
+    ) -> None:
+        """
+        Resume each first-start interruption with the committed root.
+
+        :return: None.
+        :rtype: None
+        """
+
+        position = {"anchor": 1, "root": 2, "digest": 3}
+        for step in ("anchor", "root", "publish", "digest"):
+            with self.subTest(step=step):
+                self.passwords = MemoryPasswords()
+                self.passwords.fail_at = position.get(step)
+                self.path.unlink(missing_ok=True)
+                with (
+                    patch(
+                        "core.storage.settings.os.link",
+                        side_effect=(
+                            OSError("fixture interruption")
+                            if step == "publish"
+                            else os.link
+                        ),
+                    ),
+                    self.assertRaises((SettingsTransferError, OSError)),
+                ):
+                    self.store().initialize()
+                self.passwords.fail_at = None
+                root = self.passwords.get_password(
+                    "swiftGuard-key", CONFIGURATION_ACCOUNT
+                )
+                self.assertEqual(self.path.exists(), step == "digest")
+                resumed = self.store()
+                self.assertEqual(resumed.pending, step != "anchor")
+                resumed.initialize()
+                self.assertFalse(resumed.pending)
+                self.assertTrue(resumed.created)
+                if root is not None:
+                    self.assertEqual(resumed.key, root)
+                reopened = self.store()
+                self.assertEqual(
+                    reopened.preferences,
+                    replace(Preferences(), armed=False, setup_completed=False),
+                )
+                self.assertFalse(
+                    list(self.path.parent.glob(".configuration-*"))
+                )
+
+    def test_pending_anchor_requires_matching_root(self) -> None:
+        """
+        Keep forged pending state and missing files fail-closed.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        ciphertext = self.path.read_bytes()
+        entry = ("swiftGuard-hash", CONFIGURATION_ACCOUNT)
+        root = self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT]
+        other = Fernet.generate_key().decode("ascii")
+        for anchor in (
+            pending_anchor(other),
+            PENDING_ANCHOR_PREFIX,
+            PENDING_ANCHOR_PREFIX + "ä",
+        ):
+            with self.subTest(anchor=anchor):
+                self.passwords.values[entry] = anchor
+                with self.assertRaises(ConfigurationIntegrityError) as caught:
+                    self.store()
+                self.assertEqual(
+                    configuration_emergency_reason(caught.exception), "hash"
+                )
+                self.path.rename(self.path.with_suffix(".saved"))
+                with self.assertRaises(ConfigurationMissingError) as missing:
+                    self.store()
+                self.assertEqual(
+                    configuration_emergency_reason(missing.exception),
+                    "missing",
+                )
+                self.path.with_suffix(".saved").rename(self.path)
+        self.passwords.values[entry] = pending_anchor(root)
+        self.path.write_bytes(
+            Fernet(configuration_fernet_key(other)).encrypt(b"{}")
+        )
+        with self.assertRaises(SettingsTransferError) as foreign:
+            self.store()
+        self.assertIsNone(configuration_emergency_reason(foreign.exception))
+        self.passwords.values.pop(("swiftGuard-key", CONFIGURATION_ACCOUNT))
+        self.path.write_bytes(ciphertext)
+        with self.assertRaises(SettingsTransferError) as keyless:
+            self.store()
+        self.assertIsNone(configuration_emergency_reason(keyless.exception))
+        self.assertEqual(self.path.read_bytes(), ciphertext)
+        self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT] = "bad"
+        with self.assertRaises(SettingsTransferError):
+            self.store()
 
     def test_storage_keys_are_separate_and_stable_across_reopen(self) -> None:
         """
@@ -554,7 +675,7 @@ class ConfigurationStoreTests(unittest.TestCase):
         """
 
         store = self.store()
-        store.prepare_storage_key()
+        store.initialize()
         root = self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT]
         history_key = store.history_key
         config_key = configuration_fernet_key(root)
@@ -887,13 +1008,7 @@ class ConfigurationStoreTests(unittest.TestCase):
                 ).hexdigest()
                 with self.assertRaises(SettingsTransferError):
                     self.store()
-        self.assertEqual(
-            self.passwords.writes,
-            [
-                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
-                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
-            ],
-        )
+        self.assertEqual(self.passwords.writes, FIRST_WRITES)
         self.assertNotEqual(self.path.read_bytes(), ciphertext)
 
     def test_bad_anchor_is_detected_before_decryption(self) -> None:
@@ -927,13 +1042,7 @@ class ConfigurationStoreTests(unittest.TestCase):
         self.path.unlink()
         with self.assertRaises(SettingsTransferError):
             self.store()
-        self.assertEqual(
-            self.passwords.writes,
-            [
-                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
-                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
-            ],
-        )
+        self.assertEqual(self.passwords.writes, FIRST_WRITES)
 
     def test_competing_writers_and_deleted_configuration_fail_closed(
         self,

@@ -581,6 +581,11 @@ paths and any already-compromised app process become especially important.
 The compiled app must exclude untrusted Python/Qt paths and user customization.
 Root ownership and full static nested signature checks protect the installed
 bundle; they do not prove which external libraries an app may choose to load.
+The app signature therefore embeds a Library Load Constraint that allows only
+the CDHashes of the bundled libraries and plug-ins besides macOS's own
+libraries (see the [build reference](../../docs/reference/BUILD-REFERENCE.md)).
+The helper does not check this constraint itself; it is part of the signed
+app whose exact CDHash the helper pins.
 The helper's own profile **never** accepts the app exception. The profile name
 is mandatory and fixed, not a configurable permission to select other weaker
 profiles. A successful static signature check alone does not establish that
