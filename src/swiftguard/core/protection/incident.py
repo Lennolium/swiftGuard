@@ -54,6 +54,7 @@ Operation = Literal[
     "toggle_protection",
     "pause",
     "hotkey_pause",
+    "sensor",
 ]
 Phase = Literal["idle", "countdown", "expired", "defused", "acknowledged"]
 Transition = Literal["started", "expired", "defused"]
@@ -125,6 +126,7 @@ class IncidentLifecycle(QObject):
     shutdown_authorized = Signal()
     access_authorized = Signal()
     protection_toggle_authorized = Signal()
+    sensor_change_authorized = Signal()
 
     def __init__(
         self,
@@ -408,7 +410,7 @@ class IncidentLifecycle(QObject):
             return (
                 operation == "defuse" or self.outcome == "critical"
             ) and self._authentication_required(False)
-        if operation in ("pause", "hotkey_pause"):
+        if operation in ("pause", "hotkey_pause", "sensor"):
             return self._authentication_required(False) or (
                 operation == "hotkey_pause"
                 and self._authentication_required(True)
@@ -463,6 +465,10 @@ class IncidentLifecycle(QObject):
                 "swiftGuard", "Authenticate to pause protection."
             )
             if operation in ("pause", "hotkey_pause")
+            else QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authenticate to change sensor monitoring."
+            )
+            if operation == "sensor"
             else QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authenticate to change protection."
             )
@@ -556,6 +562,8 @@ class IncidentLifecycle(QObject):
             self.access_authorized.emit()
         elif operation in ("toggle_protection", "pause", "hotkey_pause"):
             self.protection_toggle_authorized.emit()
+        elif operation == "sensor":
+            self.sensor_change_authorized.emit()
         elif operation == "acknowledge":
             self.phase = "acknowledged"
             self.acknowledged_at = datetime.now()

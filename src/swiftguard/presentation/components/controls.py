@@ -1211,7 +1211,10 @@ class TimeRing(QWidget):
         """
 
         theme = THEMES[self.controller.theme]
-        high_contrast = self.controller.theme == "high_contrast"
+        high_contrast = self.controller.theme in (
+            "high_contrast",
+            "high_contrast_dark",
+        )
         if high_contrast:
             p.setPen(
                 QPen(
@@ -1224,7 +1227,7 @@ class TimeRing(QWidget):
             p.drawArc(rect, 90 * 16, -360 * 16)
         p.setPen(
             QPen(
-                QColor("#ffffff" if high_contrast else theme.line),
+                QColor(theme.background if high_contrast else theme.line),
                 7,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -1234,11 +1237,7 @@ class TimeRing(QWidget):
         arc = QPen(
             QColor(color), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
         )
-        if (
-            self.editable
-            and self.value > 0
-            and self.controller.theme != "high_contrast"
-        ):
+        if self.editable and self.value > 0 and not high_contrast:
             gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
             colors = (
                 theme.highlight_gradient

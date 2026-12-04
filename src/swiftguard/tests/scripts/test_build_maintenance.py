@@ -15,6 +15,9 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 import os
+import plistlib
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +26,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import build_production
+from scripts.release_metadata import read_metadata
 from tests import PROJECT_ROOT
 
 
@@ -131,6 +135,66 @@ class NativeMaintenanceTests(unittest.TestCase):
         )
         self.assertIn("fixed paths; administrator approval", result.stdout)
         self.assertIn("start, stop, restart, uninstall", result.stdout)
+
+    def test_embedded_metadata_survives_signing(self) -> None:
+        """
+        Inspect the actual signed Mach-O without running maintenance.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory) / "swiftguard-maintenance"
+            shutil.copy2(self.tool, tool)
+            subprocess.run(
+                ["/usr/bin/codesign", "--force", "--sign", "-", str(tool)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["/usr/bin/codesign", "--verify", "--strict", str(tool)],
+                check=True,
+                capture_output=True,
+            )
+            result = subprocess.run(
+                ["/usr/bin/otool", "-l", str(tool)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            sections = re.findall(
+                r"sectname __info_plist\s+segname __TEXT\s+"
+                r"addr 0x[0-9a-fA-F]+\s+size (0x[0-9a-fA-F]+)\s+"
+                r"offset ([0-9]+)",
+                result.stdout,
+            )
+            self.assertEqual(len(sections), 1)
+            size, offset = sections[0]
+            with tool.open("rb") as stream:
+                stream.seek(int(offset))
+                info = plistlib.loads(stream.read(int(size, 16)))
+            metadata = read_metadata(PROJECT_ROOT)
+            self.assertEqual(
+                info,
+                {
+                    "CFBundleIdentifier": (
+                        "dev.lennolium.swiftguard.maintenance"
+                    ),
+                    "CFBundleName": "swiftguard-maintenance",
+                    "CFBundleDisplayName": "swiftguard-maintenance",
+                    "CFBundleExecutable": "swiftguard-maintenance",
+                    "CFBundleInfoDictionaryVersion": "6.0",
+                    "LSMinimumSystemVersion": "14.0",
+                    "CFBundleShortVersionString": metadata.version,
+                    "CFBundleVersion": metadata.build,
+                    "NSHumanReadableCopyright": (
+                        "Copyright (c) Lennart Haack. "
+                        "Licensed under the GNU General Public License v3.0 "
+                        "(GPLv3)."
+                    ),
+                },
+            )
 
     def test_cleanup_never_follows_links_outside_exact_target(self) -> None:
         """

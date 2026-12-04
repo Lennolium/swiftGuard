@@ -358,8 +358,8 @@ checks: it makes no network request and valid syntax does not prove a mailbox
 exists.
 
 The Security section offers opt-in authentication to defuse an incident,
-using native system authentication where available. Its preference persists
-encrypted and follows language changes; see Native defusal authentication. The
+pause protection or change sensors, and a separate option for opening and quitting. These
+preferences persist encrypted and follow language changes; see Native defusal authentication. The
 subordinate Touch ID checkbox is disabled until authentication is enabled and
 the native adapter reports availability and enrollment. Disabled options are
 visually dimmed. LocalAuthentication owns password and biometric entry; neither

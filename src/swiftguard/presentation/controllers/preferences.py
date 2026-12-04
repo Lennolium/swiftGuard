@@ -349,6 +349,9 @@ class PreferencesController(QObject):
             window.require_access_auth.isChecked(),
             window.allow_touch_id.isChecked(),
         )
+        if window.model.incidents.authentication_pending:
+            self._set_authentication_controls(previous)
+            return
         relaxing = (
             (previous[0] and not requested[0])
             or (previous[1] and not requested[1])

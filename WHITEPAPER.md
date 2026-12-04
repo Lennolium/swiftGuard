@@ -7,16 +7,17 @@
 > observation, incident decisions and privileged execution; none replaces
 > macOS encryption or physical access control.
 
-This paper covers the redesigned macOS application and Rust helper in this
-source tree, not the legacy application. It describes implemented behavior
+This paper covers the macOS application and Rust helper in this
+source tree. It describes implemented behavior
 and its limits, not a security certification or
 a promise that every attack will be detected or stopped.
 
 **Audience:** Mac users assessing the protection they can expect, administrators
 reviewing helper permissions, and developers maintaining the response pipeline.
 
-**Reviewed source:** `05f8b1861466e84b5cb374ebee3140fd97c7ec9b` ·
-[version `1.0.0`, build `2026.39`](src/swiftguard/release-metadata.json).
+**Source version:** [version `1.0.0`, build `2026.39`](src/swiftguard/release-metadata.json).
+The original review covered commit `05f8b1861466e84b5cb374ebee3140fd97c7ec9b`;
+subsequent changes are reflected where described below.
 
 The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
 [build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
@@ -223,27 +224,23 @@ The GUI, observation adapters and incident logic share one process. The SMTP wor
 **Production helper: who authorizes and executes a request.** The app below is the same process as above. The dotted arrow is administrator-approved provisioning, not a step repeated for every incident.
 
 ```mermaid
-flowchart TB
+flowchart LR
     accTitle: Production helper trust and execution privileges
+    installer["Native installer<br/>(administrator / root)"]
+    trust[("Production trust record<br/>and enrollment permit<br/>(root-controlled)")]
     app["swiftGuard app<br/>(logged-in user)"]
-    subgraph root["Administrator-controlled / root"]
-        installer["Native installer"]
-        trust[("Production trust record<br/>and enrollment permit")]
-        helper["launchd helper"]
-        state[("Enrolled public key<br/>and replay journal")]
-        power["Fixed sleep or<br/>shutdown command"]
-        installer -.->|provisions| trust
-        trust -->|read and validate| helper
-        helper <--> state
-        helper -->|submit| power
-    end
-    subgraph account["Verified user's credentials"]
-        worker["Filesystem worker"]
-        files[("Eligible files")]
-        worker -->|check or modify| files
-    end
+    helper["launchd helper<br/>(root)"]
+    state[("Enrolled public key<br/>and replay journal<br/>(root-controlled)")]
+    power["Fixed sleep or<br/>shutdown command<br/>(root)"]
+    worker["Filesystem worker<br/>(verified user credentials)"]
+    files[("Eligible files")]
+    installer -.->|provisions| trust
+    trust -->|read and validate| helper
     app <-->|local Unix socket| helper
+    helper <--> state
+    helper -->|submit| power
     helper -->|drop groups, GID and UID before exec| worker
+    worker -->|check or modify| files
 ```
 
 The app verifies the helper; the helper verifies the app and its signed requests. Replies travel over the same socket but are not separately signed. The installer provisions trust and, when needed, a one-time enrollment permit. The helper uses that permit to enroll the public key; it reserves mutation IDs in the journal before dispatch. Power commands run from the root service. File checks and shredding run in the worker **after** it drops privileges.
@@ -434,7 +431,7 @@ remain outside this timer's guarantees.
 
 ### Authenticating the person at the Mac
 
-Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
+Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. The defusal setting also requires authentication to pause protection or change sensor monitoring. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
 
 ### Local action sequencing
 
@@ -786,13 +783,9 @@ with executable/display name `swiftGuardhelper` in its signed Mach-O Info.plist.
 Bundle identifier and launchd label remain `dev.lennolium.swiftguardhelper`.
 The extensionless filename avoids the observed hiding of the final filename
 component in privacy settings; embedded metadata alone was insufficient.
-Production installers retire the previous fixed reverse-domain-named binary
-only after validation and service shutdown, through protected staging.
-Journal and enrollment remain unchanged. The new client, trust record and
-daemon all require the new path, without a legacy authentication fallback.
-Uninstallation targets the new installed helper via the same fixed constant.
-This migration requires a matching app/helper release and may require renewed
-manual Full Disk Access approval. No TCC state is automatically changed;
+The client, trust record and daemon use this fixed path. Install matching app
+and helper releases; uninstallation targets the same fixed path. Full Disk
+Access may require manual approval. No TCC state is automatically changed;
 neither the metadata nor its displayed name establishes access.
 
 **Evidence:** [client transport](src/swiftguard/core/platform/helper_client.py), [peer verification](src/swiftguard/core/platform/helper_identity.py), [client signing](src/swiftguard/core/platform/helper_signing.py), Rust [trust record](src/swiftguardhelper/src/trust.rs), [identity](src/swiftguardhelper/src/identity.rs), [enrollment and signatures](src/swiftguardhelper/src/signing.rs), [server dispatch](src/swiftguardhelper/src/server.rs), [journal](src/swiftguardhelper/src/journal.rs) and [helper operations guide](src/swiftguardhelper/README.md).
@@ -1063,7 +1056,12 @@ for the distinction between investigating an inconsistency and deliberately
 discarding configuration.
 
 History is intentionally a different class of data. The bounded writer queue
-can report a storage warning without delaying a response. Shutdown attempts
+reports a storage warning without delaying a response. If persistent history
+fails at startup or during monitoring, the app also displays an integrity
+warning and, in production, requests one fixed `HIBERNATE` through the
+authenticated helper. That command requests `pmset sleepnow`; it does not
+guarantee disk-only hibernation or a completed transition. Development and
+nonmonitoring sessions do not send this request. Shutdown attempts
 to drain the queue for a bounded time; a crash can lose pending writes.
 Persisted unresolved incidents can be marked interrupted rather than resumed.
 Editing history cannot legitimately create a device approval. FileVault

@@ -43,8 +43,10 @@ ad hoc; it cannot authenticate as a production app.
 
 The helper's embedded `CFBundleShortVersionString`, `CFBundleVersion` and
 `--version` output use the same `release-metadata.json` version/build as the
-app, not the independent Cargo crate version. Changing `--version` for a
-release therefore updates both artifacts before signing.
+app, not the independent Cargo crate version. The native maintenance tool
+also embeds its own identifier, executable name, copyright and the shared
+version/build before signing. These metadata describe the executable; they
+do not replace code-signing or identity checks.
 
 The certificate expires on **2031-11-18 at 09:02:43 UTC**. Its private key
 is in the build user's login Keychain, with `/usr/bin/codesign` as the allowed
@@ -687,9 +689,8 @@ prompt. Installer has English and German welcome/completion pages.
 Python, Terminal, Xcode, Cargo and runtime developer tools are not required.
 Open **swiftGuard** in Finder → Applications afterward. This is a fixed
 symbolic link to the root-protected canonical app, not another executable
-launcher. An existing app directory at exactly `/Applications/swiftGuard.app`,
-including legacy version 0.0.2, is replaced as disclosed on the welcome page;
-legacy settings are not migrated. The old directory is moved into a private
+launcher. An existing app directory at exactly `/Applications/swiftGuard.app` is
+replaced as disclosed on the welcome page. The directory is moved into a private
 replacement stage without executing its contents. After successful service
 registration it is removed with bounded descriptor-relative traversal that
 does not follow symbolic links or cross filesystems. Unexpected files or

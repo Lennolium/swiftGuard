@@ -408,7 +408,9 @@ def prepare_bundle(
     )
 
 
-def build_maintenance(bundle: Path, work: Path) -> None:
+def build_maintenance(
+    bundle: Path, work: Path, metadata: ReleaseMetadata | None = None
+) -> None:
     """
     Compile the fixed-operation native tool before bundle signing.
 
@@ -416,10 +418,13 @@ def build_maintenance(bundle: Path, work: Path) -> None:
     :type bundle: pathlib.Path
     :param work: Isolated release work directory.
     :type work: pathlib.Path
+    :param metadata: Shared release identity, read centrally if omitted.
+    :type metadata: ReleaseMetadata or None
     :return: None.
     :rtype: None
     """
 
+    metadata = metadata or read_metadata(ROOT)
     installer = (ROOT / "deployment/pkg/Install.swift").read_text("utf-8")
     marker = "\ndo {\n    let arguments = Array(CommandLine.arguments"
     if installer.count(marker) != 1:
@@ -433,6 +438,26 @@ def build_maintenance(bundle: Path, work: Path) -> None:
     )
     target = bundle / "Contents/Resources/swiftguard-maintenance"
     target.parent.mkdir(parents=True, exist_ok=True)
+    plist = work / "Maintenance-Info.plist"
+    plist.write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleIdentifier": f"{IDENTIFIER}.maintenance",
+                "CFBundleName": "swiftguard-maintenance",
+                "CFBundleDisplayName": "swiftguard-maintenance",
+                "CFBundleExecutable": "swiftguard-maintenance",
+                "CFBundleInfoDictionaryVersion": "6.0",
+                "LSMinimumSystemVersion": "14.0",
+                "CFBundleShortVersionString": metadata.version,
+                "CFBundleVersion": metadata.build,
+                "NSHumanReadableCopyright": (
+                    "Copyright (c) Lennart Haack. "
+                    "Licensed under the GNU General Public License v3.0 "
+                    "(GPLv3)."
+                ),
+            }
+        )
+    )
     run(
         [
             "/usr/bin/xcrun",
@@ -440,6 +465,14 @@ def build_maintenance(bundle: Path, work: Path) -> None:
             "-O",
             "-target",
             platform.machine() + "-apple-macosx14.0",
+            "-Xlinker",
+            "-sectcreate",
+            "-Xlinker",
+            "__TEXT",
+            "-Xlinker",
+            "__info_plist",
+            "-Xlinker",
+            str(plist),
             str(source),
             "-o",
             str(target),
@@ -1782,7 +1815,7 @@ def _compile_release_bundle(
     progress(
         machine, "Building the native maintenance tool and signing the app"
     )
-    build_maintenance(bundle, work)
+    build_maintenance(bundle, work, metadata)
     prepare_bundle(bundle, metadata)
     return helper, bundle, helper_cdhash
 
