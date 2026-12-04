@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import json
@@ -53,7 +53,8 @@ class ReleaseMetadataTests(unittest.TestCase):
 
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name) / "src/swiftguard"
+        self.root.mkdir(parents=True)
         (self.root / "release-metadata.json").write_text(
             json.dumps(
                 {"version": "1.0.0", "build": "2026.9", "date": "2026-01-01"}
@@ -104,6 +105,61 @@ class ReleaseMetadataTests(unittest.TestCase):
         )
         self.assertEqual(next_arm.build, "2026.11")
         self.assertEqual(next_arm.version, "1.2.3")
+
+    def test_helper_headers_share_the_release_identity(self) -> None:
+        """
+        Synchronize helper scripts and tests, excluding Cargo outputs.
+
+        :return: None.
+        :rtype: None
+        """
+
+        helper = self.root.parent / "swiftguardhelper"
+        sources = [
+            helper / "client.py",
+            helper / "scripts/install_production.py",
+            helper / "tests/client_test.py",
+        ]
+        excluded = helper / "target/generated.py"
+        for path in [*sources, excluded]:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.header)
+        metadata = prepare_metadata(
+            self.root, None, "arm64", date(2026, 12, 4)
+        )
+        for path in sources:
+            self.assertEqual(path.read_text(), self.source.read_text())
+        self.assertEqual(excluded.read_text(), self.header)
+        verify_metadata_headers(self.root, metadata)
+        sources[0].write_text(self.header)
+        with self.assertRaisesRegex(
+            ValueError, "Inconsistent release metadata"
+        ):
+            verify_metadata_headers(self.root, metadata)
+
+    def test_invalid_helper_headers_prevent_app_updates(self) -> None:
+        """
+        Validate helper sources before writing any app metadata.
+
+        :return: None.
+        :rtype: None
+        """
+
+        helper = self.root.parent / "swiftguardhelper"
+        helper.mkdir()
+        source = helper / "client.py"
+        source.write_text("def incomplete(\n")
+        previous = read_metadata(self.root)
+        with self.assertRaises(SyntaxError):
+            prepare_metadata(self.root, None, "arm64", date(2026, 12, 4))
+        self.assertEqual(read_metadata(self.root), previous)
+        self.assertEqual(self.source.read_text(), self.header)
+        source.unlink()
+        source.symlink_to(self.source)
+        with self.assertRaisesRegex(ValueError, "Symlink"):
+            prepare_metadata(self.root, None, "arm64", date(2026, 12, 4))
+        self.assertEqual(read_metadata(self.root), previous)
+        self.assertEqual(self.source.read_text(), self.header)
 
     def test_year_rollover_and_intel_do_not_allocate_twice(self) -> None:
         """

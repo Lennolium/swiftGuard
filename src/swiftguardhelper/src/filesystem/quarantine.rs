@@ -48,7 +48,7 @@ impl Quarantine {
         let mut quarantine = Self::create(node, uid)?;
         if let Err(error) = quarantine.move_item(node) {
             if quarantine.recover().is_err() {
-                logging::event("quarantine_recovery_failed");
+                logging::error("quarantine_recovery_failed");
                 return Err(Error::Unknown);
             }
             return Err(error);
@@ -92,7 +92,7 @@ impl Quarantine {
             0,
         )?;
         if !same(&node.original, &claimed.metadata()?) {
-            logging::event("quarantine_identity_changed_recovery_required");
+            logging::error("quarantine_identity_changed_recovery_required");
             return Err(Error::Unknown);
         }
         node.parent = self.directory.try_clone()?;
@@ -168,7 +168,7 @@ impl Drop for Quarantine {
     /// Attempt recovery on scope exit and log conflicts requiring intervention.
     fn drop(&mut self) {
         if self.active && self.recover().is_err() {
-            logging::event("quarantine_recovery_failed_recovery_required");
+            logging::error("quarantine_recovery_failed_recovery_required");
         }
     }
 }

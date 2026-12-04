@@ -34,6 +34,9 @@ checkout is required to build; missing or invalid metadata aborts compilation.
 The release builder allocates that metadata before compiling the helper, so
 app and helper share the same version and build on both architectures. Cargo
 tracks metadata changes and rebuilds the embedded plist when they change.
+The release allocator also synchronizes version/build/date headers in the
+helper's Python client, installer scripts and tests. Existing-metadata builds
+verify these headers without allocating a new identity.
 The Cargo package version describes the Rust crate, not the app release.
 `LOGIN`, `STATUS` and `VERSION` report the shared release `version` and `build`,
 not the Cargo package version. The app rejects live connections whose LOGIN
@@ -539,6 +542,36 @@ request, but is not read by the installer.
 `deployment/dev.lennolium.swiftguardhelper.plist` is the production
 `--serve` profile. The native installer generates its own fixed production
 plist rather than trusting a release-supplied launchd template.
+
+### Logs and diagnostics
+
+The helper has no log file. It writes sanitized event codes through
+`syslog(3)` with the identifier `swiftguardhelper`; macOS stores them in the
+unified log. launchd discards the helper's stderr, and the filesystem worker
+runs with stderr closed, so the unified log is the only record of a service
+failure. A root daemon writing its own file would also need a root-owned log
+directory, rotation and protection against symlink and disk-filling abuse.
+The unified log already provides that, plus a retention quota and records
+that local users cannot edit.
+
+Recorded events include `ready` with version, build, mode and identity
+profile; `stopping` and `stopped`; every mutating request with its outcome and
+request ID; request failures with error code and phase; fatal startup errors;
+quarantine recovery problems; and panics. A panic record names only the thread
+and source location, never the panic message, because it can contain paths.
+Paths, file names, payloads, keys and signatures are never logged.
+
+Read the last day of helper events, including those from the worker:
+
+```sh
+log show --last 1d --style compact --predicate 'process == "swiftGuardhelper"'
+```
+
+Failures use error priority and panics critical priority in syslog, but
+macOS currently files all of them under its `Default` type, so filter by
+message text rather than `messageType`. Timing diagnostics use debug priority
+and are not retained by default; watch them live with
+`log stream --level debug --predicate 'process == "swiftGuardhelper"'`.
 
 ### Explicit production installation of a local pinned build
 

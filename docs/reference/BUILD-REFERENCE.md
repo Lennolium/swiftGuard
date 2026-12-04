@@ -105,7 +105,7 @@ python3.15 -m venv .venv-python315
 # Set the application version for both architectures:
 ../../build.command --version 1.2.3
 # Use an explicit build number instead of incrementing:
-../../build.command --build 2026.39
+../../build.command --build 2026.40
 # Rebuild the saved version, build and date without changing metadata:
 ../../build.command --use-existing-metadata
 # Optional custom Intel venv destination:
@@ -241,6 +241,34 @@ For example, to allocate version `1.2.3` from `src/swiftguard/`:
 This modifies `release-metadata.json` and first-party version headers. Review
 and commit those changes along with the changelog; do not run it twice for the
 same release. The release workflow creates the version tag after its checks.
+
+#### Prepared release: 1.0.0
+
+The next release is prepared as **1.0.0, build 2026.40, dated 2026-12-04**.
+It is not published. GitHub's latest published version is still the separate
+legacy `v0.0.2`. Do not change or reuse that tag for the redesign.
+
+The `release` environment already has the four required secret names,
+reviewer approval and a deployment restriction to `main`. Their presence
+does not verify that the signing keys or passwords work on the runners.
+
+Before publishing:
+
+- Review and commit the prepared metadata, source headers, logging changes
+  and `CHANGELOG.md`, then merge the reviewed branch into `main`.
+- Let CI finish successfully on that exact commit. Do not copy badge snapshots
+  or package sizes from an older build as evidence of its results.
+- Dispatch `Draft signed release` on `main` with version `1.0.0` and approve
+  the environment requests. It reuses the committed build number.
+- Check both packages, embedded app/helper/maintenance versions, signatures,
+  combined checksums and installation behavior before publishing the draft.
+- Remove the preparation notice in the changelog when publication is ready;
+  keep its date aligned with the prepared metadata. If another build is
+  allocated first, update this release entry and checklist to match it.
+
+For a local rebuild of this identity, use
+`./build.command --use-existing-metadata` from the repository root.
+The default ARM build would allocate another build number.
 
 When `.venv-python315` is absent, `build.command` uses an installed
 `python3.15` to create it and installs `requirements-build.txt`. With source
@@ -446,8 +474,9 @@ committed identity with `--use-existing-metadata`.
 Numbers are allocated before compilation, so failed build attempts can leave
 gaps. Do not run multiple release builds concurrently in the same source tree.
 The builder synchronizes the existing version/build/date headers in first-party
-Python sources and tests, excluding generated resources, dependencies and old
-artifacts. Those headers are metadata assignments immediately after the module
+app and helper Python sources, scripts and tests, excluding generated resources,
+dependencies and old artifacts. Both allocation and existing-metadata checks
+cover the helper headers. Those headers are metadata assignments after the module
 docstring, not text replacements inside documentation or examples.
 The same values feed the runtime/About display, compiled app, bundle metadata
 and development bundle. PKG version metadata comes from its actual app bundle.

@@ -11,11 +11,12 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
+import io
 import os
 import signal
 import subprocess
@@ -23,9 +24,11 @@ import sys
 import threading
 import unittest
 from argparse import Namespace
+from contextlib import redirect_stderr
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
+from PySide6.QtCore import qWarning
 from PySide6.QtWidgets import QApplication
 
 from presentation.app.application import run_application, show_filevault_status
@@ -324,6 +327,30 @@ with (
             finally:
                 runtime.restore()
         self.assertIs(threading.excepthook, previous)
+
+    def test_qt_diagnostics_are_logged_until_hooks_restore(self) -> None:
+        """
+        Keep Qt warnings in the application log while the app runs.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with patch("presentation.app.runtime.signal.signal"):
+            runtime = RuntimeLifecycle(self.app, Mock())
+            try:
+                with self.assertLogs("qt", "WARNING") as logs:
+                    qWarning("fixture qt warning")
+                self.assertEqual(
+                    logs.output, ["WARNING:qt:default: fixture qt warning"]
+                )
+            finally:
+                runtime.restore()
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertNoLogs("qt"),
+        ):
+            qWarning("fixture qt warning after restore")
 
     def test_real_qt_callback_failure_shows_report_then_exits(self) -> None:
         """
