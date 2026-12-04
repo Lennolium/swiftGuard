@@ -74,6 +74,55 @@ class CodacySarifTests(unittest.TestCase):
     Preserve findings while combining and partitioning scanner runs.
     """
 
+    def test_codacy_rule_index_sentinel_preserves_findings(self) -> None:
+        """
+        Replace Codacy's absent-rule index with its existing rule ID.
+
+        :return: None.
+        :rtype: None
+        """
+
+        run = fixture("Scanner", ["test.py"])
+        result = json_object(json_array(run["results"])[0])
+        result["ruleIndex"] = -1
+        original = copy.deepcopy(run)
+        prepared = prepare({"version": "2.1.0", "runs": [run]})
+        output = json_object(json_array(prepared["runs"])[0])
+        finding = json_object(json_array(output["results"])[0])
+        expected = copy.deepcopy(result)
+        del expected["ruleIndex"]
+        json_object(expected["partialFingerprints"]).pop(
+            "primaryLocationLineHash"
+        )
+        self.assertEqual(finding, expected)
+        self.assertEqual(run, original)
+
+    def test_invalid_rule_references_are_rejected(self) -> None:
+        """
+        Reject indices without rule descriptors or a usable rule ID.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for index in (True, False, None, "-1", -1.0, -2, 0, 1):
+            with self.subTest(index=index):
+                run = fixture("Scanner", ["test.py"])
+                json_object(json_array(run["results"])[0])["ruleIndex"] = index
+                with self.assertRaises(ValueError):
+                    prepare({"version": "2.1.0", "runs": [run]})
+        for rule_id in (None, ""):
+            with self.subTest(rule_id=rule_id):
+                run = fixture("Scanner", ["test.py"])
+                result = json_object(json_array(run["results"])[0])
+                result["ruleIndex"] = -1
+                if rule_id is None:
+                    del result["ruleId"]
+                else:
+                    result["ruleId"] = rule_id
+                with self.assertRaises(ValueError):
+                    prepare({"version": "2.1.0", "runs": [run]})
+
     def test_runs_are_stable_and_references_are_valid(self) -> None:
         """
         Preserve findings and categories even when input order changes.
