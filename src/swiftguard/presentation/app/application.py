@@ -20,6 +20,7 @@ import argparse
 import logging
 import platform
 import sys
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QRect, qVersion
@@ -186,10 +187,16 @@ def main() -> int:
     try:
         return run_application(app, args, data_directory)
     except OSError as error:
-        print(
-            f"Application startup failed: {type(error).__name__}",
-            file=sys.stderr,
+        locations = "".join(
+            f"  {frame.filename}:{frame.lineno} in {frame.name}\n"
+            for frame in traceback.extract_tb(error.__traceback__)
         )
+        diagnostic = (
+            f"Application startup failed: {type(error).__name__} "
+            f"errno={error.errno}\n{locations}"
+        )
+        logging.getLogger(__name__).critical(diagnostic)
+        print(diagnostic, file=sys.stderr)
         preflight_notice(
             app,
             QT_TRANSLATE_NOOP(

@@ -16,6 +16,7 @@ __date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
+import errno
 import faulthandler
 import logging
 import os
@@ -159,7 +160,8 @@ def _enable_fault_log(path: Path) -> None:
 
     The stream stays open for the process lifetime because the handler
     writes to its descriptor from a signal context. An oversized file is
-    truncated before each session marker is appended.
+    truncated before each session marker is appended. Native C stacks
+    are disabled; Python stacks of all threads remain available.
 
     :param path: Private fault log inside the application log directory.
     :type path: pathlib.Path
@@ -184,11 +186,29 @@ def _enable_fault_log(path: Path) -> None:
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         stream.write(f"--- session {started} pid={os.getpid()} ---\n")
         stream.flush()
-        faulthandler.enable(stream, all_threads=True)
+        # Native C-stack collection can fail with EPERM on macOS.
+        try:
+            faulthandler.enable(stream, all_threads=True, c_stack=False)
+        except PermissionError as error:
+            if error.errno != errno.EPERM:
+                raise
+            stream.write("--- native fault handler unavailable: errno=1 ---\n")
+            stream.flush()
+            stream.close()
+            _fault_stream = None
+            logging.getLogger(__name__).warning(
+                "Native fault logging unavailable: PermissionError errno=1; "
+                "application logging and Python exception reporting remain "
+                "active"
+            )
+            return
     except Exception:
         stream.close()
         raise
     _fault_stream = stream
+    logging.getLogger(__name__).info(
+        "Fault logging enabled: all_threads=True c_stack=False"
+    )
 
 
 def _private_file_handler(

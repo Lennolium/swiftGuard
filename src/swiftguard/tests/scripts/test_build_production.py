@@ -1964,8 +1964,89 @@ class ProductionBuildTests(unittest.TestCase):
 
         from core.platform.build_check import verify
 
-        with self.assertRaisesRegex(RuntimeError, "Not an isolated"):
+        with (
+            patch("core.platform.build_check.verify_logging") as logging_check,
+            self.assertRaisesRegex(RuntimeError, "Not an isolated"),
+        ):
             verify()
+        logging_check.assert_not_called()
+
+    def test_build_check_exercises_real_logging_and_permission_failures(
+        self,
+    ) -> None:
+        """
+        Test logging without changing user state or native hooks.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = """
+import errno
+import logging
+from pathlib import Path
+from unittest.mock import patch
+from core import logging_config
+from core.platform.build_check import verify_logging
+root = logging.getLogger()
+previous_handlers = tuple(root.handlers)
+previous_level = root.level
+configure = logging_config.configure_logging
+paths = []
+def configure_fixture(directory, **kwargs):
+    paths.append(directory)
+    return configure(directory, **kwargs)
+with (
+    patch("core.logging_config.configure_logging",
+          side_effect=configure_fixture) as setup,
+    patch("core.logging_config.faulthandler.enable") as enable,
+    patch("core.logging_config.faulthandler.disable"),
+):
+    if FAILURE in (1, 13):
+        enable.side_effect = PermissionError(FAILURE, "fixture")
+    if FAILURE == 2:
+        with patch("pathlib.Path.read_text", return_value=""):
+            try:
+                verify_logging()
+            except RuntimeError as error:
+                assert "startup logging unavailable" in str(error)
+            else:
+                raise AssertionError("Missing startup record was accepted")
+    elif FAILURE == errno.EACCES:
+        try:
+            verify_logging()
+        except PermissionError as error:
+            assert error.errno == FAILURE
+        else:
+            raise AssertionError("Build check swallowed a fatal error")
+    else:
+        verify_logging()
+    setup.assert_called_once_with(paths[0], native_faults=True)
+    assert enable.call_args.kwargs == {
+        "all_threads": True, "c_stack": False
+    }
+    assert enable.call_args.args[0].closed
+assert logging_config._fault_stream is None
+assert tuple(root.handlers) == previous_handlers
+assert root.level == previous_level
+assert all(not path.exists() for path in paths)
+"""
+        for failure in (0, 1, 2, 13):
+            with self.subTest(errno=failure):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-c",
+                        f"FAILURE = {failure}\n{script}",
+                    ],
+                    cwd=Path(__file__).resolve().parents[2],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_build_check_exercises_shared_smtp_worker_command(self) -> None:
         """

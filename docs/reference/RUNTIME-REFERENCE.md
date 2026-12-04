@@ -631,6 +631,16 @@ threads to the private `faults.log` in the same directory. Each launch appends
 a session line with UTC time and PID, and the file is truncated at startup
 once it exceeds 256 KiB. The helper writes to the macOS unified log instead;
 see its README.
+Native C-stack collection is disabled. If macOS still refuses fault-handler
+registration with `EPERM`, startup continues with an explicit warning in
+`swiftguard.log` and a failure marker in `faults.log`. Native-crash Python
+stacks are unavailable in that session; application logging and catchable
+Python exception reporting remain active. Other setup failures still stop
+startup rather than bypassing file-permission checks.
+Early startup I/O failures record the exception class, errno and stack
+locations in the application log and stderr, without exception text or
+local values. If the log itself cannot be opened, stderr remains the
+diagnostic channel. Session markers alone in `faults.log` are not crashes.
 Application data uses Qt's `GenericDataLocation` plus the stable identifier
 `dev.lennolium.swiftguard`; the visible app name remains `swiftGuard`.
 On macOS logs use the separate `Library/Logs` directory. No cache is currently

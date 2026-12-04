@@ -181,6 +181,57 @@ finally:
             window.close()
             window.deleteLater()
 
+    def test_early_startup_failure_logs_private_diagnostics(self) -> None:
+        """
+        Record early failure locations and errno without secret text.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = """
+import io
+import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
+from presentation.app.application import main
+case = unittest.TestCase()
+stderr = io.StringIO()
+with (
+    patch("sys.argv", ["main.py"]),
+    patch("presentation.app.application.sys.platform", "darwin"),
+    patch("presentation.app.application.SingleInstance") as factory,
+    patch("presentation.app.application.configure_logging",
+          side_effect=PermissionError(1, "secret-fixture")),
+    patch("presentation.app.application.FileVaultCheck") as filevault,
+    patch("presentation.app.application.start_monitoring") as start,
+    patch("presentation.app.application.preflight_notice") as notice,
+    case.assertLogs("presentation.app.application", "CRITICAL") as logs,
+    redirect_stderr(stderr),
+):
+    factory.return_value.acquire.return_value = True
+    case.assertEqual(main(), 1)
+    start.assert_not_called()
+    filevault.assert_not_called()
+    notice.assert_called_once()
+    factory.return_value.release.assert_called_once()
+text = "\\n".join(logs.output)
+for output in (text, stderr.getvalue()):
+    case.assertIn("PermissionError errno=1", output)
+    case.assertIn("in run_application", output)
+    case.assertNotIn("secret-fixture", output)
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script],
+            cwd=PROJECT_ROOT,
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_preflight_refuses_unsupported_os_or_unavailable_lock(
         self,
     ) -> None:
