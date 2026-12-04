@@ -107,7 +107,9 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.addCleanup(window.close)
         return window
 
-    def test_sensor_change_waits_for_matching_authentication(self) -> None:
+    def test_sensor_deactivation_waits_for_matching_authentication(
+        self,
+    ) -> None:
         """
         A denied or stale challenge never changes the sensor state.
 
@@ -135,6 +137,66 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(window.model.sensors["USB"], not original)
         self.assertEqual(sensor.isChecked(), not original)
         self.assertEqual(self.store.preferences.sensors["USB"], not original)
+
+    def test_sensor_activation_does_not_require_authentication(self) -> None:
+        """
+        Enable sensors without a challenge despite the auth opt-in.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                sensors={
+                    sensor: False for sensor in self.store.preferences.sensors
+                },
+            )
+        )
+        window = self.window()
+        for name, control in window.sensor_controls.items():
+            with self.subTest(sensor=name):
+                control.click()
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                self.assertTrue(self.store.preferences.sensors[name])
+                self.authentication_request.assert_not_called()
+                control.click()
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                token = self.authentication_request.call_args.args[0]
+                window.model.authentication.completed.emit(token, True)
+                self.assertFalse(window.model.sensors[name])
+                self.assertFalse(control.isChecked())
+                self.assertFalse(self.store.preferences.sensors[name])
+                self.authentication_request.reset_mock()
+
+    def test_sensor_activation_does_not_mask_failed_save(self) -> None:
+        """
+        Leave a sensor disabled when saving its activation fails.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                sensors={**self.store.preferences.sensors, "USB": False},
+            )
+        )
+        window = self.window()
+        with patch.object(
+            window.model, "commit_configuration", return_value=False
+        ):
+            window.sensor_controls["USB"].click()
+        self.authentication_request.assert_not_called()
+        self.assertFalse(window.model.sensors["USB"])
+        self.assertFalse(window.sensor_controls["USB"].isChecked())
+        self.assertFalse(self.store.preferences.sensors["USB"])
 
     def test_sensor_authentication_rejects_intervening_changes(self) -> None:
         """

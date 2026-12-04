@@ -27,7 +27,7 @@ class DependencyRequirementsTests(unittest.TestCase):
     Verify the architecture-specific cryptography constraints.
     """
 
-    def test_explicit_cryptography_imports_remain_fernet_only(self) -> None:
+    def test_explicit_cryptography_imports_remain_narrow(self) -> None:
         """
         Require CVE reassessment before adding another cryptography API.
 
@@ -40,6 +40,11 @@ class DependencyRequirementsTests(unittest.TestCase):
         sources = [PROJECT_ROOT / name for name in ("main.py", "ui.py")]
         for directory in ("core", "presentation", "development", "scripts"):
             sources.extend((PROJECT_ROOT / directory).rglob("*.py"))
+        allowed = {
+            "cryptography.fernet",
+            "cryptography.hazmat.primitives.hashes",
+            "cryptography.hazmat.primitives.kdf.hkdf",
+        }
         imported: set[str] = set()
         for source in sources:
             tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -47,20 +52,25 @@ class DependencyRequirementsTests(unittest.TestCase):
                 if isinstance(node, ast.Import):
                     modules = [alias.name for alias in node.names]
                 elif isinstance(node, ast.ImportFrom):
-                    modules = [node.module or ""]
+                    module = node.module or ""
+                    modules = (
+                        [f"{module}.{alias.name}" for alias in node.names]
+                        if module == "cryptography.hazmat.primitives"
+                        else [module]
+                    )
                 else:
                     continue
                 for module in modules:
                     if module.split(".")[0] == "cryptography":
                         with self.subTest(source=source, line=node.lineno):
-                            self.assertEqual(
+                            self.assertIn(
                                 module,
-                                "cryptography.fernet",
+                                allowed,
                                 "Reassess Intel dependency CVEs before "
                                 "introducing another cryptography API",
                             )
                         imported.add(module)
-        self.assertEqual(imported, {"cryptography.fernet"})
+        self.assertEqual(imported, allowed)
 
     def test_cryptography_markers_and_versions(self) -> None:
         """

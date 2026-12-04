@@ -250,7 +250,11 @@ automatically updated; repair incomplete environments manually. Python,
 Homebrew tools, signing identities and other system prerequisites are not
 installed by this bootstrap. The Intel build retains its separate setup below.
 
-Runtime requirements are in `requirements.txt`; `requirements-dev.txt` and
+Runtime requirements are in `requirements.txt`, including `apsw-sqlite3mc`
+for authenticated encrypted event history. Its Python 3.15 macOS wheels cover
+both ARM and Intel and bundle SQLite3 Multiple Ciphers with memory-only
+temporary storage. The standalone app includes the APSW extension module.
+`requirements-dev.txt` and
 `requirements-build.txt` include the shared `requirements-test.txt`. The build
 also enforces its stricter coverage minimum. Scanner dependencies remain in
 `requirements-analysis.txt` and their separate environment.
@@ -500,8 +504,8 @@ Python itself and Rosetta are not installed automatically.
 `cryptography>=48.0.1,<49` on macOS Intel. Upstream removed macOS Intel
 support in version 49; 48.0.1 is the last Intel wheel and does not include
 the fixes in 49 and 50 for CVE-2026-69248, CVE-2026-69249 and
-CVE-2026-69247. Current application imports use Fernet, not PKCS#7 decryption
-or the affected `cryptography` X.509 path verification APIs. SMTP TLS uses
+CVE-2026-69247. Current application imports use Fernet and HKDF, not PKCS#7
+decryption or the affected `cryptography` X.509 path verification APIs. SMTP TLS uses
 Python's `ssl` transport, not those verification APIs. The dependency
 regression test flags new explicit `cryptography` imports for reassessment;
 it does not cover dynamic imports, transitive calls or establish the absence

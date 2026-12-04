@@ -449,10 +449,10 @@ record a successful defusal. An already defused banner needs no second challenge
 The independent `require_access_auth` preference combines authentication when
 opening from the menu bar and when quitting (off by default, including older
 configurations without this field). The defusal opt-in also requires native
-authentication to pause future monitoring and to change sensor monitoring.
+authentication to pause future monitoring and to disable sensor monitoring.
 Denial or cancellation leaves the sensor state unchanged and leaves
 protection armed; a successful pause leaves an existing countdown running.
-Resuming in the main window does not require this authentication.
+Resuming in the main window and enabling sensors do not require this authentication.
 The pause is saved in encrypted settings and restored on the next launch.
 Global shortcut authorization is described below. When `touch_id` is
 enabled for either authentication option, macOS
@@ -1047,20 +1047,27 @@ The parentless history signal bridge is retained while its worker is running.
 After the worker stops, queued retirement deletes the bridge on its Qt owner
 thread rather than leaving native destruction to Python GC on a worker.
 The database contains device/network identities and event snapshots, but no SMTP
-passwords. Local file permissions restrict access; it is not encrypted or
-tamper-proof, and it does not provide production-helper evidence guarantees.
-It is never used to reconstruct or grant device approvals; only authenticated
-configuration is authoritative for authorization.
+passwords. Persistent databases use SQLCipher-compatible AES-256-CBC page
+encryption with HMAC-SHA-512 page authentication through `apsw-sqlite3mc`.
+Purpose-separated HKDF-SHA-256 keys for configuration and history are derived
+from the existing Keychain root; no additional Keychain item is created. The
+binding keeps SQLite temporary storage in memory and encrypts rollback journals.
+Page authentication detects modified or corrupted pages when they are read; it
+does not prevent deletion, replay of an older valid database, or establish
+independent audit evidence. The periodic configuration hash monitor does not
+cover the database. History is never used to reconstruct or grant device
+approvals; only authenticated configuration is authoritative for authorization.
 SQLite uses a local file, not a remotely authenticated database connection.
 The database and existing journal files must be private `0600`, owned by the
 user, regular and singly linked, in a private owned directory. An unsafe file is
 rejected rather than chmodded. On macOS, SQLite opens relative to the parent
 directory's volume/file ID; directory changes during the open invalidate the
 connection before SQL runs. The writer must reopen the startup file identity.
-Processes running as the same user and administrators can
-still alter or delete it. Encryption alone would not prove authenticity; stronger
-evidence requires a trusted writer and authenticated records, with an independent
-anchor or remote copy to detect deletion/rollback.
+Processes running as the same user and administrators can still alter or delete
+the files. Page HMACs authenticate content when read, not its freshness or
+completeness. Detecting deletion or rollback requires independent trusted state
+or a remote copy. The [whitepaper's storage-key diagram](../../WHITEPAPER.md#storage-keys-and-database-access)
+documents the root, derivation labels and separation from helper signing.
 
 The UI initially materializes 100 newest matching rows and loads additional
 batches while scrolling. Search covers all retained events, including unloaded

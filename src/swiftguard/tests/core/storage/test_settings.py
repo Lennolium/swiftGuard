@@ -19,6 +19,7 @@ __date__ = "2026-12-01"
 __status__ = "Development"
 
 # Imports.
+import base64
 import hashlib
 import json
 import tempfile
@@ -27,11 +28,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 from core.exceptions import ConfigurationIntegrityError
 from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.protection.monitor import usb_devices
+from core.storage.keys import configuration_fernet_key
 from core.storage.preferences import (
     Preferences,
     decode_preferences,
@@ -486,7 +488,9 @@ class ConfigurationStoreTests(unittest.TestCase):
         """
 
         key = self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT]
-        contents = Fernet(key.encode()).encrypt(json.dumps(document).encode())
+        contents = Fernet(configuration_fernet_key(key)).encrypt(
+            json.dumps(document).encode()
+        )
         self.path.write_bytes(contents)
         self.passwords.values["swiftGuard-hash", CONFIGURATION_ACCOUNT] = (
             hashlib.blake2b(contents, person=b"swiftGuard-2024").hexdigest()
@@ -522,6 +526,66 @@ class ConfigurationStoreTests(unittest.TestCase):
         )
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_prepare_root_key_only_for_new_installation(self) -> None:
+        """
+        Provision the root slot before the first history write.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.prepare_storage_key()
+        self.assertEqual(
+            self.passwords.writes,
+            [("swiftGuard-key", CONFIGURATION_ACCOUNT)],
+        )
+        self.assertEqual(len(store.history_key), 32)
+        store.prepare_storage_key()
+        self.assertEqual(len(self.passwords.writes), 1)
+
+    def test_storage_keys_are_separate_and_stable_across_reopen(self) -> None:
+        """
+        Reuse one root without interchanging storage encryption keys.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        store.prepare_storage_key()
+        root = self.passwords.values["swiftGuard-key", CONFIGURATION_ACCOUNT]
+        history_key = store.history_key
+        config_key = configuration_fernet_key(root)
+        self.assertNotEqual(history_key, base64.urlsafe_b64decode(config_key))
+        self.assertNotEqual(history_key, base64.urlsafe_b64decode(root))
+        self.assertNotEqual(config_key, root.encode("ascii"))
+        store.update(sensors={**store.preferences.sensors, "USB": False})
+        reopened = self.store()
+        self.assertEqual(reopened.history_key, history_key)
+        self.assertEqual(reopened.key, root)
+        self.assertEqual(
+            set(self.passwords.values),
+            {
+                ("swiftGuard-key", CONFIGURATION_ACCOUNT),
+                ("swiftGuard-hash", CONFIGURATION_ACCOUNT),
+            },
+        )
+        ciphertext = self.path.read_bytes()
+        self.assertEqual(
+            Fernet(config_key).decrypt(ciphertext),
+            read_settings(self.path, self.passwords),
+        )
+        for key_type, wrong_key in (
+            ("root", root.encode("ascii")),
+            ("history", base64.urlsafe_b64encode(history_key)),
+        ):
+            with (
+                self.subTest(key_type=key_type),
+                self.assertRaises(InvalidToken),
+            ):
+                Fernet(wrong_key).decrypt(ciphertext)
 
     def test_retired_sleep_selection_migrates_without_rewriting_on_read(
         self,
@@ -812,7 +876,9 @@ class ConfigurationStoreTests(unittest.TestCase):
         self.passwords.values[key_entry] = original_key
         for plaintext in (b"not-json", b"[]", b"\xff"):
             with self.subTest(plaintext=plaintext):
-                malformed = Fernet(original_key.encode()).encrypt(plaintext)
+                malformed = Fernet(
+                    configuration_fernet_key(original_key)
+                ).encrypt(plaintext)
                 self.path.write_bytes(malformed)
                 self.passwords.values[
                     "swiftGuard-hash", CONFIGURATION_ACCOUNT

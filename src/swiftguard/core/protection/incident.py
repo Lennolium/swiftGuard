@@ -466,7 +466,7 @@ class IncidentLifecycle(QObject):
             )
             if operation in ("pause", "hotkey_pause")
             else QT_TRANSLATE_NOOP(
-                "swiftGuard", "Authenticate to change sensor monitoring."
+                "swiftGuard", "Authenticate to disable sensor monitoring."
             )
             if operation == "sensor"
             else QT_TRANSLATE_NOOP(

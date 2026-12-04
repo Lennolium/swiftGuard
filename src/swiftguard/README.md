@@ -79,8 +79,10 @@ before running it.
   [private security reporting](../../.github/SECURITY.md).
 
 Settings, approvals and SMTP credentials use authenticated encrypted
-preferences; SQLite event history is stored separately and is not encrypted or
-tamper-proof. Normal and developer launches do not seed fabricated devices or
-history. Explicit test fixtures can supply sample state. Ordinary simulated
-local responses use a non-executing preview unless a user explicitly arms
-developer live actions for new simulated incidents.
+preferences. Event history uses SQLCipher-compatible page encryption and
+authentication, with a separate key derived from the existing Keychain root.
+Page authentication detects modified pages when read, but does not prevent
+deletion or replay of an older database. Normal and developer launches do not
+seed fabricated devices or history. Explicit test fixtures can supply sample
+state. Ordinary simulated local responses use a non-executing preview unless a
+user explicitly arms developer live actions for new simulated incidents.

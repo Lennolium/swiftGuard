@@ -57,6 +57,7 @@ class ProtectionSession(QObject):
         theme: Callable[[], Theme],
         *,
         history_path: Path | None = None,
+        history_key: bytes | None = None,
         configuration_store: ConfigurationStore | None = None,
         developer_mode: bool = False,
         seed_demo: bool = False,
@@ -72,6 +73,8 @@ class ProtectionSession(QObject):
         :type theme: Callable[[], Theme]
         :param history_path: Event history, in memory if absent.
         :type history_path: Path or None
+        :param history_key: Key for isolated persistent-history tests.
+        :type history_key: bytes or None
         :param configuration_store: Verified configuration authority.
         :type configuration_store: ConfigurationStore or None
         :param developer_mode: Permit explicit simulated incidents.
@@ -95,6 +98,7 @@ class ProtectionSession(QObject):
         self.model = ProtectionModel(
             unified_reactions=True,
             database_path=history_path,
+            history_key=history_key,
             seed_demo=seed_demo,
             simulation_enabled=developer_mode,
             configuration_store=configuration_store,
