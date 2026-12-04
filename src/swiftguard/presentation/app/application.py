@@ -11,21 +11,23 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
 import argparse
 import logging
+import platform
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QRect, qVersion
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core.config import (
+    APPLICATION_BUILD,
     APPLICATION_ID,
     APPLICATION_VERSION,
     application_data_directory,
@@ -278,7 +280,10 @@ def run_application(
     """
 
     configure_logging(
-        application_log_directory(), level=args.log_level, console=args.dev
+        application_log_directory(),
+        level=args.log_level,
+        console=args.dev,
+        native_faults=True,
     )
     if not check_macos_version():
         return 1
@@ -344,7 +349,10 @@ def start_monitoring(
     """
 
     logging.getLogger(__name__).info(
-        f"Application startup: developer_mode={args.dev}"
+        f"Application startup: version={APPLICATION_VERSION} "
+        f"build={APPLICATION_BUILD} macos={platform.mac_ver()[0]} "
+        f"arch={platform.machine()} python={platform.python_version()} "
+        f"qt={qVersion()} developer_mode={args.dev}"
     )
     history_path = history_database_path(data_directory, development=args.dev)
     configuration_store = None

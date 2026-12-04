@@ -174,7 +174,7 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            logging::event(&format!(
+            logging::error(&format!(
                 "{} phase={} {}",
                 error.code(),
                 error.phase().unwrap_or("unspecified"),

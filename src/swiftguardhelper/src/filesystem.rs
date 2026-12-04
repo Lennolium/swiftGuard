@@ -895,7 +895,7 @@ fn execute_plan(mut plan: Plan<'_>) -> Result<()> {
         for quarantine in quarantines.iter_mut().rev() {
             if quarantine.recover().is_err() {
                 recovery_failed = true;
-                logging::event("quarantine_recovery_failed_recovery_required");
+                logging::error("quarantine_recovery_failed_recovery_required");
             }
         }
         if recovery_failed {

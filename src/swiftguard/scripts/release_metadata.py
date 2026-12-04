@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import ast
@@ -190,6 +190,52 @@ def _allocate_metadata(
     return metadata
 
 
+def _metadata_sources(root: Path) -> list[Path]:
+    """
+    Collect app and helper sources, excluding generated build trees.
+
+    :param root: Application source root beside swiftguardhelper.
+    :type root: pathlib.Path
+    :return: Validated first-party Python source paths.
+    :rtype: list[pathlib.Path]
+    """
+
+    sources: list[Path] = []
+    for source_root, directories in (
+        (
+            root,
+            (
+                "core",
+                "presentation",
+                "development",
+                "resources",
+                "scripts",
+                "tests",
+            ),
+        ),
+        (root.parent / "swiftguardhelper", ("scripts", "tests")),
+    ):
+        if source_root.is_symlink():
+            raise ValueError(f"Symlink in metadata source tree: {source_root}")
+        files = list(source_root.glob("*.py"))
+        for name in directories:
+            directory = source_root / name
+            if directory.is_symlink():
+                raise ValueError(
+                    f"Symlink in metadata source tree: {directory}"
+                )
+            files.extend(directory.rglob("*.py"))
+        for path in sorted(files):
+            if path.name == "resources_rc.py":
+                continue
+            if path.is_symlink() or not path.resolve().is_relative_to(
+                source_root.resolve()
+            ):
+                raise ValueError(f"Symlink in metadata source tree: {path}")
+            sources.append(path)
+    return sources
+
+
 def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
     """
     Validate all first-party headers before writing their replacements.
@@ -207,24 +253,8 @@ def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
         "__build__": metadata.build,
         "__date__": metadata.date,
     }
-    files = list(root.glob("*.py"))
-    for name in (
-        "core",
-        "presentation",
-        "development",
-        "resources",
-        "scripts",
-        "tests",
-    ):
-        files.extend((root / name).rglob("*.py"))
     updates: list[tuple[Path, str]] = []
-    for path in sorted(files):
-        if path.name == "resources_rc.py":
-            continue
-        if path.is_symlink() or not path.resolve().is_relative_to(
-            root.resolve()
-        ):
-            raise ValueError(f"Symlink in metadata source tree: {path}")
+    for path in _metadata_sources(root):
         original = path.read_text("utf-8")
         updated = _replace_headers(original, replacements)
         if original != updated:
@@ -278,23 +308,7 @@ def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
         "__build__": metadata.build,
         "__date__": metadata.date,
     }
-    files = list(root.glob("*.py"))
-    for name in (
-        "core",
-        "presentation",
-        "development",
-        "resources",
-        "scripts",
-        "tests",
-    ):
-        files.extend((root / name).rglob("*.py"))
-    for path in sorted(files):
-        if path.name == "resources_rc.py":
-            continue
-        if path.is_symlink() or not path.resolve().is_relative_to(
-            root.resolve()
-        ):
-            raise ValueError(f"Symlink in metadata source tree: {path}")
+    for path in _metadata_sources(root):
         for node in ast.parse(path.read_text("utf-8")).body:
             _verify_header(node, expected, path)
 

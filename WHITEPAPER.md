@@ -15,7 +15,7 @@ a promise that every attack will be detected or stopped.
 **Audience:** Mac users assessing the protection they can expect, administrators
 reviewing helper permissions, and developers maintaining the response pipeline.
 
-**Source version:** [version `1.0.0`, build `2026.39`](src/swiftguard/release-metadata.json).
+**Source version:** [version `1.0.0`, build `2026.40`](src/swiftguard/release-metadata.json).
 The original review covered commit `05f8b1861466e84b5cb374ebee3140fd97c7ec9b`;
 subsequent changes are reflected where described below.
 
@@ -1147,10 +1147,13 @@ tamper-evident audit trail.
 **Evidence:** [key derivation](src/swiftguard/core/storage/keys.py), [settings writer and reader](src/swiftguard/core/storage/settings.py), [cipher and private-file setup](src/swiftguard/core/storage/history_file.py), [`ConfigurationIntegrityMonitor`](src/swiftguard/core/storage/integrity.py), [fixed emergency response](src/swiftguard/core/platform/integrity_response.py), [SQLite store](src/swiftguard/core/storage/event_store.py), [writer](src/swiftguard/core/storage/history_writer.py), [storage regression tests](src/swiftguard/tests/core/storage), [retention limits](src/swiftguard/core/config.py), [Keychain and permission guidance](INSTALL.md).
 
 Application logs are private rotating files in
-`~/Library/Logs/dev.lennolium.swiftguard/`; the helper logs sanitized
+`~/Library/Logs/dev.lennolium.swiftguard/`, together with a private
+`faults.log` for Python stacks after native crashes. The helper logs sanitized
 categories to macOS syslog as `swiftguardhelper` rather than writing into a
-user-controlled app log directory. Avoid placing credentials, encryption keys,
-camera data or arbitrary external error payloads in logs.
+user-controlled app log directory or its own root-owned file. Helper panics
+are recorded by thread and source location without the panic message.
+Avoid placing credentials, encryption keys, camera data or arbitrary
+external error payloads in logs.
 
 ## 8. Development mode, testing and deployment
 

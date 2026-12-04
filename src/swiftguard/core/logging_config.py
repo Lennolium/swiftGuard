@@ -11,11 +11,12 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
+import faulthandler
 import logging
 import os
 import stat
@@ -27,6 +28,8 @@ from pathlib import Path
 
 MAX_LOG_BYTES = 2 * 1024 * 1024
 BACKUP_COUNT = 5
+MAX_FAULT_BYTES = 256 * 1024
+_fault_stream: TextIOWrapper | None = None
 
 
 def private_log_descriptor(path: str, flags: int) -> int:
@@ -76,10 +79,18 @@ class PrivateRotatingFileHandler(RotatingFileHandler):
 
 
 def configure_logging(
-    directory: Path, *, level: str = "INFO", console: bool = False
+    directory: Path,
+    *,
+    level: str = "INFO",
+    console: bool = False,
+    native_faults: bool = False,
 ) -> Path:
     """
     Install a rotating private log file and optional developer console.
+
+    Python warnings are routed into the same log. With native_faults,
+    interpreter crashes such as segmentation faults additionally write
+    Python stacks of all threads to a private ``faults.log``.
 
     :param directory: Private directory reserved for application logs.
     :type directory: pathlib.Path
@@ -87,6 +98,8 @@ def configure_logging(
     :type level: str
     :param console: Also write records to stderr.
     :type console: bool
+    :param native_faults: Record fatal native faults for this process.
+    :type native_faults: bool
     :return: Path of the active log file.
     :rtype: pathlib.Path
     :raises OSError: If the log directory or file cannot be secured.
@@ -103,17 +116,79 @@ def configure_logging(
     path = directory / "swiftguard.log"
     root = logging.getLogger()
     formatter = logging.Formatter(
-        "%(asctime)sZ %(levelname)-8s %(name)s: %(message)s",
+        "%(asctime)sZ %(levelname)-8s [%(threadName)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%dT%H:%M:%S",
     )
     formatter.converter = time.gmtime
 
+    _private_backups(path)
     file_handler = _private_file_handler(root, path)
     file_handler.setFormatter(formatter)
     file_handler.setLevel(severity)
     _configure_console(root, console, severity, formatter)
     root.setLevel(severity)
+    logging.captureWarnings(True)
+    if native_faults:
+        _enable_fault_log(directory / "faults.log")
     return path
+
+
+def _private_backups(path: Path) -> None:
+    """
+    Restrict rotated logs that an earlier build may have left readable.
+
+    :param path: Active log file whose numbered backups are checked.
+    :type path: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    for index in range(1, BACKUP_COUNT + 1):
+        backup = Path(f"{path}.{index}")
+        try:
+            mode = backup.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(mode) and stat.S_IMODE(mode) != 0o600:
+            os.chmod(backup, 0o600, follow_symlinks=False)
+
+
+def _enable_fault_log(path: Path) -> None:
+    """
+    Write Python stacks of all threads to a private file on a crash.
+
+    The stream stays open for the process lifetime because the handler
+    writes to its descriptor from a signal context. An oversized file is
+    truncated before each session marker is appended.
+
+    :param path: Private fault log inside the application log directory.
+    :type path: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises OSError: If the path is unsafe or cannot be written.
+    """
+
+    global _fault_stream
+    if _fault_stream is not None and not _fault_stream.closed:
+        if Path(_fault_stream.name) == path:
+            return
+        faulthandler.disable()
+        _fault_stream.close()
+    # The fault handler needs this stream until the process exits.
+    stream = open(  # noqa: SIM115
+        path, "a", encoding="utf-8", opener=private_log_descriptor
+    )
+    try:
+        if os.fstat(stream.fileno()).st_size > MAX_FAULT_BYTES:
+            stream.truncate(0)
+        started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        stream.write(f"--- session {started} pid={os.getpid()} ---\n")
+        stream.flush()
+        faulthandler.enable(stream, all_threads=True)
+    except Exception:
+        stream.close()
+        raise
+    _fault_stream = stream
 
 
 def _private_file_handler(

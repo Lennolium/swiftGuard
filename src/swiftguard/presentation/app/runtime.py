@@ -12,8 +12,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -25,13 +25,52 @@ import traceback
 from collections import deque
 from collections.abc import Callable
 from types import TracebackType
+from typing import Final
 
-from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QMessageLogContext,
+    QObject,
+    QTimer,
+    QtMsgType,
+    Signal,
+    Slot,
+    qInstallMessageHandler,
+)
 from PySide6.QtWidgets import QApplication
 
 from presentation.views.crash_report import CrashReportDialog, exception_report
 
 LOGGER = logging.getLogger(__name__)
+QT_LOGGER = logging.getLogger("qt")
+QT_LEVELS: Final = {
+    QtMsgType.QtDebugMsg: logging.DEBUG,
+    QtMsgType.QtInfoMsg: logging.INFO,
+    QtMsgType.QtWarningMsg: logging.WARNING,
+    QtMsgType.QtCriticalMsg: logging.ERROR,
+    QtMsgType.QtFatalMsg: logging.CRITICAL,
+}
+
+
+def log_qt_message(
+    kind: QtMsgType, context: QMessageLogContext, message: str
+) -> None:
+    """
+    Route Qt diagnostics into the application log instead of stderr.
+
+    :param kind: Qt severity.
+    :type kind: QtMsgType
+    :param context: Diagnostic origin; only its category is recorded.
+    :type context: QMessageLogContext
+    :param message: Qt diagnostic text.
+    :type message: str
+    :return: None.
+    :rtype: None
+    """
+
+    QT_LOGGER.log(
+        QT_LEVELS.get(kind, logging.WARNING),
+        f"{context.category or 'default'}: {message}",
+    )
 
 
 class RecentLog(logging.Handler):
@@ -125,6 +164,7 @@ class RuntimeLifecycle(QObject):
             signal.signal(signum, self.receive_signal)
         sys.excepthook = self.exception_hook
         threading.excepthook = self.thread_exception_hook
+        self.original_qt_handler = qInstallMessageHandler(log_qt_message)
         self.failed.connect(self.fatal_error)
         self.heartbeat = QTimer(self)
         self.heartbeat.setInterval(100)
@@ -311,6 +351,7 @@ class RuntimeLifecycle(QObject):
             sys.excepthook = self.original_hook
         if threading.excepthook == self.thread_exception_hook:
             threading.excepthook = self.original_thread_hook
+        qInstallMessageHandler(self.original_qt_handler)
         logging.getLogger().removeHandler(self.recent_log)
         self.recent_log.close()
         for signum, handler in self.handlers.items():

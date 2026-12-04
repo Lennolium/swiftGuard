@@ -620,7 +620,17 @@ publisher identity or protect against an administrator replacing the root trust
 boundary; unsigned PKG downloads still need a trustworthy distribution channel.
 
 Application logs are written to `~/Library/Logs/dev.lennolium.swiftguard/`
-as a private rotating `swiftguard.log` (2 MiB, five backups, UTC timestamps).
+as a private rotating `swiftguard.log` (2 MiB, five backups, UTC timestamps,
+thread names). Rotated backups are forced to mode `0600` at startup. Each
+start records version, build, macOS version, architecture, Python and Qt
+versions. Unhandled Python exceptions are logged with source locations only;
+the exception text stays in the reviewable crash report. Python warnings and
+Qt diagnostics are routed into the same log instead of an unread stderr.
+Native crashes such as segmentation faults write the Python stacks of all
+threads to the private `faults.log` in the same directory. Each launch appends
+a session line with UTC time and PID, and the file is truncated at startup
+once it exceeds 256 KiB. The helper writes to the macOS unified log instead;
+see its README.
 Application data uses Qt's `GenericDataLocation` plus the stable identifier
 `dev.lennolium.swiftguard`; the visible app name remains `swiftGuard`.
 On macOS logs use the separate `Library/Logs` directory. No cache is currently

@@ -325,7 +325,7 @@ impl Drop for ActionPermit<'_> {
                 state.cancel_check = None;
                 self.gate.released.notify_all();
             }
-            Err(_) => logging::event("action_gate_poisoned"),
+            Err(_) => logging::error("action_gate_poisoned"),
         }
     }
 }
@@ -866,7 +866,9 @@ fn run(
     log_ready(&service, privileged);
     let accepting = accept_connections(&listener, &service, &mut connections);
     service.stop.store(true, Ordering::Release);
+    logging::event(&format!("stopping clients={}", connections.len()));
     shutdown_connections(&mut connections)?;
+    logging::event("stopped");
     accepting
 }
 
@@ -921,10 +923,12 @@ fn validate_power_executable(program: &str) -> Result<()> {
     Ok(())
 }
 
-/// Log the active service and identity profiles.
+/// Log the helper build and the active service and identity profiles.
 fn log_ready(service: &Service, privileged: bool) {
     logging::event(&format!(
-        "ready mode={} identity={}",
+        "ready version={} build={} mode={} identity={}",
+        env!("SWIFTGUARD_VERSION"),
+        env!("SWIFTGUARD_BUILD"),
         if privileged
             && matches!(
                 service.policy.identity,
@@ -1037,7 +1041,7 @@ fn shutdown_connections(connections: &mut Connections) -> Result<()> {
         reap_connections(connections)?;
         if !connections.is_empty() {
             if Instant::now() >= deadline {
-                logging::event("service_shutdown_deadline");
+                logging::error("service_shutdown_deadline");
                 return Err(Error::Unknown);
             }
             thread::sleep(Duration::from_millis(10));
