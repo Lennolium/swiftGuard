@@ -101,9 +101,12 @@ def _remap_result(
         if (
             isinstance(rule_index, bool)
             or not isinstance(rule_index, int)
-            or rule_index < 0
+            or rule_index != -1
+            or not item.get("ruleId")
         ):
             raise ValueError("Invalid SARIF rule index")
+        # Codacy uses -1 when only ruleId identifies the rule.
+        del item["ruleIndex"]
     json_object(item["message"])
     locations = json_array(item["locations"])
     if not locations:
