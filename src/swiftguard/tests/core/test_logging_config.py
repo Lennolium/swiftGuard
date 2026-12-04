@@ -21,6 +21,7 @@ import io
 import logging
 import os
 import stat
+import sys
 import tempfile
 import unittest
 import warnings
@@ -188,7 +189,7 @@ class LoggingConfigurationTests(unittest.TestCase):
                 stream.close()
             logging_config._fault_stream = None
             if faults_enabled:
-                faulthandler.enable()
+                faulthandler.enable(file=sys.__stderr__)
             logging.captureWarnings(False)
             for handler in root.handlers[:]:
                 if handler not in previous_handlers:
