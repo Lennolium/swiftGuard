@@ -325,6 +325,7 @@ class ProtectionModel(QObject):
         seed_demo: bool = False,
         simulation_enabled: bool = False,
         configuration_store: ConfigurationStore | None = None,
+        history_key: bytes | None = None,
     ) -> None:
         """
         Load retained history without resuming old incidents.
@@ -345,6 +346,8 @@ class ProtectionModel(QObject):
         :type simulation_enabled: bool
         :param configuration_store: Verified encrypted settings service.
         :type configuration_store: ConfigurationStore or None
+        :param history_key: Explicit key for isolated storage tests.
+        :type history_key: bytes or None
         :return: None.
         :rtype: None.
         """
@@ -356,6 +359,13 @@ class ProtectionModel(QObject):
         self.simulation_enabled = seed_demo or simulation_enabled
         self.simulation_devices: set[str] = set()
         self.configuration_store = configuration_store
+        storage_key = None
+        if database_path is not None:
+            storage_key = (
+                configuration_store.history_key
+                if configuration_store is not None
+                else history_key
+            )
         self.authentication = AuthenticationService(self)
         self.require_auth = False
         self.require_access_auth = False
@@ -417,7 +427,9 @@ class ProtectionModel(QObject):
             )
             with closing(
                 EventStore(
-                    database_path, enforce_age=database_path is not None
+                    database_path,
+                    encryption_key=storage_key,
+                    enforce_age=database_path is not None,
                 )
             ) as event_store:
                 history = event_store.recover_pending()
@@ -429,7 +441,10 @@ class ProtectionModel(QObject):
         self._event_ids = [identifier for identifier, _ in history]
         self.events = [event for _, event in history]
         self.history_writer = HistoryWriter(
-            database_path, history, identity=identity
+            database_path,
+            history,
+            encryption_key=storage_key,
+            identity=identity,
         )
         self.history_writer.failed.connect(
             self._history_failed, Qt.ConnectionType.QueuedConnection
@@ -1413,7 +1428,7 @@ class ProtectionModel(QObject):
 
     def request_sensor_change(self, sensor: str, enabled: bool) -> None:
         """
-        Authenticate a sensor edit before applying its captured state.
+        Authenticate sensor deactivation; apply activation directly.
 
         :param sensor: Existing sensor identity.
         :type sensor: str
@@ -1427,6 +1442,9 @@ class ProtectionModel(QObject):
             return
         previous = self.sensors[sensor]
         if previous == enabled:
+            return
+        if enabled:
+            self.set_sensor(sensor, enabled)
             return
         self._sensor_change = (
             sensor,
@@ -1683,7 +1701,7 @@ class ProtectionModel(QObject):
         security_labels = {
             "require_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard",
-                "Authentication to defuse, pause or change sensors",
+                "Authentication to defuse, pause or disable sensors",
             ),
             "require_access_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authentication to open or quit"

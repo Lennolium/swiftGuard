@@ -23,7 +23,6 @@ __status__ = "Development"
 import json
 import os
 import shutil
-import sqlite3
 import unittest
 from contextlib import closing
 from dataclasses import replace
@@ -32,6 +31,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 from uuid import uuid4
+
+import apsw
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -46,6 +47,9 @@ from core.storage.event_store import (
     _decode,
     _encode,
 )
+from core.storage.history_file import _key_connection
+
+TEST_HISTORY_KEY = bytes(range(32))
 from tests.support.timing import advance_countdown
 
 
@@ -125,6 +129,7 @@ class EventStoreTests(unittest.TestCase):
         model = ProtectionModel(
             unified_reactions=True,
             database_path=self.path if persistent else None,
+            history_key=TEST_HISTORY_KEY,
             seed_demo=seed_demo,
         )
         self.models.append(model)
@@ -154,7 +159,7 @@ class EventStoreTests(unittest.TestCase):
         :rtype: EventStore
         """
 
-        store = EventStore(path)
+        store = EventStore(path, encryption_key=TEST_HISTORY_KEY)
         self.stores.append(store)
         return store
 
@@ -265,6 +270,7 @@ class EventStoreTests(unittest.TestCase):
         fixture = ProtectionModel(
             unified_reactions=True,
             database_path=fixture_path,
+            history_key=TEST_HISTORY_KEY,
             seed_demo=True,
         )
         self.models.append(fixture)
@@ -273,6 +279,7 @@ class EventStoreTests(unittest.TestCase):
         restarted_fixture = ProtectionModel(
             unified_reactions=True,
             database_path=fixture_path,
+            history_key=TEST_HISTORY_KEY,
             seed_demo=True,
         )
         self.models.append(restarted_fixture)
@@ -575,9 +582,9 @@ class EventStoreTests(unittest.TestCase):
             "CREATE TRIGGER reject_pending BEFORE INSERT ON pending_alarm "
             "BEGIN SELECT RAISE(ABORT, 'test pending failure'); END"
         )
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(apsw.ConstraintError):
             store.save(replace(event, title="Failed append"), pending=event)
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(apsw.ConstraintError):
             store.save(
                 replace(event, title="Failed replacement"),
                 pending=event,
@@ -604,7 +611,7 @@ class EventStoreTests(unittest.TestCase):
             "CREATE TRIGGER reject_interruption BEFORE INSERT ON events "
             "BEGIN SELECT RAISE(ABORT, 'test recovery failure'); END"
         )
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(apsw.ConstraintError):
             store.recover_pending()
         self.assertEqual(store.load(), [(identifier, event)])
         self.assertEqual(
@@ -668,7 +675,10 @@ class EventStoreTests(unittest.TestCase):
         heartbeat = []
         from PySide6.QtCore import QTimer
 
-        with closing(sqlite3.connect(self.path)) as blocker:
+        blocker = _key_connection(
+            apsw.Connection(str(self.path)), TEST_HISTORY_KEY
+        )
+        with closing(blocker):
             blocker.execute("BEGIN IMMEDIATE")
             try:
                 QTimer.singleShot(0, lambda: heartbeat.append(True))
@@ -679,7 +689,7 @@ class EventStoreTests(unittest.TestCase):
                 self.assertTrue(heartbeat)
                 self.assertFalse(model.history_writer.idle.is_set())
             finally:
-                blocker.rollback()
+                blocker.execute("ROLLBACK")
         self.flush(model)
         advance_countdown(model)
         self.assertEqual(requests.count(), 1)
@@ -707,18 +717,79 @@ class EventStoreTests(unittest.TestCase):
         link = self.directory / "redirect.sqlite3"
         link.symlink_to(path)
         with self.assertRaises(OSError):
-            EventStore(link)
+            EventStore(link, encryption_key=TEST_HISTORY_KEY)
         link.unlink()
         os.link(path, link)
         original = path.read_bytes()
         with self.assertRaises(OSError):
-            EventStore(link)
+            EventStore(link, encryption_key=TEST_HISTORY_KEY)
         self.assertEqual(path.read_bytes(), original)
         link.unlink()
         path.parent.chmod(0o755)
         with self.assertRaises(OSError):
-            EventStore(path)
+            EventStore(path, encryption_key=TEST_HISTORY_KEY)
         self.assertEqual(path.parent.stat().st_mode & 0o777, 0o755)
+
+    def test_persistent_history_is_encrypted_and_authenticated(self) -> None:
+        """
+        Encrypt payloads and reject invalid or modified pages.
+
+        :return: None.
+        :rtype: None
+        """
+
+        marker = "sensitive-device-id-84621"
+        store = self.store(self.path)
+        self.assertEqual(store.connection.pragma("temp_store"), 2)
+        self.assertEqual(store.connection.pragma("hmac_use"), "1")
+        self.assertEqual(store.connection.pragma("kdf_iter"), "256000")
+        store.save(replace(self.event(), device=marker), pending=None)
+        store.close()
+        ciphertext = self.path.read_bytes()
+        self.assertNotIn(marker.encode(), ciphertext)
+        self.assertNotIn(b"SQLite format 3", ciphertext[:32])
+        with (
+            closing(
+                apsw.Connection(
+                    str(self.path), flags=apsw.SQLITE_OPEN_READONLY
+                )
+            ) as unkeyed,
+            self.assertRaises(apsw.NotADBError),
+        ):
+            unkeyed.execute("SELECT * FROM sqlite_master").fetchall()
+        with self.assertRaises(apsw.NotADBError):
+            EventStore(
+                self.path,
+                encryption_key=bytes(reversed(TEST_HISTORY_KEY)),
+            )
+
+        damaged = bytearray(ciphertext)
+        damaged[1024] ^= 1
+        self.path.write_bytes(damaged)
+        with self.assertRaises(apsw.Error):
+            self.store(self.path)
+
+    def test_persistent_history_rejects_missing_key_and_plaintext(
+        self,
+    ) -> None:
+        """
+        Reject unkeyed access and leave plaintext databases untouched.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with self.assertRaisesRegex(ValueError, "requires an encryption key"):
+            EventStore(self.path)
+        self.assertFalse(self.path.exists())
+        with closing(apsw.Connection(str(self.path))) as plaintext:
+            plaintext.execute("CREATE TABLE fixture (id INTEGER)")
+        self.path.chmod(0o600)
+        original = self.path.read_bytes()
+        self.assertTrue(original.startswith(b"SQLite format 3"))
+        with self.assertRaises(apsw.NotADBError):
+            self.store(self.path)
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_corruption_and_unsupported_schema_are_explicit(self) -> None:
         """
@@ -731,7 +802,7 @@ class EventStoreTests(unittest.TestCase):
 
         self.path.write_bytes(b"not a SQLite database")
         self.path.chmod(0o600)
-        with self.assertRaises(sqlite3.DatabaseError):
+        with self.assertRaises(apsw.NotADBError):
             self.store(self.path)
         model = self.model()
         self.assertTrue(model.history_error)
@@ -741,13 +812,19 @@ class EventStoreTests(unittest.TestCase):
         self.assertEqual(model.events[-1].title, "Live only")
         self.assertEqual(self.path.read_bytes(), b"not a SQLite database")
         self.path.unlink()
-        with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("PRAGMA user_version = 999")
+        connection = _key_connection(
+            apsw.Connection(str(self.path)), TEST_HISTORY_KEY
+        )
+        with closing(connection):
+            connection.pragma("user_version", 999)
         self.path.chmod(0o600)
         with self.assertRaisesRegex(ValueError, "Unsupported history schema"):
             self.store(self.path)
         self.path.unlink()
-        with closing(sqlite3.connect(self.path)) as connection, connection:
+        connection = _key_connection(
+            apsw.Connection(str(self.path)), TEST_HISTORY_KEY
+        )
+        with closing(connection):
             connection.execute("CREATE TABLE unrelated (id INTEGER)")
         self.path.chmod(0o600)
         with self.assertRaisesRegex(ValueError, "Unversioned history schema"):
@@ -771,11 +848,19 @@ class EventStoreTests(unittest.TestCase):
         original = self.store(self.path)
         self.path.rename(self.directory / "original")
         with self.assertRaises(FileNotFoundError):
-            EventStore(self.path, identity=original.identity)
+            EventStore(
+                self.path,
+                encryption_key=TEST_HISTORY_KEY,
+                identity=original.identity,
+            )
         self.assertFalse(self.path.exists())
         other = self.store(self.path)
         with self.assertRaises(OSError):
-            EventStore(self.path, identity=original.identity)
+            EventStore(
+                self.path,
+                encryption_key=TEST_HISTORY_KEY,
+                identity=original.identity,
+            )
         self.assertEqual(other.load(), [])
 
     def test_payload_budget_and_failed_recovery_are_atomic(self) -> None:

@@ -164,6 +164,7 @@ class HistoryWriter(QObject):
         path: str | Path | None,
         history: list[tuple[int, Event]],
         *,
+        encryption_key: bytes | None = None,
         identity: tuple[int, int] | None = None,
     ) -> None:
         """
@@ -171,6 +172,8 @@ class HistoryWriter(QObject):
 
         :param path: Persistent database or isolated memory storage.
         :type path: str or Path or None
+        :param encryption_key: Required key for persistent history.
+        :type encryption_key: bytes or None
         :param history: Persisted identities and snapshots from startup.
         :type history: list[tuple[int, Event]]
         :param identity: File verified and loaded by the session.
@@ -181,6 +184,7 @@ class HistoryWriter(QObject):
 
         super().__init__()
         self._path = path
+        self._encryption_key = encryption_key
         self._identity = identity
         self._history = dict(history)
         self._condition = Condition()
@@ -285,6 +289,7 @@ class HistoryWriter(QObject):
         try:
             store = EventStore(
                 self._path,
+                encryption_key=self._encryption_key,
                 enforce_age=self._path is not None,
                 identity=self._identity,
             )

@@ -236,6 +236,7 @@ def deployment_spec(
                         "--include-package=Security",
                         "--include-package=LocalAuthentication",
                         "--include-package=keyring.backends",
+                        "--include-module=apsw",
                         "--include-module=core.platform._production_identity",
                         "--report=" + str(output / "compilation-report.xml"),
                     ]

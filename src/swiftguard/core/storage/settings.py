@@ -43,6 +43,7 @@ from core.exceptions import (
     configuration_failure_reason,
 )
 from core.protection.model import Device, DeviceIdentity, Rule
+from core.storage.keys import configuration_fernet_key, derive_storage_key
 from core.storage.preferences import (
     Preferences,
     approval_record,
@@ -255,6 +256,41 @@ class ConfigurationStore:
                 device
             )
         return self.approval_cache[device.identity]
+
+    @property
+    def history_key(self) -> bytes:
+        """
+        Return the domain-separated history key.
+
+        :return: Derived history encryption key.
+        :rtype: bytes
+        :raises SettingsTransferError: If the root key is unavailable.
+        """
+
+        if self.key is None:
+            raise SettingsTransferError("Storage root key is missing")
+        return derive_storage_key(self.key, b"history")
+
+    def prepare_storage_key(self) -> None:
+        """
+        Create the root only for a genuinely new installation.
+
+        :return: None.
+        :rtype: None
+        :raises SettingsTransferError: If config lacks a root key.
+        """
+
+        if self.key is not None:
+            return
+        if self.source is not None or self.anchor is not None:
+            raise SettingsTransferError(
+                "Existing configuration has no storage root key"
+            )
+        key = Fernet.generate_key().decode("ascii")
+        self.passwords.set_password(
+            "swiftGuard-key", CONFIGURATION_ACCOUNT, key
+        )
+        self.key = key
 
     def resolve_approval(self, device: Device) -> bool:
         """
@@ -470,12 +506,12 @@ class ConfigurationStore:
                 raise ConfigurationIntegrityError(
                     "Configuration appeared externally"
                 )
-            key = (
-                self.key.encode("ascii")
+            root_key = (
+                self.key
                 if self.key is not None
-                else Fernet.generate_key()
+                else Fernet.generate_key().decode("ascii")
             )
-            ciphertext = Fernet(key).encrypt(
+            ciphertext = Fernet(configuration_fernet_key(root_key)).encrypt(
                 json.dumps(
                     document, ensure_ascii=True, sort_keys=True
                 ).encode()
@@ -494,7 +530,7 @@ class ConfigurationStore:
                     self.passwords.set_password(
                         "swiftGuard-key",
                         CONFIGURATION_ACCOUNT,
-                        key.decode("ascii"),
+                        root_key,
                     )
                 if self.source == self.path:
                     os.replace(temporary, self.path)
@@ -514,7 +550,7 @@ class ConfigurationStore:
             finally:
                 if Path(temporary).exists():
                     Path(temporary).unlink()
-            self.key = key.decode("ascii")
+            self.key = root_key
             self.anchor = anchor
             self.source = self.path
             LOGGER.info("Encrypted configuration committed")
@@ -569,7 +605,7 @@ def read_settings(path: Path, passwords: PasswordStore) -> bytes:
             "Configuration integrity check failed"
         )
     try:
-        plaintext = Fernet(key.encode()).decrypt(ciphertext)
+        plaintext = Fernet(configuration_fernet_key(key)).decrypt(ciphertext)
         document = json.loads(plaintext)
     except (InvalidToken, ValueError, UnicodeError, RecursionError) as error:
         raise SettingsTransferError(

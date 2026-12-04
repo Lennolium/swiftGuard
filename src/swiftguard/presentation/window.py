@@ -277,6 +277,7 @@ class SwiftGuardWindow(Box):
         developer_mode: bool = False,
         history_path: Path | None = None,
         *,
+        history_key: bytes | None = None,
         seed_demo: bool = False,
         monitoring: bool = True,
         configuration_store: ConfigurationStore | None = None,
@@ -293,6 +294,8 @@ class SwiftGuardWindow(Box):
         :param history_path: Persistent event database, or isolated
             in-memory history.
         :type history_path: Path or None
+        :param history_key: Key for isolated persistent-history tests.
+        :type history_key: bytes or None
         :param seed_demo: Seed explicit preview fixtures and enable
             simulation.
         :type seed_demo: bool
@@ -360,6 +363,7 @@ class SwiftGuardWindow(Box):
             self.languages,
             lambda: THEMES[self.theme],
             history_path=history_path,
+            history_key=history_key,
             seed_demo=seed_demo,
             developer_mode=developer_mode,
             monitoring=monitoring,

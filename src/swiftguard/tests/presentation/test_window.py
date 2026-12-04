@@ -6665,11 +6665,19 @@ with tempfile.TemporaryDirectory() as directory:
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.sqlite3"
-            previous = SwiftGuardWindow(history_path=path, seed_demo=True)
+            test_key = bytes(range(32))
+            previous = SwiftGuardWindow(
+                history_path=path, history_key=test_key, seed_demo=True
+            )
             previous.model.simulate("usb")
             previous.close()
+            self.assertTrue(previous.model.history_writer.finished.wait(5))
             previous.deleteLater()
-            current = SwiftGuardWindow(history_path=path, monitoring=False)
+            current = SwiftGuardWindow(
+                history_path=path,
+                history_key=test_key,
+                monitoring=False,
+            )
             try:
                 self.assertFalse(current.model.alarm)
                 self.assertFalse(current.model.timer.isActive())
@@ -7648,14 +7656,14 @@ controller.close()
         self.assertEqual(s.model.events[-1].category, "security")
         self.assertEqual(
             s.model.events[-1].changes[-1][1:],
-            ("Authentication to defuse, pause or change sensors", "On"),
+            ("Authentication to defuse, pause or disable sensors", "On"),
         )
         s.languages.set_language("de")
         self.assertTrue(s.require_defuse_auth.isChecked())
         self.assertEqual(
             s.require_defuse_auth.text(),
-            "Authentifizierung beim Entschärfen, Pausieren und Ändern "
-            "der Sensoren verlangen",
+            "Authentifizierung beim Entschärfen, Pausieren und "
+            "Sensordeaktivieren verlangen",
         )
         s.model.simulate("usb")
         with patch.object(s.model.authentication, "request") as request:

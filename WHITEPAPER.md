@@ -164,7 +164,7 @@ flowchart LR
     Incident --> UI["Qt windows and status item"]
     Incident --> Responses["ResponseCoordinator"]
     Incident --> Notify["Notification controller"]
-    Model --> History["HistoryWriter → SQLite"]
+    Model --> History["HistoryWriter → APSW<br/>authenticated encrypted SQLite"]
     Responses --> Client["HelperService and protocol client"]
     Client -->|local Unix socket| Helper["launchd root helper"]
     Helper --> Worker["Unprivileged filesystem worker"]
@@ -197,12 +197,12 @@ flowchart LR
     subgraph local["Local inputs and macOS services"]
         inputs["User choices and<br/>sensor observations"]
         auth["LocalAuthentication<br/>and privacy permissions"]
-        keys["Keychain and<br/>Security framework"]
+        keys["Keychain storage root<br/>and helper signing key"]
     end
     subgraph user["Logged-in user's account"]
         app["swiftGuard app"]
         prefs[("Encrypted settings")]
-        history[("SQLite history")]
+        history[("Authenticated encrypted<br/>SQLite history")]
         mail["SMTP worker"]
     end
     subgraph network["Network destinations"]
@@ -212,8 +212,8 @@ flowchart LR
     inputs --> app
     auth <--> app
     keys <--> app
-    app <--> prefs
-    app -->|record events| history
+    app <-->|derived configuration key| prefs
+    app <-->|derived history key| history
     app -->|queue email| mail
     mail -->|SMTP| smtp
     app -->|check for updates| releases
@@ -431,7 +431,7 @@ remain outside this timer's guarantees.
 
 ### Authenticating the person at the Mac
 
-Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. The defusal setting also requires authentication to pause protection or change sensor monitoring. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
+Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. The defusal setting also requires authentication to pause protection or disable sensor monitoring. Enabling sensors requires no authentication. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
 
 ### Local action sequencing
 
@@ -602,8 +602,9 @@ transport. An authenticated socket can be delegated; root and a malicious
 administrator are outside this boundary. In development, other processes
 trusted by the same-user identity are also outside it.
 
-The app's Keychain holds separate keys for encrypted preferences and, in
-production, a nonextractable software key used to sign helper requests.
+The app's Keychain holds a storage root from which separate configuration and
+history keys are derived. In production, a separate nonextractable software key
+is used to sign helper requests; it is not derived from the storage root.
 Production uses P-256 ECDSA signatures on challenge- and sequence-bound requests,
 not the older C++ helper's shared-secret design. Responses are not separately
 signed, and neither direction is encrypted by the protocol. Filesystem
@@ -1039,10 +1040,65 @@ order; it does not reserve a larger share or guarantee that they will complete.
 
 | Data | Current protection | Residual risk |
 | --- | --- | --- |
-| Preferences, including approvals, response settings, paths and SMTP credentials | Fernet authenticated encryption (AES-128-CBC and HMAC-SHA-256). `swiftGuard-key` holds the independent configuration key in Keychain. `swiftGuard-hash` holds a BLAKE2b reference over the ciphertext. | Fernet rejects invalid tokens; the separate reference can also detect replacement with an older valid ciphertext **while the reference remains trustworthy**. Restoring both file and matching trust state is outside that guarantee. |
+| Preferences, including approvals, response settings, paths and SMTP credentials | Fernet authenticated encryption (AES-128-CBC and HMAC-SHA-256), keyed by an HKDF-SHA-256 configuration key derived from the existing `swiftGuard-key` Keychain root. `swiftGuard-hash` holds a BLAKE2b reference over the ciphertext. | Fernet rejects invalid tokens; the separate reference can also detect replacement with an older valid ciphertext **while the reference remains trustworthy**. Restoring both file and matching trust state is outside that guarantee. |
 | Helper request key | Separate private signing key in the user's Keychain; signing uses a native key reference. The helper stores public enrollment material under root control. | Nonextractability is not proof that an authorized process cannot use the key. Neither enrollment nor a valid signature authenticates a peripheral. |
-| Event history | Local SQLite file, mode `0600`; bounded history of 30 days and 5,000 events. The store uses `secure_delete=ON` and a DELETE rollback journal. | No application-level encryption, independent integrity anchor or append-only guarantee. Identifiers, timestamps and incident details can reveal devices, networks and routines. SMTP passwords are not event fields. SQLite is in-process; there is no separate DB network link to encrypt. |
+| Event history | Local SQLCipher-compatible SQLite file, mode `0600`; AES-256-CBC encryption and HMAC-SHA-512 authentication per database page. A separate HKDF-SHA-256 history key is derived from the existing `swiftGuard-key` Keychain root. Temporary storage stays in memory; rollback journal pages are encrypted. | Page authentication detects modification when a page is read, not deletion or replay of an older valid database. There is no independent history anchor or append-only guarantee. Identifiers, timestamps and incident details can reveal devices, networks and routines if the running app or Keychain root is compromised. SMTP passwords are not event fields. |
 | Application and helper diagnostics | Private rotating user logs; the daemon uses macOS system logging for bounded diagnostics. | Operational evidence, not non-repudiation. Neither a log line nor a journal ID proves who physically caused a change. Treat exported diagnostics as potentially identifying. |
+
+### Storage keys and database access
+
+The existing `swiftGuard-key` Keychain item, account
+`swiftguard@lennolium.dev`, stores a URL-safe base64-encoded random 32-byte
+root. The app decodes and validates it, then derives two 32-byte keys using
+HKDF-SHA-256. The fixed salt is `dev.lennolium.swiftguard.storage.v1`;
+the distinct `info` values are `swiftGuard/configuration` and
+`swiftGuard/history`. These public labels separate the uses of the root;
+they are not additional secrets. The configuration key is base64-encoded
+for Fernet. The history key is passed to the database codec before any
+database content is accessed. Neither derived key requires another Keychain
+item or is stored beside the encrypted files.
+
+```mermaid
+flowchart TB
+    accTitle: Storage root, purpose-separated keys and encrypted files
+    root["Keychain: swiftGuard-key<br/>random 32-byte storage root"]
+    hkdf["HKDF-SHA-256<br/>salt: dev.lennolium.swiftguard.storage.v1"]
+    configKey["info: swiftGuard/configuration<br/>32-byte configuration key"]
+    historyKey["info: swiftGuard/history<br/>32-byte history key"]
+    settings[("settings/swiftguard.enc<br/>Fernet authenticated encryption")]
+    history[("history/events.sqlite3<br/>AES-256-CBC and HMAC-SHA-512 pages")]
+    digest["BLAKE2b over settings ciphertext"]
+    anchor["Keychain: swiftGuard-hash<br/>configuration reference only"]
+    root --> hkdf
+    hkdf --> configKey
+    hkdf --> historyKey
+    configKey --> settings
+    historyKey --> history
+    settings --> digest --> anchor
+```
+
+`apsw-sqlite3mc` supplies APSW with SQLite3 Multiple Ciphers; the app selects
+its SQLCipher-compatible codec, requires page HMACs and configures
+256,000 KDF iterations with SHA-512 for the codec's KDF and HMAC.
+Temporary SQLite storage stays in RAM. The store uses DELETE-mode rollback
+journals with encrypted page content, rather than a persistent WAL.
+It retains the existing private-directory, file-permission and file-identity
+checks. The startup reader and the writer's worker-owned connection use the
+same derived history key; the writer still runs independently of protection
+timing. Normal and development histories use separate files, not separate
+Keychain roots. The production app does not import plaintext histories or
+fall back to opening a database without a key.
+
+Encryption protects the contents of a copied database from an observer
+without the key; page authentication rejects modified pages when read. This
+does not make the running app or a compromised user session a safe place to
+hide keys or decrypted data. File sizes and filesystem metadata remain
+visible, and the database has no independent deletion or rollback anchor.
+The storage root is shared trust state: compromising it exposes both derived
+storage keys, despite their purpose separation. The helper's signing key is
+independent and does not decrypt these files.
+
+### Integrity checks and failure handling
 
 The configuration writer rechecks existing file and Keychain state under a nonblocking writer lock, publishes flushed ciphertext in a private directory, then updates its Keychain anchor. Disk and Keychain are **not one atomic store**. An interrupted commit or denied access can produce an integrity warning without a malicious edit. At runtime, a worker checks at most one snapshot at a time, nominally every ten seconds, against the last verified in-memory anchor; superseded results are discarded. It does not read the Keychain on every timer tick. Keychain dialogs at launch or after updates are macOS decisions, not a reliable count of keys or evidence of interference.
 
@@ -1068,9 +1124,9 @@ Editing history cannot legitimately create a device approval. FileVault
 protects storage at rest; it does not give the running app an independent
 tamper-evident audit trail.
 
-**Cryptographic scope.** The current production request signature is classical ECDSA, not post-quantum; the protocol does not negotiate a session encryption key. A move to post-quantum authentication, a new helper channel, or encrypted and independently integrity-checked history would be a **future design**, not a capability shipped here. Authenticated DB encryption alone would not prove freshness after a rollback: the design would also need protected state and a policy for indexes, journals, retention and recovery.
+**Cryptographic scope.** The current production request signature is classical ECDSA, not post-quantum; the protocol does not negotiate a session encryption key. Authenticated history encryption does not prove freshness after rollback: a separate trusted state anchor and a policy for indexes, journals, retention and recovery would be needed. The periodic configuration hash monitor covers configuration only, not the database.
 
-**Evidence:** [settings writer and reader](src/swiftguard/core/storage/settings.py), [`ConfigurationIntegrityMonitor`](src/swiftguard/core/storage/integrity.py), [fixed emergency response](src/swiftguard/core/platform/integrity_response.py), [SQLite store](src/swiftguard/core/storage/event_store.py), [writer](src/swiftguard/core/storage/history_writer.py), [retention limits](src/swiftguard/core/config.py), [Keychain and permission guidance](INSTALL.md).
+**Evidence:** [key derivation](src/swiftguard/core/storage/keys.py), [settings writer and reader](src/swiftguard/core/storage/settings.py), [cipher and private-file setup](src/swiftguard/core/storage/history_file.py), [`ConfigurationIntegrityMonitor`](src/swiftguard/core/storage/integrity.py), [fixed emergency response](src/swiftguard/core/platform/integrity_response.py), [SQLite store](src/swiftguard/core/storage/event_store.py), [writer](src/swiftguard/core/storage/history_writer.py), [storage regression tests](src/swiftguard/tests/core/storage), [retention limits](src/swiftguard/core/config.py), [Keychain and permission guidance](INSTALL.md).
 
 Application logs are private rotating files in
 `~/Library/Logs/dev.lennolium.swiftguard/`; the helper logs sanitized
@@ -1133,7 +1189,7 @@ discovered vulnerabilities or scanner severities.
 | **S · Spoofing** | A peripheral or network presents the same observable identity as an approved one. Conversely, missing or changing attributes can make a genuine device look new. | Sensor-specific matching; first-observation reconciliation; reevaluation on changed Bluetooth attributes. | High consequence if destructive responses are armed. Review no-serial approvals and SSID-based trust; test changes first with non-destructive settings. Do not equate identifiers with device attestation. |
 | **T · Tampering** | A local writer changes persisted settings or substitutes state; an interrupted write may look similar. | Fernet, separately stored ciphertext reference, private paths, writer lock and runtime checks. Independent install pins protect a different asset: code. | A file-only rollback and a rollback including Keychain do not have the same protection. Investigate blocked settings; do not normalize an unexpected mismatch by resetting state. |
 | **R · Repudiation** | Someone able to edit user history disputes an event or its result; a crash loses the tail. | Correlated incident and request IDs, explicit outcomes, protected reservation for mutations. | History is not forensic proof. Distinguish observation, reservation, submission and confirmed completion; preserve uncertainty in incident reports. |
-| **I · Information disclosure** | Local access to history, an observer on an explicitly plaintext SMTP route, or a mail recipient exposes identity data or images. | Private files, encrypted preferences, optional camera, verified TLS modes, bounded retention. | Prefer TLS/STARTTLS and narrow recipients. An approved recipient can retain a copy longer than the local history window. |
+| **I · Information disclosure** | A compromised app session or storage key, an observer on an explicitly plaintext SMTP route, or a mail recipient exposes identity data or images. | Private files, authenticated encryption of preferences and history with purpose-separated keys, optional camera, verified TLS modes, bounded retention. | Encryption does not hide data from a compromised running app. Prefer TLS/STARTTLS and narrow recipients. An approved recipient can retain a copy longer than the local history window. |
 | **D · Denial of service** | App, sensor permission, run loop or helper becomes unavailable; capacity or time budgets are exhausted. | Per-sensor health, bounded work, finite journal, visible failure and no destructive replay. | Treat stale observations and low journal capacity as operational faults. This architecture fails closed at authorization boundaries but cannot guarantee continuous protection. |
 | **E · Elevation of privilege** | A local process attempts to use a privileged service, or protected installation state is no longer trustworthy. | Production peer verification in both directions, signed requests, administrator pins, fixed commands and worker credential drop. | Keep development service off production Macs. Administrator/OS compromise or misuse by the already authorized client is outside the identity guarantee. |
 | **A · Abuse of intended behavior** | A genuine but unintended change triggers an authorized deletion, forced app closure or power operation. | Explicit setup and selections, incident snapshots, optional authenticated defusal, bounded worker scope and honest partial outcomes. | Choose a grace period and targets for which a *false positive* is tolerable. Force can destroy unrelated unsaved work; do not use irreplaceable files to test the pipeline. |

@@ -88,7 +88,8 @@ class Preferences:
     :type appearance: str
     :param language: Language mode.
     :type language: str
-    :param require_auth: Authenticate defusal, pause and sensor edits.
+    :param require_auth: Authenticate defusal, pause and sensor
+        deactivation.
     :type require_auth: bool
     :param require_access_auth: Authenticate app opening and exit.
     :type require_access_auth: bool

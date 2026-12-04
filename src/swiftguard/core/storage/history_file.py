@@ -16,11 +16,52 @@ __status__ = "Development"
 
 import os
 import select
-import sqlite3
 import stat
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+
+import apsw
+
+
+def _key_connection(
+    connection: apsw.Connection, key: bytes
+) -> apsw.Connection:
+    """
+    Enable authenticated encryption before accessing database content.
+
+    :param connection: Newly opened APSW connection.
+    :type connection: apsw.Connection
+    :param key: Domain-separated 256-bit history key.
+    :type key: bytes
+    :return: Configured connection.
+    :rtype: apsw.Connection
+    :raises ValueError: If the key length is invalid.
+    :raises apsw.Error: If required cipher features are unavailable.
+    """
+
+    if len(key) != 32:
+        raise ValueError("History encryption key must be 256 bits")
+    if connection.pragma("cipher", "sqlcipher") != "sqlcipher":
+        raise apsw.Error("SQLCipher-compatible cipher is unavailable")
+    cipher_options = (
+        ("legacy", 0),
+        ("kdf_iter", 256_000),
+        ("kdf_algorithm", 2),
+        ("hmac_use", 1),
+        ("hmac_algorithm", 2),
+        ("hmac_algorithm_compat", 1),
+    )
+    for name, value in cipher_options:
+        if connection.pragma(name, value) != str(value):
+            raise apsw.Error(f"History cipher option rejected: {name}")
+    if connection.pragma("hexkey", key.hex()) != "ok":
+        raise apsw.Error("History encryption key was rejected")
+    connection.pragma("temp_store", 2)
+    if connection.pragma("temp_store") != 2:
+        raise apsw.Error("History temporary storage is not memory-only")
+    connection.set_busy_timeout(5000)
+    return connection
 
 
 def _private_file(name: str, directory: int) -> os.stat_result:
@@ -48,8 +89,8 @@ def _private_file(name: str, directory: int) -> os.stat_result:
 
 
 def open_history(
-    path: Path, identity: tuple[int, int] | None
-) -> tuple[sqlite3.Connection, tuple[int, int]]:
+    path: Path, identity: tuple[int, int] | None, key: bytes
+) -> tuple[apsw.Connection, tuple[int, int]]:
     """
     Pin the private namespace before SQLite opens its file by name.
 
@@ -57,10 +98,12 @@ def open_history(
     :type path: pathlib.Path
     :param identity: Required startup device/inode for the live writer.
     :type identity: tuple[int, int] or None
-    :return: Verified connection and file identity.
-    :rtype: tuple[sqlite3.Connection, tuple[int, int]]
+    :param key: Purpose-derived, 256-bit history encryption key.
+    :type key: bytes
+    :return: Verified encrypted connection and file identity.
+    :rtype: tuple[apsw.Connection, tuple[int, int]]
     :raises OSError: If the path is unsafe or changes during open.
-    :raises sqlite3.Error: If SQLite cannot open the verified file.
+    :raises apsw.Error: If SQLCipher cannot open the verified file.
     """
 
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -126,10 +169,16 @@ def open_history(
         if not os.path.samestat(parent, target.parent.stat()):
             raise OSError("History directory identity changed")
         with ExitStack() as failure:
-            connection = sqlite3.connect(
-                target.as_uri() + "?mode=rw", timeout=5, uri=True
+            connection = _key_connection(
+                apsw.Connection(
+                    target.as_uri() + "?mode=rw",
+                    flags=apsw.SQLITE_OPEN_READWRITE | apsw.SQLITE_OPEN_URI,
+                    statementcachesize=0,
+                ),
+                key,
             )
             failure.callback(connection.close)
+            connection.pragma("user_version")
             if (
                 not os.path.samestat(parent, path.parent.lstat())
                 or not os.path.samestat(

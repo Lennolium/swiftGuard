@@ -354,6 +354,7 @@ def start_monitoring(
                 configuration_path(data_directory),
                 MacPasswords(),
             )
+            configuration_store.prepare_storage_key()
             preferences = configuration_store.preferences
             if preferences.appearance not in ("system", "classic", *THEMES):
                 raise SettingsTransferError(
