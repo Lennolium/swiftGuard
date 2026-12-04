@@ -243,7 +243,8 @@ class Surface(QFrame):
             0,
             QColor(
                 theme.background
-                if self.controller.theme == "high_contrast"
+                if self.controller.theme
+                in ("high_contrast", "high_contrast_dark")
                 else "#19191d"
                 if theme.dark
                 else "#fafbfc"

@@ -36,7 +36,10 @@ Its alarm/countdown/outcome properties are read-only views of the
 lifecycle. Accepted transitions publish immediately and submit immutable
 snapshots to the serial `HistoryWriter`. Expiry, defusal, optional mail and
 the response handoff never await SQLite; storage failure does not terminate
-protection. Queued pending history always uses the original trigger, including
+protection. Persistent history failure also displays an integrity warning and
+requests one fixed `HIBERNATE` in production through the authenticated helper;
+development and nonmonitoring sessions do not send it. The request does not
+guarantee that the system sleeps. Queued pending history always uses the original trigger, including
 intervening settings or sensor events.
 Acknowledgement hides the notice without rewriting incident history.
 
@@ -117,25 +120,23 @@ The installed helper is `/Library/PrivilegedHelperTools/swiftGuardhelper`
 (lowercase `h`), with the same explicit executable/display name in its signed
 Info.plist. Its bundle identifier and launchd label remain
 `dev.lennolium.swiftguardhelper`. The extensionless filename avoids macOS
-hiding the final reverse-domain component in Full Disk Access. Metadata alone
-did not resolve that display issue for the former standalone binary.
-The native production package installer stops the service, preserves journal/enrollment,
-installs the matching client/trust/daemon paths and retires the old fixed binary
-through protected staging before restarting. No legacy-path fallback is
-accepted. The development installer also retires the old binary; its
-approval and trust boundary are described in the
+hiding the final reverse-domain component in Full Disk Access.
+The native production package installer stops the service, preserves
+journal/enrollment and installs the matching client, trust record and daemon
+before restarting. The development installer's approval and trust boundary are
+described in the
 [helper README](../../src/swiftguardhelper/README.md#deployment-and-service-state).
-Rebuild/install the matching release; do not rename a live
-binary manually. The new path may require manually granting Full Disk Access
-again to `swiftGuardhelper`; installers do not edit TCC or migrate approvals.
+Install matching releases; do not rename a live binary manually.
+Full Disk Access may require manual approval for `swiftGuardhelper`;
+installers do not edit TCC or grant approvals.
 The displayed name never proves actual access.
 Production/development app metadata and the helper's embedded Info.plist
 include `NSHumanReadableCopyright` identifying Lennart Haack and GNU GPLv3.
 This human-readable notice supplements, not replaces, the shipped license.
 Whether a particular macOS information panel displays it depends on that UI;
 an embedded helper plist does not make the executable an app bundle.
-Migrating an older helper installation must preserve its request journal and
-update the binary/client together; see the helper README.
+Updates must preserve the request journal and update the binary and client
+together; see the helper README.
 
 ### Helper status and controls
 

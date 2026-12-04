@@ -176,3 +176,13 @@ THEMES["high_contrast"] = Theme(
     "#dbeaff",
     32,
 )
+THEMES["high_contrast_dark"] = replace(
+    THEMES["high_contrast"],
+    background="#000000",
+    ink="#ffffff",
+    muted="#dedede",
+    line="#c0c0c0",
+    accent="#8bcaff",
+    selected="#172d40",
+    dark=True,
+)

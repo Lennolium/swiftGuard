@@ -8,6 +8,10 @@
         <translation>Das Ereignis überschreitet die Textgrenze des Ereignisprotokolls.</translation>
     </message>
     <message>
+        <source>Authentication to defuse, pause or change sensors</source>
+        <translation>Authentifizierung beim Entschärfen, Pausieren und Ändern der Sensoren</translation>
+    </message>
+    <message>
         <source>Authentication to defuse or pause</source>
         <translation>Authentifizierung beim Entschärfen und Pausieren</translation>
     </message>
@@ -1086,8 +1090,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
-        <source>Require authentication to defuse or pause protection</source>
-        <translation>Authentifizierung beim Entschärfen und Pausieren verlangen</translation>
+        <source>Require authentication to defuse, pause or change sensors</source>
+        <translation>Authentifizierung beim Entschärfen, Pausieren und Ändern der Sensoren verlangen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="320"/>
@@ -2447,6 +2451,10 @@ Ersetzt die Gerätefreigabe.</translation>
     <message>
         <source>Authenticate to pause protection.</source>
         <translation>Authentifiziere dich, um den Schutz zu pausieren.</translation>
+    </message>
+    <message>
+        <source>Authenticate to change sensor monitoring.</source>
+        <translation>Authentifiziere dich, um die Sensorüberwachung zu ändern.</translation>
     </message>
     <message>
         <location filename="../../core/protection/incident.py" line="349"/>

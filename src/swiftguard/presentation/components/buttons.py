@@ -26,6 +26,7 @@ from PySide6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QSignalBlocker,
     Qt,
 )
 from PySide6.QtGui import (
@@ -326,9 +327,22 @@ class SensorTile(FeedbackButton):
             QT_TRANSLATE_NOOP("swiftGuard", "Monitor {sensor}"),
             sensor=sensor,
         )
-        self.toggled.connect(
-            lambda enabled: controller.model.set_sensor(sensor, enabled)
-        )
+        self.toggled.connect(self._request_sensor_change)
+
+    def _request_sensor_change(self, enabled: bool) -> None:
+        """
+        Keep the displayed sensor state until authorization succeeds.
+
+        :param enabled: Requested monitoring state.
+        :type enabled: bool
+        :return: None.
+        :rtype: None
+        """
+
+        with QSignalBlocker(self):
+            self.setChecked(self.controller.model.sensors[self.sensor])
+        if not self.controller.authentication_active:
+            self.controller.model.request_sensor_change(self.sensor, enabled)
 
     def _minimum_height(self) -> int:
         """

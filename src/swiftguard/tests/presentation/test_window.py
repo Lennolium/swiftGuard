@@ -917,7 +917,11 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.show_detail()
         with tempfile.TemporaryDirectory() as directory:
             for index, name in enumerate(THEMES):
-                if name in ("classic_light", "classic_dark"):
+                if name in (
+                    "classic_light",
+                    "classic_dark",
+                    "high_contrast_dark",
+                ):
                     continue
                 s.appearance.setCurrentIndex(s.appearance.findData(name))
                 self.app.processEvents()
@@ -933,6 +937,31 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 target = Path(directory) / f"{name}.png"
                 capture_cluster(s, target)
                 self.assertGreater(target.stat().st_size, 10000)
+
+    def test_preferences_shortcut_requires_visible_app(self) -> None:
+        """
+        Open settings with the local shortcut only while visible.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.controller
+        window.activateWindow()
+        self.app.processEvents()
+        QTest.keyClick(
+            window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier
+        )
+        self.app.processEvents()
+        self.assertTrue(window.boxes["settings"].isVisible())
+        window.boxes["settings"].hide()
+        window.hide()
+        self.app.processEvents()
+        QTest.keyClick(
+            window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier
+        )
+        self.app.processEvents()
+        self.assertFalse(window.boxes["settings"].isVisible())
 
     def test_buttons_mouse_focus_icons_and_no_close_controls(self) -> None:
         """
@@ -1447,6 +1476,11 @@ class SwiftGuardWindowTests(unittest.TestCase):
         from core.protection.model import Event
 
         s = self.controller
+        sensor = s.sensor_controls["USB"]
+        sensor_interface = QAccessible.queryAccessibleInterface(sensor)
+        self.assertTrue(sensor_interface.text(QAccessible.Text.Name))
+        self.assertTrue(sensor_interface.state().checkable)
+        self.assertEqual(sensor_interface.state().checked, sensor.isChecked())
         ring = s.grace_ring
         for control in (ring, s.countdown_ring, s.timeline):
             with self.subTest(control=type(control).__name__):
@@ -7614,13 +7648,14 @@ controller.close()
         self.assertEqual(s.model.events[-1].category, "security")
         self.assertEqual(
             s.model.events[-1].changes[-1][1:],
-            ("Authentication to defuse or pause", "On"),
+            ("Authentication to defuse, pause or change sensors", "On"),
         )
         s.languages.set_language("de")
         self.assertTrue(s.require_defuse_auth.isChecked())
         self.assertEqual(
             s.require_defuse_auth.text(),
-            "Authentifizierung beim Entschärfen und Pausieren verlangen",
+            "Authentifizierung beim Entschärfen, Pausieren und Ändern "
+            "der Sensoren verlangen",
         )
         s.model.simulate("usb")
         with patch.object(s.model.authentication, "request") as request:

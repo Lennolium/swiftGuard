@@ -61,22 +61,11 @@ discovered path is not used as the worker launch authority.
 It supplements the license text; an embedded plist does not guarantee that
 Finder displays every field for a standalone executable.
 
-### Migration from the former helper path
-
-The extensionless filename
-avoids macOS hiding the last component of the old reverse-domain filename;
-embedded metadata alone did not fix that UI.
-The native package installer validates the old fixed binary if present, stops
-the existing service, preserves journal/enrollment, commits the new paths and
-moves the old binary into protected staging for cleanup before restarting.
-The development installer also retires the former binary. No old-path
-authentication fallback is added; only the installed
-executable/name changes.
-Rebuild/install the matching release rather than renaming a live binary.
-The new path may require manually granting Full Disk Access again. Installers
-do not reset TCC or automatically alter approvals. The label is not evidence
-that access was granted; the real access probe is authoritative
-for its limited test scope.
+The extensionless filename keeps the full helper name visible in macOS privacy
+settings. Install matching app and helper releases rather than renaming a live
+binary. Full Disk Access may require manual approval; installers do not reset
+TCC or automatically grant access. The displayed name does not prove access;
+the real access probe is authoritative for its limited test scope.
 
 ### Request timing and privacy probes
 
@@ -830,7 +819,6 @@ shred action, or production setting change is part of the build/test workflow.
 
 ## Protocol v2
 
-This is deliberately incompatible with the broken legacy encrypted protocol.
 Each frame is `u32 big-endian byte length || UTF-8 JSON`, 1–65,536 bytes.
 Read/write loops handle fragmentation and coalescing. A frame has a five-second
 absolute deadline after its first byte, writes a five-second deadline, initial

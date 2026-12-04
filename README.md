@@ -95,6 +95,8 @@ A few reasons you might use swiftGuard:
   and network changes may be useful signals when you cannot keep your Mac
   under constant observation. The [Silk Road laptop seizure](https://www.ccn.com/fbi-illegally-stole-ross-ulbrichts-laptop-brought-silk-road/)
   illustrates why an unlocked computer can be vulnerable in a public place.
+- **Whistleblowers:** People handling confidential documents can configure
+  swiftGuard to attempt to shred selected files during a police raid or other incident.
 - **A removable presence signal:** A trusted USB device can be configured as a
   dead-man switch. If it disconnects, swiftGuard starts a countdown and
   executes the selected response.

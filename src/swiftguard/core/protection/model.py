@@ -365,6 +365,10 @@ class ProtectionModel(QObject):
         self.local_response: ResponseResult | None = None
         self._closed = False
         self._toggle_origin: tuple[bool, int] | None = None
+        self._sensor_change: tuple[str, bool, bool, int, bool, bool] | None = (
+            None
+        )
+        self._sensor_revision = 0
         self._armed_revision = 0
         self.observed_sensors: set[str] = set()
         self.observation_baselines: set[str] = set()
@@ -398,6 +402,9 @@ class ProtectionModel(QObject):
         self.incidents.access_authorized.connect(self.access_authorized)
         self.incidents.protection_toggle_authorized.connect(
             self._apply_authorized_toggle
+        )
+        self.incidents.sensor_change_authorized.connect(
+            self._apply_authorized_sensor
         )
         self.incidents.acknowledged.connect(self._incident_acknowledged)
         self.incidents.response_requested.connect(self._notify_incident)
@@ -1404,6 +1411,53 @@ class ProtectionModel(QObject):
             QT_TRANSLATE_NOOP("swiftGuard", "Protection state changed"),
         )
 
+    def request_sensor_change(self, sensor: str, enabled: bool) -> None:
+        """
+        Authenticate a sensor edit before applying its captured state.
+
+        :param sensor: Existing sensor identity.
+        :type sensor: str
+        :param enabled: Requested monitoring state.
+        :type enabled: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if self._closed or self.incidents.authentication_pending:
+            return
+        previous = self.sensors[sensor]
+        if previous == enabled:
+            return
+        self._sensor_change = (
+            sensor,
+            previous,
+            enabled,
+            self._sensor_revision,
+            self._authentication_required(False),
+            self._touch_id_allowed(),
+        )
+        self.incidents.request("sensor")
+
+    def _apply_authorized_sensor(self) -> None:
+        """
+        Apply a sensor edit only if its original state remains current.
+
+        :return: None.
+        :rtype: None
+        """
+
+        change = self._sensor_change
+        self._sensor_change = None
+        if change is not None:
+            sensor, previous, enabled, revision, required, touch_id = change
+            if (
+                self.sensors[sensor] == previous
+                and self._sensor_revision == revision
+                and self._authentication_required(False) == required
+                and self._touch_id_allowed() == touch_id
+            ):
+                self.set_sensor(sensor, enabled)
+
     def set_sensor(self, sensor: str, enabled: bool) -> None:
         """
         Update a known sensor and record the change only when its state
@@ -1425,6 +1479,7 @@ class ProtectionModel(QObject):
                 self.changed.emit()
                 return
         self.sensors[sensor] = enabled
+        self._sensor_revision += 1
         if enabled:
             self.reset_observation(sensor)
         self.sensor_changed.emit(sensor, enabled)
@@ -1627,7 +1682,8 @@ class ProtectionModel(QObject):
         }
         security_labels = {
             "require_auth": QT_TRANSLATE_NOOP(
-                "swiftGuard", "Authentication to defuse or pause"
+                "swiftGuard",
+                "Authentication to defuse, pause or change sensors",
             ),
             "require_access_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authentication to open or quit"
