@@ -21,6 +21,7 @@ import io
 import logging
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ import warnings
 from contextlib import redirect_stderr
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from unittest.mock import patch
 
 from core import logging_config
 from core.logging_config import (
@@ -42,6 +44,57 @@ class LoggingConfigurationTests(unittest.TestCase):
     """
     Verify private permissions, rotation limits and idempotent setup.
     """
+
+    def test_fault_handler_permission_failure_is_explicit(self) -> None:
+        """
+        Keep logging on EPERM, but propagate other permission errors.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = """
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from core import logging_config
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    with patch("core.logging_config.faulthandler.enable",
+               side_effect=PermissionError(ERROR, "secret-fixture")) as enable:
+        if ERROR == 1:
+            path = logging_config.configure_logging(root, native_faults=True)
+            text = path.read_text()
+            assert "Native fault logging unavailable" in text
+            assert "errno=1" in text
+            assert "secret-fixture" not in text
+            assert "Fault logging enabled" not in text
+            assert "unavailable: errno=1" in (root / "faults.log").read_text()
+            assert logging_config._fault_stream is None
+        else:
+            try:
+                logging_config.configure_logging(root, native_faults=True)
+            except PermissionError as error:
+                assert error.errno == ERROR
+            else:
+                raise AssertionError("Permission error was swallowed")
+        assert enable.call_args.args[0].closed
+"""
+        for error in (1, 13):
+            with self.subTest(errno=error):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-c",
+                        f"ERROR = {error}\n{script}",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_logging_rejects_symlinked_paths(self) -> None:
         """
@@ -162,7 +215,16 @@ class LoggingConfigurationTests(unittest.TestCase):
                 backup.chmod(0o644)
                 faults = directory / "faults.log"
                 faults.write_bytes(b"x" * (MAX_FAULT_BYTES + 1))
-                path = configure_logging(directory, native_faults=True)
+                with patch(
+                    "core.logging_config.faulthandler.enable",
+                    wraps=faulthandler.enable,
+                ) as enable:
+                    path = configure_logging(directory, native_faults=True)
+                enable.assert_called_once_with(
+                    logging_config._fault_stream,
+                    all_threads=True,
+                    c_stack=False,
+                )
                 self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
                 self.assertTrue(faulthandler.is_enabled())
                 self.assertEqual(stat.S_IMODE(faults.stat().st_mode), 0o600)
@@ -182,6 +244,10 @@ class LoggingConfigurationTests(unittest.TestCase):
                 log = path.read_text("utf-8")
                 self.assertIn("UserWarning: fixture warning", log)
                 self.assertIn("[MainThread] swiftguard.fixture", log)
+                self.assertIn(
+                    "Fault logging enabled: all_threads=True c_stack=False",
+                    log,
+                )
         finally:
             faulthandler.disable()
             stream = logging_config._fault_stream
@@ -189,7 +255,7 @@ class LoggingConfigurationTests(unittest.TestCase):
                 stream.close()
             logging_config._fault_stream = None
             if faults_enabled:
-                faulthandler.enable(file=sys.__stderr__)
+                faulthandler.enable(file=sys.__stderr__, c_stack=False)
             logging.captureWarnings(False)
             for handler in root.handlers[:]:
                 if handler not in previous_handlers:

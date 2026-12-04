@@ -585,9 +585,17 @@ The build compiles Qt resources in staging, not over the development assets.
 It preserves build work for diagnosis rather than deleting existing output.
 
 The compiled `--verify-build` entry point is intentionally inert: it verifies
+the native Qt application initialization and the production logging setup
+using temporary files. It verifies that a startup record reaches disk and
+cleans up its handlers and files. Fault-handler `EPERM` follows the same
+explicit warning path as normal startup; other logging errors fail the build.
+This runs after signing on each build architecture, even with `--skip-tests`.
+It does not establish full compatibility with other macOS versions or
+exercise installed permissions, saved settings or live monitoring.
+The remaining checks cover
 imports, embedded resources, native bridge availability and the shared SMTP
 worker launch with an invalid, network-free request without constructing
-the application, monitoring hardware, prompting for permissions, using Keychain
+the monitored interface, monitoring hardware, prompting for permissions, using Keychain
 or contacting a helper. It checks actual import paths rather than assuming
 Nuitka reproduces CPython's `sys.flags.isolated` value.
 
