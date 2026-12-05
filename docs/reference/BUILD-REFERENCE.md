@@ -172,7 +172,10 @@ each architecture separately, using the existing release checks and pinned
 signing identities. Both builds must succeed before a second job verifies
 their signed checksums, signs a combined checksum file and creates a **draft**
 GitHub Release. Publishing the draft is a separate manual review. Packages
-remain self-signed and are not notarized. The workflow has not yet been
+remain self-signed and are not notarized. As in local combined builds, the
+architecture-independent source analysis runs once, in the ARM job; the Intel
+job uses `--skip-source-analysis` and retains its SBOM generation and scans.
+Pyre publishes no Intel macOS wheel. The workflow has not yet been
 validated end to end on GitHub-hosted runners with the release identities;
 do not treat a workflow file as proof of a usable release.
 
