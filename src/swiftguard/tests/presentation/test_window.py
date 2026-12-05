@@ -6519,6 +6519,52 @@ with tempfile.TemporaryDirectory() as directory:
             window.close()
             window.deleteLater()
 
+    def test_wifi_observation_displays_network_names_as_plain_text(
+        self,
+    ) -> None:
+        """
+        Keep untrusted SSIDs literal and other sensor messages visible.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.protection.monitor import WiFiInterface
+
+        window = SwiftGuardWindow(monitoring=False)
+        try:
+            window.model.set_armed(False)
+            window.model.set_sensor("Wi-Fi", True)
+            window.model.enable_observation("Wi-Fi")
+            window.model.observation_messages.clear()
+            for ssid in (
+                "<h1>Secure</h1><!--",
+                '<img src="x">',
+                "Rock & <b>Roll</b>",
+            ):
+                with self.subTest(ssid=ssid):
+                    window.model.apply_wifi_snapshot(
+                        (WiFiInterface("en7", True, True, ssid),)
+                    )
+                    window.model.observation_messages["Power"] = (
+                        "Following sensor status"
+                    )
+                    window.model.changed.emit()
+                    self.assertEqual(
+                        window.observation_status.textFormat(),
+                        Qt.TextFormat.PlainText,
+                    )
+                    self.assertIn(
+                        f"en7: {ssid}", window.observation_status.text()
+                    )
+                    self.assertIn(
+                        "Following sensor status",
+                        window.observation_status.text(),
+                    )
+        finally:
+            window.close()
+            window.deleteLater()
+
     def test_encrypted_ui_settings_and_approvals_survive_restart(self) -> None:
         """
         Persist controls and approvals without logging SMTP secrets.

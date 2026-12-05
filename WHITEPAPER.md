@@ -290,6 +290,8 @@ Last-known inventory is retained as stale and **Monitoring incomplete** remains
 visible. Other sensors continue, but WLAN changes during this gap are not
 reliably detectable. Granting access in macOS Location Services allows polling
 to recover; a denied permission is not repeatedly prompted or reset by the app.
+The device-view observation status renders network names and other observation
+messages as plain text rather than interpreting them as markup.
 
 | Observation | Requested polling interval | Acquisition timeout |
 | --- | --- | --- |

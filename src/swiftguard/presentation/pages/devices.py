@@ -153,6 +153,7 @@ def build_devices(window: SwiftGuardWindow) -> None:
     window.usb_observation_note.setParent(box)
     window.bluetooth_observation_note.setParent(box)
     window.observation_status = caption("", 12, muted=True, animated=True)
+    window.observation_status.setTextFormat(Qt.TextFormat.PlainText)
     window.observation_status.setWordWrap(True)
     window.observation_status.hide()
     InlineReveal(window.observation_status, box.body)
