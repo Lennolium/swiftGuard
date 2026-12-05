@@ -175,7 +175,10 @@ GitHub Release. Publishing the draft is a separate manual review. Packages
 remain self-signed and are not notarized. As in local combined builds, the
 architecture-independent source analysis runs once, in the ARM job; the Intel
 job uses `--skip-source-analysis` and retains its SBOM generation and scans.
-Pyre publishes no Intel macOS wheel. The workflow has not yet been
+Pyre publishes no Intel macOS wheel. Because user-domain trust changes need
+an interactive authorization dialog, each ephemeral runner trusts the pinned
+certificate for code signing only, in its admin domain, and removes that
+trust during cleanup. The workflow has not yet been
 validated end to end on GitHub-hosted runners with the release identities;
 do not treat a workflow file as proof of a usable release.
 
