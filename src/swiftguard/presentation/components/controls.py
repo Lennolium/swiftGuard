@@ -16,8 +16,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -347,13 +347,12 @@ class DesignComboBox(QComboBox):
 
         theme = THEMES[self.controller.theme]
         popup = self.view().window()
-        if TYPE_CHECKING:
-            assert isinstance(popup, QFrame)
         popup.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         popup.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         popup.setAutoFillBackground(False)
-        popup.setFrameShape(QFrame.Shape.NoFrame)
+        if isinstance(popup, QFrame):
+            popup.setFrameShape(QFrame.Shape.NoFrame)
         popup.setObjectName("designComboPopup")
         popup.setStyleSheet(
             style("dropdown-popup", card=theme.card, line=theme.line)
@@ -1211,7 +1210,10 @@ class TimeRing(QWidget):
         """
 
         theme = THEMES[self.controller.theme]
-        high_contrast = self.controller.theme == "high_contrast"
+        high_contrast = self.controller.theme in (
+            "high_contrast",
+            "high_contrast_dark",
+        )
         if high_contrast:
             p.setPen(
                 QPen(
@@ -1224,7 +1226,7 @@ class TimeRing(QWidget):
             p.drawArc(rect, 90 * 16, -360 * 16)
         p.setPen(
             QPen(
-                QColor("#ffffff" if high_contrast else theme.line),
+                QColor(theme.background if high_contrast else theme.line),
                 7,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -1234,11 +1236,7 @@ class TimeRing(QWidget):
         arc = QPen(
             QColor(color), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
         )
-        if (
-            self.editable
-            and self.value > 0
-            and self.controller.theme != "high_contrast"
-        ):
+        if self.editable and self.value > 0 and not high_contrast:
             gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
             colors = (
                 theme.highlight_gradient
@@ -1525,9 +1523,7 @@ class OutsideClickObserver:
         :rtype: None
         """
 
-        if self.monitor is not None:
-            if TYPE_CHECKING:
-                assert self.appkit is not None
+        if self.monitor is not None and self.appkit is not None:
             self.appkit.NSEvent.removeMonitor_(self.monitor)
             self.monitor = None
 

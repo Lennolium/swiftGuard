@@ -34,6 +34,9 @@ checkout is required to build; missing or invalid metadata aborts compilation.
 The release builder allocates that metadata before compiling the helper, so
 app and helper share the same version and build on both architectures. Cargo
 tracks metadata changes and rebuilds the embedded plist when they change.
+The release allocator also synchronizes version/build/date headers in the
+helper's Python client, installer scripts and tests. Existing-metadata builds
+verify these headers without allocating a new identity.
 The Cargo package version describes the Rust crate, not the app release.
 `LOGIN`, `STATUS` and `VERSION` report the shared release `version` and `build`,
 not the Cargo package version. The app rejects live connections whose LOGIN
@@ -61,22 +64,11 @@ discovered path is not used as the worker launch authority.
 It supplements the license text; an embedded plist does not guarantee that
 Finder displays every field for a standalone executable.
 
-### Migration from the former helper path
-
-The extensionless filename
-avoids macOS hiding the last component of the old reverse-domain filename;
-embedded metadata alone did not fix that UI.
-The native package installer validates the old fixed binary if present, stops
-the existing service, preserves journal/enrollment, commits the new paths and
-moves the old binary into protected staging for cleanup before restarting.
-The development installer also retires the former binary. No old-path
-authentication fallback is added; only the installed
-executable/name changes.
-Rebuild/install the matching release rather than renaming a live binary.
-The new path may require manually granting Full Disk Access again. Installers
-do not reset TCC or automatically alter approvals. The label is not evidence
-that access was granted; the real access probe is authoritative
-for its limited test scope.
+The extensionless filename keeps the full helper name visible in macOS privacy
+settings. Install matching app and helper releases rather than renaming a live
+binary. Full Disk Access may require manual approval; installers do not reset
+TCC or automatically grant access. The displayed name does not prove access;
+the real access probe is authoritative for its limited test scope.
 
 ### Request timing and privacy probes
 
@@ -228,6 +220,10 @@ replayed and no file is deleted by these checks. A macOS privacy dialog is
 controlled by macOS and cannot be guaranteed by the helper.
 This preflight is a point-in-time assessment,
 not a guarantee that later execution can delete a changed target.
+The app stores selected paths, not a list of their children. SHRED walks each
+selected directory again when it runs, so files and subdirectories added or
+changed after selection are included under the same safety and resource limits.
+Concurrent changes during SHRED can still leave a target incomplete.
 
 `STATUS` also advertises `privacy_access_probe: true`. Explicit GUI picker
 requests use `PRIVACY_ACCESS` while guidance remains open. The GUI waits two
@@ -547,6 +543,36 @@ request, but is not read by the installer.
 `--serve` profile. The native installer generates its own fixed production
 plist rather than trusting a release-supplied launchd template.
 
+### Logs and diagnostics
+
+The helper has no log file. It writes sanitized event codes through
+`syslog(3)` with the identifier `swiftguardhelper`; macOS stores them in the
+unified log. launchd discards the helper's stderr, and the filesystem worker
+runs with stderr closed, so the unified log is the only record of a service
+failure. A root daemon writing its own file would also need a root-owned log
+directory, rotation and protection against symlink and disk-filling abuse.
+The unified log already provides that, plus a retention quota and records
+that local users cannot edit.
+
+Recorded events include `ready` with version, build, mode and identity
+profile; `stopping` and `stopped`; every mutating request with its outcome and
+request ID; request failures with error code and phase; fatal startup errors;
+quarantine recovery problems; and panics. A panic record names only the thread
+and source location, never the panic message, because it can contain paths.
+Paths, file names, payloads, keys and signatures are never logged.
+
+Read the last day of helper events, including those from the worker:
+
+```sh
+log show --last 1d --style compact --predicate 'process == "swiftGuardhelper"'
+```
+
+Failures use error priority and panics critical priority in syslog, but
+macOS currently files all of them under its `Default` type, so filter by
+message text rather than `messageType`. Timing diagnostics use debug priority
+and are not retained by default; watch them live with
+`log stream --level debug --predicate 'process == "swiftGuardhelper"'`.
+
 ### Explicit production installation of a local pinned build
 
 The transport remains the existing Unix socket, **not XPC**. The production
@@ -592,6 +618,11 @@ paths and any already-compromised app process become especially important.
 The compiled app must exclude untrusted Python/Qt paths and user customization.
 Root ownership and full static nested signature checks protect the installed
 bundle; they do not prove which external libraries an app may choose to load.
+The app signature therefore embeds a Library Load Constraint that allows only
+the CDHashes of the bundled libraries and plug-ins besides macOS's own
+libraries (see the [build reference](../../docs/reference/BUILD-REFERENCE.md)).
+The helper does not check this constraint itself; it is part of the signed
+app whose exact CDHash the helper pins.
 The helper's own profile **never** accepts the app exception. The profile name
 is mandatory and fixed, not a configurable permission to select other weaker
 profiles. A successful static signature check alone does not establish that
@@ -663,6 +694,17 @@ file, maximum 4096 bytes, with no symlink or write-ACL bypass at any ancestor:
 Unknown/duplicate fields, alternate paths, malformed hashes or policy fields
 are rejected. There is no environment/path override. The helper also verifies
 its own canonical executable location and immutable installation before serving.
+That location comes from the kernel process table (`proc_pidpath`), not from
+the path the launching process passed to `execve`.
+At production startup and privileged installation verification, the helper
+also reads its own live CDHash and signing status with `csops(0, ...)`.
+The protected executable must satisfy that exact hash and the strict helper
+signature profile; debugged, invalid and weakened running code is rejected.
+This binds the disk image to the running code, not to an additional
+administrator-approved helper hash in the trust file. The installer manifest
+and app's helper pin still establish which build is approved.
+Native path and signing queries use bounded FFI buffers behind safe Rust
+functions; the calls themselves require documented `unsafe` blocks.
 Trust schema v2 binds the service to the installer-approved numeric `service_uid`
 (at least 501). Old v1 trust is intentionally rejected; an explicitly authorized
 reinstallation is required. The release manifest remains schema v1.
@@ -830,7 +872,6 @@ shred action, or production setting change is part of the build/test workflow.
 
 ## Protocol v2
 
-This is deliberately incompatible with the broken legacy encrypted protocol.
 Each frame is `u32 big-endian byte length || UTF-8 JSON`, 1–65,536 bytes.
 Read/write loops handle fragmentation and coalescing. A frame has a five-second
 absolute deadline after its first byte, writes a five-second deadline, initial

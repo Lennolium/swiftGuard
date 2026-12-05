@@ -71,7 +71,8 @@ jobs:
           retention-days: 7
 
       - name: Prepare stable SARIF categories
-        run: python3 src/swiftguard/scripts/codacy_sarif.py results.sarif github-results.sarif
+        working-directory: src/swiftguard
+        run: python3 -m scripts.codacy_sarif ../../results.sarif ../../github-results.sarif
 
       - name: Upload SARIF results file
         uses: github/codeql-action/upload-sarif@bf58c2ac1f8060aa73f1225f461c80391348076a # v4

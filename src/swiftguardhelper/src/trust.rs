@@ -129,10 +129,7 @@ impl Trust {
 
     /// Verify the running helper path, protected installation and pinned app.
     pub(crate) fn verify_installation(&self) -> Result<()> {
-        if std::env::current_exe()? != self.helper_binary {
-            return Err(Error::Denied);
-        }
-        crate::filesystem::immutable_installation(&self.helper_binary)?;
+        crate::identity::validate_running_helper(&self.helper_binary)?;
         crate::identity::validate_installation(&self.app_bundle, &self.app_cdhash)
     }
 

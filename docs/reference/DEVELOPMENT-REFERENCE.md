@@ -26,13 +26,13 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `core/protection/model.py`                             | UI-facing observation/protection state, settings and history coordination                   |
 | `core/protection/incident.py`                          | Incident snapshots, countdown ownership, authorized transitions and typed expiry requests   |
 | `core/protection/responses.py`                         | One-shot local response coordination, preview adapter, results and deadlines                |
-| `core/storage/event_store.py`                          | Transactional SQLite snapshots, recovery and retention                                      |
+| `core/storage/event_store.py`                          | Authenticated encrypted SQLite snapshots, recovery and retention                            |
 | `core/storage/history_writer.py`                       | Bounded serial background persistence and best-effort drain                                 |
 | `core/protection/monitor.py`                           | Shared asynchronous device/WLAN/power acquisition and parsing                               |
 | `core/protection/observation.py`                       | Window-independent acquisition ownership, baselines, failures and lifecycle                 |
 | `core/storage/preferences.py`                          | Typed versioned preferences and device identity codecs                                      |
 | `core/storage/preference_writer.py`                    | Pending preference edits, debounced commits and failure latch                               |
-| `core/storage/settings.py`                             | Authenticated configuration writes and Keychain boundary                                    |
+| `core/storage/settings.py`                             | HKDF-derived configuration keys, authenticated writes and Keychain boundary                 |
 | `presentation/controllers/preferences.py`              | Preference control bindings and verified-state restoration                                  |
 | `core/notifications/mail.py`                           | Verified SMTP transport, bounded private worker and deadlines                               |
 | `core/notifications/camera.py`                         | Consented asynchronous in-memory photo capture and deadline                                 |
@@ -358,8 +358,8 @@ checks: it makes no network request and valid syntax does not prove a mailbox
 exists.
 
 The Security section offers opt-in authentication to defuse an incident,
-using native system authentication where available. Its preference persists
-encrypted and follows language changes; see Native defusal authentication. The
+pause protection or disable sensors, and a separate option for opening and quitting. Enabling sensors requires no authentication. These
+preferences persist encrypted and follow language changes; see Native defusal authentication. The
 subordinate Touch ID checkbox is disabled until authentication is enabled and
 the native adapter reports availability and enrollment. Disabled options are
 visually dimmed. LocalAuthentication owns password and biometric entry; neither

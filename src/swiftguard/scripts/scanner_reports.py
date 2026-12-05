@@ -10,11 +10,93 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import json
+from typing import TypeGuard
+
+JSONValue = (
+    str
+    | int
+    | float
+    | bool
+    | None
+    | list["JSONValue"]
+    | dict[str, "JSONValue"]
+)
+JSONObject = dict[str, JSONValue]
+
+
+def _is_json(value: object) -> TypeGuard[JSONValue]:
+    """
+    Check JSON values without allowing arbitrary Python objects.
+
+    :param value: Untrusted decoded value.
+    :type value: object
+    :return: Whether every nested value is representable as JSON.
+    :rtype: bool
+    """
+
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return True
+    if isinstance(value, list):
+        return all(_is_json(item) for item in value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and _is_json(item)
+            for key, item in value.items()
+        )
+    return False
+
+
+def json_object(value: object) -> JSONObject:
+    """
+    Require a string-keyed JSON object, preserving unknown fields.
+
+    :param value: Decoded report or nested object.
+    :type value: object
+    :return: Validated object.
+    :rtype: JSONObject
+    :raises ValueError: The value is not a JSON object.
+    """
+
+    if not _is_json(value) or not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
+def json_array(value: JSONValue) -> list[JSONValue]:
+    """
+    Require an array rather than iterating a string or object.
+
+    :param value: Decoded array field.
+    :type value: JSONValue
+    :return: Validated array.
+    :rtype: list[JSONValue]
+    :raises TypeError: The field is not an array.
+    """
+
+    if not isinstance(value, list):
+        raise TypeError("Expected a JSON array")
+    return value
+
+
+def json_string(value: JSONValue) -> str:
+    """
+    Require a string without coercing other JSON values.
+
+    :param value: Decoded string field.
+    :type value: JSONValue
+    :return: Validated string.
+    :rtype: str
+    :raises TypeError: The field is not a string.
+    """
+
+    if not isinstance(value, str):
+        raise TypeError("Expected a JSON string")
+    return value
 
 
 def finding_array(value: object) -> list[dict[str, object]]:

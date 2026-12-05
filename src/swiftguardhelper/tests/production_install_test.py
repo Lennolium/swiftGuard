@@ -9,11 +9,12 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
+import ctypes
 import hashlib
 import importlib.util
 import json
@@ -27,6 +28,7 @@ from contextlib import ExitStack
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn, Protocol, TypeVar
 from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,13 +38,34 @@ SPEC = importlib.util.spec_from_file_location(
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
 
+Scalar_co = TypeVar("Scalar_co", covariant=True)
+
+
+class OutputReference(Protocol[Scalar_co]):
+    """
+    Describe the writable scalar retained by ctypes.byref.
+    """
+
+    @property
+    def _obj(self) -> Scalar_co:
+        """
+        Return the scalar receiving the native output.
+
+        :return: Referenced ctypes scalar.
+        :rtype: Scalar_co
+        """
+
+        ...
+
 
 class InstallerEntrypointTests(unittest.TestCase):
     """
     Keep privileged execution independent of writable script paths.
     """
 
-    def test_direct_python_entrypoint_refuses_path_loaded_execution(self):
+    def test_direct_python_entrypoint_refuses_path_loaded_execution(
+        self,
+    ) -> None:
         """
         Refuse direct execution of the checkout file.
 
@@ -66,7 +89,7 @@ class InstallerEntrypointTests(unittest.TestCase):
 
     def test_shell_wrappers_capture_before_elevation_and_do_not_load_template(
         self,
-    ):
+    ) -> None:
         """
         Capture code before approval and ignore the template.
 
@@ -102,7 +125,7 @@ class InstallerEntrypointTests(unittest.TestCase):
         )
         self.assertIn("quoted form of item 1 of argv", development)
 
-    def test_captured_code_survives_source_replacement(self):
+    def test_captured_code_survives_source_replacement(self) -> None:
         """
         Execute captured code instead of a replaced source.
 
@@ -135,7 +158,7 @@ class InstallerEntrypointTests(unittest.TestCase):
             self.assertNotIn("replacement executed", result.stderr)
             self.assertIn("explicit administrator approval", result.stderr)
 
-    def test_development_plist_is_complete_and_fixed(self):
+    def test_development_plist_is_complete_and_fixed(self) -> None:
         """
         Compare every generated development launchd key and value.
 
@@ -166,7 +189,9 @@ class InstallerEntrypointTests(unittest.TestCase):
             ),
         )
 
-    def test_interpreter_validator_rejects_unsafe_mock_toolchains(self):
+    def test_interpreter_validator_rejects_unsafe_mock_toolchains(
+        self,
+    ) -> None:
         """
         Reject unsafe ownership, permissions, ACLs and redirected links.
 
@@ -204,12 +229,12 @@ class InstallerEntrypointTests(unittest.TestCase):
             validator = root / "validator.pl"
             validator.write_text(code)
 
-            def validate():
+            def validate() -> subprocess.CompletedProcess[str]:
                 """
                 Run the mocked validator without elevation.
 
                 :return: Process result.
-                :rtype: subprocess.CompletedProcess
+                :rtype: subprocess.CompletedProcess[str]
                 """
 
                 return subprocess.run(
@@ -248,7 +273,7 @@ class ProductionInstallerTests(unittest.TestCase):
     Verify deployment boundaries using inert files and mocked services.
     """
 
-    def manifest(self):
+    def manifest(self) -> dict[str, str | int]:
         """
         Return a structurally valid synthetic artifact manifest.
 
@@ -266,7 +291,9 @@ class ProductionInstallerTests(unittest.TestCase):
             "helper_sha256": "c" * 64,
         }
 
-    def test_development_deployment_pins_helper_and_preserves_journal(self):
+    def test_development_deployment_pins_helper_and_preserves_journal(
+        self,
+    ) -> None:
         """
         Reject changed bytes before stopping and preserve the journal.
 
@@ -382,7 +409,9 @@ class ProductionInstallerTests(unittest.TestCase):
                     (journal.stat().st_ino, journal.read_bytes()), before
                 )
 
-    def test_strict_manifest_authorizes_only_fixed_artifact_names(self):
+    def test_strict_manifest_authorizes_only_fixed_artifact_names(
+        self,
+    ) -> None:
         """
         Reject unexpected names, fields, versions and identity digests.
 
@@ -423,7 +452,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_protected_metadata_rejects_nonroot_writable_and_hardlinked_entries(  # noqa: E501
         self,
-    ):
+    ) -> None:
         """
         Reject unsafe ownership, permissions, links and file types.
 
@@ -452,7 +481,7 @@ class ProductionInstallerTests(unittest.TestCase):
             ):
                 installer.trusted_fd(123)
 
-    def test_native_acl_validation_matches_helper_policy(self):
+    def test_native_acl_validation_matches_helper_policy(self) -> None:
         """
         Reject writable ACLs while accepting read-only ACLs.
 
@@ -481,7 +510,7 @@ class ProductionInstallerTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
-    def test_acl_entry_rejects_permission_errors_and_write_bits(self):
+    def test_acl_entry_rejects_permission_errors_and_write_bits(self) -> None:
         """
         Fail closed on ACL read errors and unverifiable permissions.
 
@@ -495,14 +524,16 @@ class ProductionInstallerTests(unittest.TestCase):
             installer.check_acl_entry(lib, None)
         lib.acl_get_permset.assert_not_called()
 
-        def allow_entry(_entry, tag):
+        def allow_entry(
+            _entry: object, tag: OutputReference[ctypes.c_int]
+        ) -> int:
             """
             Mark a synthetic ACL entry as an allow entry.
 
             :param _entry: Ignored synthetic ACL entry.
             :type _entry: object
-            :param tag: Pointer to the output tag.
-            :type tag: object
+            :param tag: ctypes reference to the output tag.
+            :type tag: OutputReference[ctypes.c_int]
             :return: Successful ACL lookup status.
             :rtype: int
             """
@@ -519,7 +550,7 @@ class ProductionInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unverifiable ACL"):
             installer.check_acl_entry(lib, None)
 
-    def test_regular_copy_rejects_changed_size(self):
+    def test_regular_copy_rejects_changed_size(self) -> None:
         """
         Reject source growth and truncation against captured metadata.
 
@@ -546,7 +577,9 @@ class ProductionInstallerTests(unittest.TestCase):
                     finally:
                         os.close(fd)
 
-    def test_service_status_timeout_prevents_stop_and_lock_access(self):
+    def test_service_status_timeout_prevents_stop_and_lock_access(
+        self,
+    ) -> None:
         """
         Abort a stalled status probe without assuming inactivity.
 
@@ -578,7 +611,7 @@ class ProductionInstallerTests(unittest.TestCase):
         exists.assert_not_called()
         self.assertEqual(service_lock, [None])
 
-    def test_service_lock_is_retained_on_timeout(self):
+    def test_service_lock_is_retained_on_timeout(self) -> None:
         """
         Retain the opened service descriptor for outer failure cleanup.
 
@@ -606,7 +639,9 @@ class ProductionInstallerTests(unittest.TestCase):
         )
         sleep.assert_not_called()
 
-    def test_install_failure_closes_descriptors_and_stages_in_order(self):
+    def test_install_failure_closes_descriptors_and_stages_in_order(
+        self,
+    ) -> None:
         """
         Preserve failure cleanup ordering with an acquired service lock.
 
@@ -617,14 +652,18 @@ class ProductionInstallerTests(unittest.TestCase):
         events = []
         stages = [Path("first"), Path("second")]
 
-        def stage(_source, _manifest, owned_stages):
+        def stage(
+            _source: int,
+            _manifest: dict[str, object],
+            owned_stages: list[Path],
+        ) -> tuple[Path, Path]:
             """
             Record synthetic staging directories for cleanup.
 
             :param _source: Ignored source descriptor.
             :type _source: int
             :param _manifest: Ignored manifest.
-            :type _manifest: dict
+            :type _manifest: dict[str, object]
             :param owned_stages: Installer cleanup list.
             :type owned_stages: list[pathlib.Path]
             :return: Synthetic staged paths.
@@ -634,14 +673,14 @@ class ProductionInstallerTests(unittest.TestCase):
             owned_stages.extend(stages)
             return Path("app"), Path("helper")
 
-        def stop(service_lock):
+        def stop(service_lock: list[int | None]) -> NoReturn:
             """
             Simulate failure after opening a service lock.
 
             :param service_lock: Installer service descriptor slot.
             :type service_lock: list[int or None]
             :return: Never; always raises ValueError.
-            :rtype: None
+            :rtype: NoReturn
             :raises ValueError: For the synthetic service failure.
             """
 
@@ -679,7 +718,9 @@ class ProductionInstallerTests(unittest.TestCase):
             installer.install("/inert", "a" * 64)
         self.assertEqual(events, [11, 33, stages[1], stages[0], 22])
 
-    def test_publication_failure_does_not_roll_back_prior_renames(self):
+    def test_publication_failure_does_not_roll_back_prior_renames(
+        self,
+    ) -> None:
         """
         Leave already published paths unchanged after a later failure.
 
@@ -714,7 +755,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_no_follow_copy_preserves_bytes_and_rejects_links_and_special_files(  # noqa: E501
         self,
-    ):
+    ) -> None:
         """
         Copy only bounded regular artifacts without following links.
 
@@ -769,7 +810,7 @@ class ProductionInstallerTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
-    def test_nonroot_cannot_begin_installation_or_launch_service(self):
+    def test_nonroot_cannot_begin_installation_or_launch_service(self) -> None:
         """
         Reject non-root installation before launching commands.
 
@@ -787,7 +828,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_changed_manifest_is_rejected_before_root_destinations_or_service(
         self,
-    ):
+    ) -> None:
         """
         Reject an unapproved manifest before touching service state.
 
@@ -810,7 +851,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_staged_deployment_preserves_journal_and_never_stops_before_validation(  # noqa: E501
         self,
-    ):
+    ) -> None:
         """
         Preserve replay state and validate artifacts before stopping.
 
@@ -875,10 +916,10 @@ class ProductionInstallerTests(unittest.TestCase):
                 calls = []
 
                 def inert_run(
-                    *arguments,
-                    calls=calls,
-                    fail_verification=fail_verification,
-                ):
+                    *arguments: str,
+                    calls: list[tuple[str, ...]] = calls,
+                    fail_verification: bool = fail_verification,
+                ) -> None:
                     """
                     Record commands or fail verification.
 
@@ -1019,7 +1060,7 @@ class ProductionInstallerTests(unittest.TestCase):
                 self.assertEqual(sentinel.read_bytes(), b"untouched")
                 self.assertFalse(list(base.glob(".swiftguard-stage-*")))
 
-    def test_daemon_and_paths_are_fixed_production_only(self):
+    def test_daemon_and_paths_are_fixed_production_only(self) -> None:
         """
         Keep deployment paths and launchd identity fixed and consistent.
 
@@ -1069,7 +1110,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_enrollment_authorization_preserves_keys_and_permits_without_environment(  # noqa: E501
         self,
-    ):
+    ) -> None:
         """
         Preserve existing enrollment or create one permit for the UID.
 
@@ -1115,7 +1156,9 @@ class ProductionInstallerTests(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 self.assertFalse(list(state.glob("*pending*")))
 
-    def test_interrupted_malformed_and_unsafe_enrollment_never_resets(self):
+    def test_interrupted_malformed_and_unsafe_enrollment_never_resets(
+        self,
+    ) -> None:
         """
         Reject invalid enrollment without deleting or repairing it.
 
@@ -1162,7 +1205,9 @@ class ProductionInstallerTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
                 self.assertEqual(len(list(state.iterdir())), 1)
 
-    def test_enrollment_symlinks_and_conflicting_records_fail_closed(self):
+    def test_enrollment_symlinks_and_conflicting_records_fail_closed(
+        self,
+    ) -> None:
         """
         Reject linked or conflicting enrollment without mutation.
 
@@ -1202,7 +1247,7 @@ class ProductionInstallerTests(unittest.TestCase):
                 self.assertTrue(permit.exists())
                 self.assertTrue(key.exists())
 
-    def test_interrupted_permit_staging_stays_fail_closed(self):
+    def test_interrupted_permit_staging_stays_fail_closed(self) -> None:
         """
         Retain the pending marker after interrupted permit publication.
 
@@ -1233,7 +1278,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_global_enrollment_snapshot_refuses_foreign_uid_pending_or_malformed_records(  # noqa: E501
         self,
-    ):
+    ) -> None:
         """
         Reject interrupted or malformed enrollment for any account.
 
@@ -1267,7 +1312,7 @@ class ProductionInstallerTests(unittest.TestCase):
 
     def test_console_uid_requires_real_eligible_system_account_not_environment(
         self,
-    ):
+    ) -> None:
         """
         Trust only the eligible console account reported by macOS.
 
@@ -1288,23 +1333,23 @@ class ProductionInstallerTests(unittest.TestCase):
             system, core = Mock(), Mock()
 
             def console(
-                _store,
-                uid_out,
-                gid_out,
+                _store: object,
+                uid_out: OutputReference[ctypes.c_uint],
+                gid_out: OutputReference[ctypes.c_uint],
                 *,
-                uid=uid,
-                gid=gid,
-                have_console=have_console,
-            ):
+                uid: int = uid,
+                gid: int = gid,
+                have_console: bool = have_console,
+            ) -> int | None:
                 """
                 Return the console identity via native outputs.
 
                 :param _store: Unused native store pointer.
                 :type _store: object
-                :param uid_out: Writable UID pointer.
-                :type uid_out: object
-                :param gid_out: Writable GID pointer.
-                :type gid_out: object
+                :param uid_out: ctypes reference to the writable UID.
+                :type uid_out: OutputReference[ctypes.c_uint]
+                :param gid_out: ctypes reference to the writable GID.
+                :type gid_out: OutputReference[ctypes.c_uint]
                 :param uid: Fixture UID.
                 :type uid: int
                 :param gid: Fixture GID.

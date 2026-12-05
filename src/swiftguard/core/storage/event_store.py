@@ -18,19 +18,20 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
 import json
-import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from weakref import finalize
+
+import apsw
 
 from core.config import MAX_AGE, MAX_EVENTS, MAX_GROUP_CHANGES
 from core.storage.history_file import open_history
@@ -46,7 +47,7 @@ SCHEMA_VERSION = 1
 MAX_PAYLOAD_BYTES = 64 * 1024
 HISTORY_ERRORS = (
     OSError,
-    sqlite3.Error,
+    apsw.Error,
     ValueError,
     TypeError,
     KeyError,
@@ -293,6 +294,7 @@ class EventStore:
         self,
         database_path: str | Path | None = None,
         *,
+        encryption_key: bytes | None = None,
         enforce_age: bool = True,
         identity: tuple[int, int] | None = None,
     ) -> None:
@@ -303,6 +305,9 @@ class EventStore:
         :param database_path: Database file; ``None`` creates isolated
             memory storage.
         :type database_path: str or Path or None
+        :param encryption_key: Required purpose-derived key for
+            persistent databases.
+        :type encryption_key: bytes or None
         :param enforce_age: Apply the 30-day cutoff; disable only for
             synthetic in-memory model fixtures with arbitrary test
             clocks.
@@ -310,8 +315,7 @@ class EventStore:
         :param identity: Required on-disk identity when reopening.
         :type identity: tuple[int, int] or None
         :raises OSError: If private storage cannot be prepared.
-        :raises sqlite3.DatabaseError: If storage is invalid or
-            inaccessible.
+        :raises apsw.Error: If storage is invalid or inaccessible.
         :raises ValueError: If the schema version is unsupported.
         :return: None.
         :rtype: None
@@ -320,26 +324,32 @@ class EventStore:
         self.enforce_age = enforce_age
         self.identity: tuple[int, int] | None = None
         if database_path is None:
-            self.connection = sqlite3.connect(":memory:", timeout=5)
+            self.connection = apsw.Connection(":memory:", statementcachesize=0)
         else:
+            if encryption_key is None:
+                raise ValueError(
+                    "Persistent history requires an encryption key"
+                )
             self.connection, self.identity = open_history(
-                Path(database_path), identity
+                Path(database_path), identity, encryption_key
             )
         self._finalizer = finalize(self, self.connection.close)
         self._finalizer.atexit = False
         try:
             # SQLite limits the whole row, including the search copy.
-            self.connection.setlimit(
-                sqlite3.SQLITE_LIMIT_LENGTH, 5 * MAX_PAYLOAD_BYTES
+            self.connection.limit(
+                apsw.SQLITE_LIMIT_LENGTH, 5 * MAX_PAYLOAD_BYTES
             )
-            self.connection.execute("PRAGMA trusted_schema = OFF")
-            self.connection.execute("PRAGMA secure_delete = ON")
-            self.connection.execute("PRAGMA journal_mode = DELETE")
+            if (
+                self.connection.limit(apsw.SQLITE_LIMIT_LENGTH, -1)
+                != 5 * MAX_PAYLOAD_BYTES
+            ):
+                raise ValueError("History row size limit was not applied")
+            self.connection.pragma("trusted_schema", False)
+            self.connection.pragma("secure_delete", True)
+            self.connection.pragma("journal_mode", "DELETE")
             with self.connection:
-                self.connection.execute("BEGIN IMMEDIATE")
-                version = self.connection.execute(
-                    "PRAGMA user_version"
-                ).fetchone()[0]
+                version = self.connection.pragma("user_version")
                 if version not in (0, SCHEMA_VERSION):
                     raise ValueError(
                         f"Unsupported history schema version: {version}"
@@ -367,10 +377,8 @@ class EventStore:
                         "id INTEGER PRIMARY KEY CHECK (id = 1), "
                         "payload TEXT NOT NULL)"
                     )
-                    self.connection.execute(
-                        f"PRAGMA user_version = {SCHEMA_VERSION}"
-                    )
-        except (OSError, sqlite3.Error, ValueError):
+                    self.connection.pragma("user_version", SCHEMA_VERSION)
+        except (OSError, apsw.Error, ValueError):
             self.connection.close()
             raise
 
@@ -457,7 +465,8 @@ class EventStore:
             )
         with self.connection:
             self._prune(datetime.now())
-            return self._read(search, limit)
+            result = self._read(search, limit)
+        return result
 
     def _read(self, search: str, limit: int) -> list[tuple[int, Event]]:
         """
@@ -511,23 +520,23 @@ class EventStore:
         search_text = payload.casefold()
         with self.connection:
             if event_id is None:
-                cursor = self.connection.execute(
+                self.connection.execute(
                     "INSERT INTO events(created_at, search_text, payload) "
                     "VALUES (?, ?, ?)",
                     (event.time.timestamp(), search_text, payload),
                 )
-                identifier = cursor.lastrowid
-                if identifier is None:
-                    raise sqlite3.DatabaseError("History insert has no row ID")
+                identifier = self.connection.last_insert_rowid()
+                if identifier <= 0:
+                    raise apsw.Error("History insert has no row ID")
             else:
                 identifier = event_id
-                cursor = self.connection.execute(
+                self.connection.execute(
                     "UPDATE events SET created_at = ?, "
                     "search_text = ?, payload = ? "
                     "WHERE id = ?",
                     (event.time.timestamp(), search_text, payload, identifier),
                 )
-                if cursor.rowcount != 1:
+                if self.connection.changes() != 1:
                     raise ValueError("History group no longer exists")
             if pending_payload is None:
                 self.connection.execute("DELETE FROM pending_alarm")
@@ -553,8 +562,8 @@ class EventStore:
         :rtype: list[tuple[int, Event]]
         """
 
-        with self.connection:
-            self.connection.execute("BEGIN IMMEDIATE")
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
             row = self.connection.execute(
                 "SELECT payload FROM pending_alarm WHERE id = 1"
             ).fetchone()
@@ -587,7 +596,13 @@ class EventStore:
                 )
                 self.connection.execute("DELETE FROM pending_alarm")
             self._prune(datetime.now())
-            return self._read("", MAX_EVENTS)
+            result = self._read("", MAX_EVENTS)
+            self.connection.execute("COMMIT")
+            return result
+        except BaseException:
+            if self.connection.in_transaction:
+                self.connection.execute("ROLLBACK")
+            raise
 
     def close(self) -> None:
         """

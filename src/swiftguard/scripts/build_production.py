@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import argparse
@@ -56,6 +56,10 @@ IDENTIFIER = "dev.lennolium.swiftguard"
 HELPER_PATH = "/Library/PrivilegedHelperTools/swiftGuardhelper"
 SIGN_OPTIONS = "runtime,hard,kill,restrict,library"
 DEFAULT_GPG_KEY = "F452A2521A91043CA02D4C065BE3C31EF9DFCEA7"
+COPYRIGHT = (
+    "Copyright (c) Lennart Haack. "
+    "Licensed under the GNU General Public License v3.0 (GPLv3)."
+)
 
 
 def run(
@@ -236,6 +240,7 @@ def deployment_spec(
                         "--include-package=Security",
                         "--include-package=LocalAuthentication",
                         "--include-package=keyring.backends",
+                        "--include-module=apsw",
                         "--include-module=core.platform._production_identity",
                         "--report=" + str(output / "compilation-report.xml"),
                     ]
@@ -277,6 +282,9 @@ def sign(path: Path, *, app: bool = False) -> None:
     """
     Sign using the dedicated identity and required runtime flags.
 
+    The app signature embeds a library load constraint for the already
+    signed nested code, narrowing its Library Validation exception.
+
     :param path: Code object to sign.
     :type path: pathlib.Path
     :param app: Whether this is the final Python/Qt app bundle.
@@ -294,11 +302,24 @@ def sign(path: Path, *, app: bool = False) -> None:
         "runtime,hard,kill" if app else SIGN_OPTIONS,
         "--timestamp=none",
     ]
-    if app:
+    if not app:
+        run([*arguments, str(path)], path.parent)
+        return
+    from scripts.release_audit import library_constraint
+
+    with tempfile.TemporaryDirectory() as directory:
+        constraint = Path(directory) / "library-constraint.plist"
+        constraint.write_bytes(plistlib.dumps(library_constraint(path)))
         arguments.extend(
-            ["--entitlements", str(ROOT / "deployment/app.entitlements")]
+            [
+                "--entitlements",
+                str(ROOT / "deployment/app.entitlements"),
+                "--enforce-constraint-validity",
+                "--library-constraint",
+                str(constraint),
+            ]
         )
-    run([*arguments, str(path)], path.parent)
+        run([*arguments, str(path)], path.parent)
 
 
 def prepare_bundle(
@@ -328,11 +349,7 @@ def prepare_bundle(
         CFBundleIdentifier=IDENTIFIER,
         CFBundleName="swiftGuard",
         CFBundleDisplayName="swiftGuard",
-        NSHumanReadableCopyright=(
-            "Copyright (c) Lennart Haack. "
-            "Licensed under the GNU General Public License v3.0 ("
-            "GPLv3)."
-        ),
+        NSHumanReadableCopyright=COPYRIGHT,
         CFBundleVersion=metadata.build,
         CFBundleShortVersionString=metadata.version,
         LSMinimumSystemVersion="14.0",
@@ -408,7 +425,96 @@ def prepare_bundle(
     )
 
 
-def build_maintenance(bundle: Path, work: Path) -> None:
+def executable_info(
+    identifier: str, name: str, metadata: ReleaseMetadata
+) -> dict[str, str]:
+    """
+    Describe a native executable for its embedded Info.plist section.
+
+    Finder and ``codesign`` show these values when the executable is
+    inspected on its own, outside the bundle's ``Info.plist``.
+
+    :param identifier: Bundle identifier, matching the signature.
+    :type identifier: str
+    :param name: Executable file name.
+    :type name: str
+    :param metadata: Shared release identity.
+    :type metadata: ReleaseMetadata
+    :return: Property list entries to embed.
+    :rtype: dict[str, str]
+    """
+
+    return {
+        "CFBundleIdentifier": identifier,
+        "CFBundleName": name,
+        "CFBundleDisplayName": name,
+        "CFBundleExecutable": name,
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "LSMinimumSystemVersion": "14.0",
+        "CFBundleShortVersionString": metadata.version,
+        "CFBundleVersion": metadata.build,
+        "NSHumanReadableCopyright": COPYRIGHT,
+    }
+
+
+def embedded_info_flags(plist: Path) -> str:
+    """
+    Build linker flags that embed an Info.plist into the executable.
+
+    Nuitka splits inherited ``LDFLAGS`` on whitespace, so a path with
+    whitespace is rejected rather than passed to the linker truncated.
+
+    :param plist: Absolute property list path.
+    :type plist: pathlib.Path
+    :return: Value for the compiler's ``LDFLAGS``.
+    :rtype: str
+    :raises ValueError: The path is relative or contains whitespace.
+    """
+
+    text = str(plist)
+    if not plist.is_absolute() or any(char.isspace() for char in text):
+        raise ValueError(f"Unsupported embedded Info.plist path: {text}")
+    return " ".join(
+        f"-Xlinker {argument}"
+        for argument in ("-sectcreate", "__TEXT", "__info_plist", text)
+    )
+
+
+def embedded_info(binary: Path) -> dict[str, object]:
+    """
+    Read the single embedded Info.plist of a thin Mach-O executable.
+
+    :param binary: Compiled executable.
+    :type binary: pathlib.Path
+    :return: Decoded property list.
+    :rtype: dict[str, object]
+    :raises RuntimeError: The section is missing or ambiguous.
+    :raises TypeError: The property list is not a dictionary.
+    """
+
+    commands = run(
+        ["/usr/bin/otool", "-l", str(binary)], binary.parent, quiet=True
+    )
+    sections = re.findall(
+        r"sectname __info_plist\s+segname __TEXT\s+"
+        r"addr 0x[0-9a-fA-F]+\s+size (0x[0-9a-fA-F]+)\s+"
+        r"offset ([0-9]+)",
+        commands,
+    )
+    if len(sections) != 1:
+        raise RuntimeError(f"No unique embedded Info.plist: {binary.name}")
+    size, offset = sections[0]
+    with binary.open("rb") as stream:
+        stream.seek(int(offset))
+        info: object = plistlib.loads(stream.read(int(size, 16)))
+    if not isinstance(info, dict):
+        raise TypeError(f"Invalid embedded Info.plist: {binary.name}")
+    return info
+
+
+def build_maintenance(
+    bundle: Path, work: Path, metadata: ReleaseMetadata | None = None
+) -> None:
     """
     Compile the fixed-operation native tool before bundle signing.
 
@@ -416,10 +522,13 @@ def build_maintenance(bundle: Path, work: Path) -> None:
     :type bundle: pathlib.Path
     :param work: Isolated release work directory.
     :type work: pathlib.Path
+    :param metadata: Shared release identity, read centrally if omitted.
+    :type metadata: ReleaseMetadata or None
     :return: None.
     :rtype: None
     """
 
+    metadata = metadata or read_metadata(ROOT)
     installer = (ROOT / "deployment/pkg/Install.swift").read_text("utf-8")
     marker = "\ndo {\n    let arguments = Array(CommandLine.arguments"
     if installer.count(marker) != 1:
@@ -433,6 +542,14 @@ def build_maintenance(bundle: Path, work: Path) -> None:
     )
     target = bundle / "Contents/Resources/swiftguard-maintenance"
     target.parent.mkdir(parents=True, exist_ok=True)
+    plist = work / "Maintenance-Info.plist"
+    plist.write_bytes(
+        plistlib.dumps(
+            executable_info(
+                f"{IDENTIFIER}.maintenance", "swiftguard-maintenance", metadata
+            )
+        )
+    )
     run(
         [
             "/usr/bin/xcrun",
@@ -440,6 +557,14 @@ def build_maintenance(bundle: Path, work: Path) -> None:
             "-O",
             "-target",
             platform.machine() + "-apple-macosx14.0",
+            "-Xlinker",
+            "-sectcreate",
+            "-Xlinker",
+            "__TEXT",
+            "-Xlinker",
+            "__info_plist",
+            "-Xlinker",
+            str(plist),
             str(source),
             "-o",
             str(target),
@@ -1299,6 +1424,57 @@ def run_duplication_analysis(
         )
 
 
+def trivy_scan(
+    machine: str,
+    label: str,
+    target: list[str],
+    counts: dict[str, int] | None = None,
+) -> None:
+    """
+    Report Trivy vulnerability findings for one target.
+
+    :param machine: Build architecture.
+    :type machine: str
+    :param label: Scanner and scan scope.
+    :type label: str
+    :param target: Trivy subcommand followed by its target arguments.
+    :type target: list[str]
+    :param counts: Optional destination for per-scan finding counts.
+    :type counts: dict[str, int] or None
+    :return: None.
+    :rtype: None
+    """
+
+    results = json_findings(
+        run(
+            [
+                "trivy",
+                target[0],
+                "--scanners",
+                "vuln",
+                "--skip-version-check",
+                "--disable-telemetry",
+                "--no-progress",
+                "--format",
+                "json",
+                *target[1:],
+            ],
+            ROOT,
+            quiet=True,
+        ),
+        "Results",
+    )
+    details = [
+        f"{result['Target']}: {item['PkgName']} "
+        f"{item['InstalledVersion']} [{item['VulnerabilityID']}, "
+        f"{item['Severity']}] fixed: "
+        f"{item.get('FixedVersion', 'n/a')}"
+        for result in results
+        for item in finding_array(result.get("Vulnerabilities") or [])
+    ]
+    analysis_summary(machine, label, details, counts)
+
+
 def run_dependency_analysis(
     machine: str, helper_root: Path, counts: dict[str, int] | None = None
 ) -> None:
@@ -1327,38 +1503,15 @@ def run_dependency_analysis(
         requirements = Path(directory) / "requirements.txt"
         requirements.write_text(packages, encoding="utf-8")
         for target in (Path(directory), helper_root):
-            results = json_findings(
-                run(
-                    [
-                        "trivy",
-                        "fs",
-                        "--scanners",
-                        "vuln",
-                        "--skip-dirs",
-                        "target",
-                        "--skip-version-check",
-                        "--no-progress",
-                        "--format",
-                        "json",
-                        str(target),
-                    ],
-                    ROOT,
-                    quiet=True,
-                ),
-                "Results",
-            )
-            details = [
-                f"{result['Target']}: {item['PkgName']} "
-                f"{item['InstalledVersion']} [{item['VulnerabilityID']}, "
-                f"{item['Severity']}] fixed: "
-                f"{item.get('FixedVersion', 'n/a')}"
-                for result in results
-                for item in finding_array(result.get("Vulnerabilities") or [])
-            ]
             scope = (
                 "Python environment" if target != helper_root else "Cargo.lock"
             )
-            analysis_summary(machine, f"Trivy {scope}", details, counts)
+            trivy_scan(
+                machine,
+                f"Trivy {scope}",
+                ["fs", "--skip-dirs", "target", str(target)],
+                counts,
+            )
 
 
 def parse_arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
@@ -1763,26 +1916,34 @@ def _compile_release_bundle(
     )
     spec = deployment_spec(stage, output, metadata)
     deploy = Path(sys.executable).with_name("pyside6-deploy")
+    info = executable_info(IDENTIFIER, "swiftGuard", metadata)
     progress(machine, "Compiling swiftGuard.app with PySide6 and Nuitka")
-    run(
-        [
-            str(deploy),
-            "-c",
-            str(spec),
-            "--force",
-            "--no-install",
-            "--keep-deployment-files",
-        ],
-        stage,
-        stream=True,
-    )
+    # The system temporary directory avoids whitespace in project paths.
+    with tempfile.TemporaryDirectory() as directory:
+        plist = Path(directory) / "swiftGuard-Info.plist"
+        plist.write_bytes(plistlib.dumps(info))
+        run(
+            [
+                str(deploy),
+                "-c",
+                str(spec),
+                "--force",
+                "--no-install",
+                "--keep-deployment-files",
+            ],
+            stage,
+            overrides={"LDFLAGS": embedded_info_flags(plist)},
+            stream=True,
+        )
     bundle = output / "swiftGuard.app"
     if not bundle.is_dir():
         raise RuntimeError("pyside6-deploy did not produce swiftGuard.app")
+    if embedded_info(bundle / "Contents/MacOS/swiftGuard") != info:
+        raise RuntimeError("Executable Info.plist does not match the release")
     progress(
         machine, "Building the native maintenance tool and signing the app"
     )
-    build_maintenance(bundle, work)
+    build_maintenance(bundle, work, metadata)
     prepare_bundle(bundle, metadata)
     return helper, bundle, helper_cdhash
 
@@ -1797,7 +1958,7 @@ def _audit_release_bundle(
     skip_analysis: bool,
 ) -> None:
     """
-    Inspect the compiled release and conditionally write its SBOMs.
+    Inspect the compiled release and conditionally write and scan SBOMs.
 
     :param machine: Build host architecture.
     :type machine: str
@@ -1811,7 +1972,7 @@ def _audit_release_bundle(
     :type work: pathlib.Path
     :param metadata: Shared release identity.
     :type metadata: ReleaseMetadata
-    :param skip_analysis: Whether SBOM generation was disabled.
+    :param skip_analysis: Whether SBOM generation and scans are off.
     :type skip_analysis: bool
     :return: None.
     :rtype: None
@@ -1827,7 +1988,11 @@ def _audit_release_bundle(
         progress(machine, "Skipping SBOM generation")
     else:
         progress(machine, "Generating architecture-specific CycloneDX SBOMs")
-        write_sboms(ROOT, helper_root, bundle, work, machine, metadata.version)
+        sbom = write_sboms(
+            ROOT, helper_root, bundle, work, machine, metadata.version
+        )
+        progress(machine, "Scanning the app SBOM with Trivy")
+        trivy_scan(machine, "Trivy app SBOM", ["sbom", str(sbom)])
 
 
 def _publish_release(

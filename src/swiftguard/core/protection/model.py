@@ -16,8 +16,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -325,6 +325,7 @@ class ProtectionModel(QObject):
         seed_demo: bool = False,
         simulation_enabled: bool = False,
         configuration_store: ConfigurationStore | None = None,
+        history_key: bytes | None = None,
     ) -> None:
         """
         Load retained history without resuming old incidents.
@@ -345,6 +346,8 @@ class ProtectionModel(QObject):
         :type simulation_enabled: bool
         :param configuration_store: Verified encrypted settings service.
         :type configuration_store: ConfigurationStore or None
+        :param history_key: Explicit key for isolated storage tests.
+        :type history_key: bytes or None
         :return: None.
         :rtype: None.
         """
@@ -356,6 +359,13 @@ class ProtectionModel(QObject):
         self.simulation_enabled = seed_demo or simulation_enabled
         self.simulation_devices: set[str] = set()
         self.configuration_store = configuration_store
+        storage_key = None
+        if database_path is not None:
+            storage_key = (
+                configuration_store.history_key
+                if configuration_store is not None
+                else history_key
+            )
         self.authentication = AuthenticationService(self)
         self.require_auth = False
         self.require_access_auth = False
@@ -365,6 +375,10 @@ class ProtectionModel(QObject):
         self.local_response: ResponseResult | None = None
         self._closed = False
         self._toggle_origin: tuple[bool, int] | None = None
+        self._sensor_change: tuple[str, bool, bool, int, bool, bool] | None = (
+            None
+        )
+        self._sensor_revision = 0
         self._armed_revision = 0
         self.observed_sensors: set[str] = set()
         self.observation_baselines: set[str] = set()
@@ -399,6 +413,9 @@ class ProtectionModel(QObject):
         self.incidents.protection_toggle_authorized.connect(
             self._apply_authorized_toggle
         )
+        self.incidents.sensor_change_authorized.connect(
+            self._apply_authorized_sensor
+        )
         self.incidents.acknowledged.connect(self._incident_acknowledged)
         self.incidents.response_requested.connect(self._notify_incident)
         history: list[tuple[int, Event]] = []
@@ -410,7 +427,9 @@ class ProtectionModel(QObject):
             )
             with closing(
                 EventStore(
-                    database_path, enforce_age=database_path is not None
+                    database_path,
+                    encryption_key=storage_key,
+                    enforce_age=database_path is not None,
                 )
             ) as event_store:
                 history = event_store.recover_pending()
@@ -422,7 +441,10 @@ class ProtectionModel(QObject):
         self._event_ids = [identifier for identifier, _ in history]
         self.events = [event for _, event in history]
         self.history_writer = HistoryWriter(
-            database_path, history, identity=identity
+            database_path,
+            history,
+            encryption_key=storage_key,
+            identity=identity,
         )
         self.history_writer.failed.connect(
             self._history_failed, Qt.ConnectionType.QueuedConnection
@@ -1404,6 +1426,56 @@ class ProtectionModel(QObject):
             QT_TRANSLATE_NOOP("swiftGuard", "Protection state changed"),
         )
 
+    def request_sensor_change(self, sensor: str, enabled: bool) -> None:
+        """
+        Authenticate sensor deactivation; apply activation directly.
+
+        :param sensor: Existing sensor identity.
+        :type sensor: str
+        :param enabled: Requested monitoring state.
+        :type enabled: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if self._closed or self.incidents.authentication_pending:
+            return
+        previous = self.sensors[sensor]
+        if previous == enabled:
+            return
+        if enabled:
+            self.set_sensor(sensor, enabled)
+            return
+        self._sensor_change = (
+            sensor,
+            previous,
+            enabled,
+            self._sensor_revision,
+            self._authentication_required(False),
+            self._touch_id_allowed(),
+        )
+        self.incidents.request("sensor")
+
+    def _apply_authorized_sensor(self) -> None:
+        """
+        Apply a sensor edit only if its original state remains current.
+
+        :return: None.
+        :rtype: None
+        """
+
+        change = self._sensor_change
+        self._sensor_change = None
+        if change is not None:
+            sensor, previous, enabled, revision, required, touch_id = change
+            if (
+                self.sensors[sensor] == previous
+                and self._sensor_revision == revision
+                and self._authentication_required(False) == required
+                and self._touch_id_allowed() == touch_id
+            ):
+                self.set_sensor(sensor, enabled)
+
     def set_sensor(self, sensor: str, enabled: bool) -> None:
         """
         Update a known sensor and record the change only when its state
@@ -1425,6 +1497,7 @@ class ProtectionModel(QObject):
                 self.changed.emit()
                 return
         self.sensors[sensor] = enabled
+        self._sensor_revision += 1
         if enabled:
             self.reset_observation(sensor)
         self.sensor_changed.emit(sensor, enabled)
@@ -1627,7 +1700,8 @@ class ProtectionModel(QObject):
         }
         security_labels = {
             "require_auth": QT_TRANSLATE_NOOP(
-                "swiftGuard", "Authentication to defuse or pause"
+                "swiftGuard",
+                "Authentication to defuse, pause or disable sensors",
             ),
             "require_access_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authentication to open or quit"

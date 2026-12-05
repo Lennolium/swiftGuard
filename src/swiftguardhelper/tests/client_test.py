@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.36"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -100,20 +100,22 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         # only for the fixture connection.
         open_connection = asyncio.open_unix_connection
 
-        async def open_fixture(path, **kwargs):
+        async def open_fixture(
+            path: Path | str, *, limit: int
+        ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
             """
             Use the shorter equivalent socket path for this fixture.
 
             :param path: Requested socket path.
             :type path: pathlib.Path or str
-            :param kwargs: Additional connection arguments.
-            :type kwargs: dict[str, object]
+            :param limit: Stream buffer limit requested by the client.
+            :type limit: int
             :return: Reader and writer for the fixture connection.
             :rtype: tuple[asyncio.StreamReader, asyncio.StreamWriter]
             """
 
             return await open_connection(
-                relative_socket if path == self.path else path, **kwargs
+                relative_socket if path == self.path else path, limit=limit
             )
 
         patcher = mock.patch.object(

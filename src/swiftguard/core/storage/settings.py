@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -43,6 +43,7 @@ from core.exceptions import (
     configuration_failure_reason,
 )
 from core.protection.model import Device, DeviceIdentity, Rule
+from core.storage.keys import configuration_fernet_key, derive_storage_key
 from core.storage.preferences import (
     Preferences,
     approval_record,
@@ -59,6 +60,8 @@ LOGGER = logging.getLogger(__name__)
 CONFIGURATION_ACCOUNT = "swiftguard@lennolium.dev"
 MAX_CONFIG_BYTES = 8 * 1024 * 1024
 MAX_CACHED_APPROVALS = 2048
+# Not hexadecimal, so it can never equal a BLAKE2b configuration anchor.
+PENDING_ANCHOR_PREFIX = "pending:"
 
 
 class PasswordStore(Protocol):
@@ -161,8 +164,9 @@ class ConfigurationStore:
     """
     Commit encrypted settings before publishing new preferences.
 
-    File and Keychain writes cannot form one atomic transaction. Reject
-    mismatches after interruption and block writes after failure. New
+    File and Keychain writes cannot form one atomic transaction. A
+    root-bound pending anchor lets an interrupted first publication
+    resume. Other mismatches fail closed and block later writes. New
     app writers share an exclusive file lock.
     """
 
@@ -196,6 +200,8 @@ class ConfigurationStore:
         self.anchor = passwords.get_password(
             "swiftGuard-hash", CONFIGURATION_ACCOUNT
         )
+        self.pending = is_pending_anchor(self.anchor, self.key)
+        self.created = False
         self.source: Path | None = None
         try:
             path.lstat()
@@ -203,8 +209,10 @@ class ConfigurationStore:
             pass
         else:
             self.source = path
-        if self.source is None and (
-            self.key is not None or self.anchor is not None
+        if (
+            self.source is None
+            and not self.pending
+            and (self.key is not None or self.anchor is not None)
         ):
             raise ConfigurationMissingError(
                 "Configuration is missing but Keychain entries exist"
@@ -212,9 +220,15 @@ class ConfigurationStore:
         self.document: dict[str, object] = {}
         if self.source is not None:
             try:
-                plaintext = read_settings(self.source, passwords)
+                plaintext = (
+                    read_pending_settings(self.source, self.key)
+                    if self.pending
+                    else read_settings(self.source, passwords)
+                )
             except FileNotFoundError as error:
-                if self.key is not None or self.anchor is not None:
+                if not self.pending and (
+                    self.key is not None or self.anchor is not None
+                ):
                     raise ConfigurationMissingError(
                         "Expected configuration is missing"
                     ) from error
@@ -233,7 +247,9 @@ class ConfigurationStore:
             raise SettingsTransferError(
                 "Unsupported or malformed configuration fields"
             ) from error
-        if self.source is not None:
+        if self.pending:
+            LOGGER.warning("Interrupted first configuration will resume")
+        elif self.source is not None:
             LOGGER.info("Encrypted configuration authenticated")
 
     def is_approved(self, device: Device) -> bool:
@@ -255,6 +271,44 @@ class ConfigurationStore:
                 device
             )
         return self.approval_cache[device.identity]
+
+    @property
+    def history_key(self) -> bytes:
+        """
+        Return the domain-separated history key.
+
+        :return: Derived history encryption key.
+        :rtype: bytes
+        :raises SettingsTransferError: If the root key is unavailable.
+        """
+
+        if self.key is None:
+            raise SettingsTransferError("Storage root key is missing")
+        return derive_storage_key(self.key, b"history")
+
+    def initialize(self) -> None:
+        """
+        Publish first-start defaults before history uses the root key.
+
+        Resume an interrupted first publication; leave anchored
+        configurations unchanged.
+
+        :return: None.
+        :rtype: None
+        :raises SettingsTransferError: If publication is rejected.
+        :raises OSError: If the configuration cannot be written.
+        """
+
+        if self.anchor is not None and not self.pending:
+            return
+        document = copy.deepcopy(self.document)
+        if not document:
+            new = encode_preferences(self.preferences)
+            new["revoked"] = []
+            document["Redesign"] = new
+        self.write(document)
+        self.document = document
+        self.created = True
 
     def resolve_approval(self, device: Device) -> bool:
         """
@@ -407,13 +461,16 @@ class ConfigurationStore:
         self.preferences = updated
         self.revoked = revoked
         self.approval_cache.clear()
+        self.created = False
 
     def write(self, document: dict[str, object]) -> None:
         """
         Publish flushed ciphertext and update the shared hash anchor.
 
         Verify expected file and key state again under the writer lock.
-        Never recreate missing keys for an existing configuration.
+        Never recreate missing keys for an existing configuration. A
+        first publication commits to its new root in the anchor slot
+        before storing the root.
 
         :param document: Validated complete settings document.
         :type document: dict[str, object]
@@ -452,7 +509,7 @@ class ConfigurationStore:
                 raise ConfigurationIntegrityError(
                     "Configuration Keychain state changed"
                 )
-            if self.source is not None:
+            if self.source is not None and not self.pending:
                 try:
                     contents = read_regular_file(self.source)
                 except FileNotFoundError as error:
@@ -466,16 +523,26 @@ class ConfigurationStore:
                     raise ConfigurationIntegrityError(
                         "Configuration changed externally"
                     )
-            elif self.path.exists() or self.path.is_symlink():
+            elif self.source is None and (
+                self.path.exists() or self.path.is_symlink()
+            ):
                 raise ConfigurationIntegrityError(
                     "Configuration appeared externally"
                 )
-            key = (
-                self.key.encode("ascii")
-                if self.key is not None
-                else Fernet.generate_key()
-            )
-            ciphertext = Fernet(key).encrypt(
+            root_key = self.key
+            if root_key is None:
+                root_key = Fernet.generate_key().decode("ascii")
+                commitment = pending_anchor(root_key)
+                self.passwords.set_password(
+                    "swiftGuard-hash", CONFIGURATION_ACCOUNT, commitment
+                )
+                self.anchor = commitment
+                self.pending = True
+                self.passwords.set_password(
+                    "swiftGuard-key", CONFIGURATION_ACCOUNT, root_key
+                )
+                self.key = root_key
+            ciphertext = Fernet(configuration_fernet_key(root_key)).encrypt(
                 json.dumps(
                     document, ensure_ascii=True, sort_keys=True
                 ).encode()
@@ -490,12 +557,6 @@ class ConfigurationStore:
                     stream.write(ciphertext)
                     stream.flush()
                     os.fsync(stream.fileno())
-                if self.key is None:
-                    self.passwords.set_password(
-                        "swiftGuard-key",
-                        CONFIGURATION_ACCOUNT,
-                        key.decode("ascii"),
-                    )
                 if self.source == self.path:
                     os.replace(temporary, self.path)
                 else:
@@ -514,8 +575,8 @@ class ConfigurationStore:
             finally:
                 if Path(temporary).exists():
                     Path(temporary).unlink()
-            self.key = key.decode("ascii")
             self.anchor = anchor
+            self.pending = False
             self.source = self.path
             LOGGER.info("Encrypted configuration committed")
         finally:
@@ -568,8 +629,44 @@ def read_settings(path: Path, passwords: PasswordStore) -> bytes:
         raise ConfigurationIntegrityError(
             "Configuration integrity check failed"
         )
+    return decrypt_settings(ciphertext, key)
+
+
+def read_pending_settings(path: Path, key: str | None) -> bytes:
+    """
+    Authenticate an unanchored first publication with its root key.
+
+    :param path: Encrypted configuration file.
+    :type path: pathlib.Path
+    :param key: Root committed by the pending anchor.
+    :type key: str or None
+    :return: Authenticated JSON bytes.
+    :rtype: bytes
+    :raises SettingsTransferError: If the key is missing or invalid.
+    :raises OSError: If the input file cannot be read.
+    """
+
+    ciphertext = read_regular_file(path)
+    if key is None:
+        raise SettingsTransferError("Configuration key is missing")
+    return decrypt_settings(ciphertext, key)
+
+
+def decrypt_settings(ciphertext: bytes, key: str) -> bytes:
+    """
+    Decrypt one configuration token and require a JSON object.
+
+    :param ciphertext: Fernet configuration token.
+    :type ciphertext: bytes
+    :param key: Keychain storage root.
+    :type key: str
+    :return: Authenticated JSON bytes.
+    :rtype: bytes
+    :raises SettingsTransferError: If decryption or decoding fails.
+    """
+
     try:
-        plaintext = Fernet(key.encode()).decrypt(ciphertext)
+        plaintext = Fernet(configuration_fernet_key(key)).decrypt(ciphertext)
         document = json.loads(plaintext)
     except (InvalidToken, ValueError, UnicodeError, RecursionError) as error:
         raise SettingsTransferError(
@@ -578,3 +675,46 @@ def read_settings(path: Path, passwords: PasswordStore) -> bytes:
     if not isinstance(document, dict):
         raise SettingsTransferError("Configuration must be a JSON object")
     return plaintext
+
+
+def pending_anchor(key: str) -> str:
+    """
+    Bind an unfinished first publication to its storage root.
+
+    :param key: New Keychain storage root.
+    :type key: str
+    :return: Anchor value that no configuration digest can match.
+    :rtype: str
+    :raises ValueError: If the root key is malformed.
+    """
+
+    return (
+        PENDING_ANCHOR_PREFIX
+        + derive_storage_key(key, b"configuration-pending").hex()
+    )
+
+
+def is_pending_anchor(anchor: str | None, key: str | None) -> bool:
+    """
+    Accept only a pending anchor that matches the stored root.
+
+    Without the root, the pending state matches a full Keychain reset.
+
+    :param anchor: Current anchor slot value.
+    :type anchor: str or None
+    :param key: Current storage root.
+    :type key: str or None
+    :return: Whether a first publication may resume.
+    :rtype: bool
+    :raises SettingsTransferError: If a pending root is malformed.
+    """
+
+    if anchor is None or not anchor.startswith(PENDING_ANCHOR_PREFIX):
+        return False
+    if key is None:
+        return True
+    try:
+        expected = pending_anchor(key)
+    except ValueError:
+        raise SettingsTransferError("Storage root key is malformed") from None
+    return hmac.compare_digest(anchor.encode(), expected.encode())

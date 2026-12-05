@@ -11,12 +11,11 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
-import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -29,6 +28,7 @@ from time import monotonic
 from typing import ClassVar
 from unittest.mock import patch
 
+import apsw
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
@@ -383,7 +383,7 @@ class HistoryWriterTests(unittest.TestCase):
                 patch.object(
                     EventStore,
                     "save",
-                    side_effect=sqlite3.OperationalError("fixture failure"),
+                    side_effect=apsw.SQLError("fixture failure"),
                 ),
                 self.assertLogs("core", level="ERROR"),
             ):

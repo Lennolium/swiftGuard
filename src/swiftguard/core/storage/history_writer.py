@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -164,6 +164,7 @@ class HistoryWriter(QObject):
         path: str | Path | None,
         history: list[tuple[int, Event]],
         *,
+        encryption_key: bytes | None = None,
         identity: tuple[int, int] | None = None,
     ) -> None:
         """
@@ -171,6 +172,8 @@ class HistoryWriter(QObject):
 
         :param path: Persistent database or isolated memory storage.
         :type path: str or Path or None
+        :param encryption_key: Required key for persistent history.
+        :type encryption_key: bytes or None
         :param history: Persisted identities and snapshots from startup.
         :type history: list[tuple[int, Event]]
         :param identity: File verified and loaded by the session.
@@ -181,10 +184,11 @@ class HistoryWriter(QObject):
 
         super().__init__()
         self._path = path
+        self._encryption_key = encryption_key
         self._identity = identity
         self._history = dict(history)
         self._condition = Condition()
-        self._queue: deque[HistoryWrite] = deque()
+        self._queue: deque[tuple[HistoryWrite, int]] = deque()
         self._queued_bytes = 0
         self._inflight_bytes = 0
         self._closing = False
@@ -226,23 +230,24 @@ class HistoryWriter(QObject):
         """
 
         reason = ""
+        charge = write.charge
         with self._condition:
             if self._failed or self._closing:
                 LOGGER.error("History write rejected: storage unavailable")
                 return
             if len(self._queue) >= self.CAPACITY:
                 reason = "queue_full"
-            elif write.charge is None:
+            elif charge is None:
                 reason = "snapshot_size"
             elif (
-                self._queued_bytes + self._inflight_bytes + write.charge
+                self._queued_bytes + self._inflight_bytes + charge
                 > self.BYTE_BUDGET
             ):
                 reason = "queue_bytes"
             else:
                 self.idle.clear()
-                self._queue.append(write)
-                self._queued_bytes += write.charge
+                self._queue.append((write, charge))
+                self._queued_bytes += charge
             if reason:
                 self._failed = True
                 self._queue.clear()
@@ -285,6 +290,7 @@ class HistoryWriter(QObject):
         try:
             store = EventStore(
                 self._path,
+                encryption_key=self._encryption_key,
                 enforce_age=self._path is not None,
                 identity=self._identity,
             )
@@ -309,10 +315,9 @@ class HistoryWriter(QObject):
                                 "History drain incomplete; queued writes lost"
                             )
                         break
-                    write = self._queue.popleft()
-                    assert write.charge is not None
-                    self._queued_bytes -= write.charge
-                    self._inflight_bytes = write.charge
+                    write, charge = self._queue.popleft()
+                    self._queued_bytes -= charge
+                    self._inflight_bytes = charge
                 identifier, removed = store.save(
                     write.event,
                     pending=write.pending,

@@ -121,7 +121,9 @@ fn require_root_helper_installation() -> Result<()> {
     if rustix::process::geteuid().as_raw() != 0 {
         return Err(Error::Denied);
     }
-    swiftguardhelper::filesystem::immutable_installation(&std::env::current_exe()?)
+    swiftguardhelper::identity::validate_running_helper(
+        &swiftguardhelper::filesystem::running_executable()?,
+    )
 }
 
 /// Verify an app installation after validating the current privileged helper.
@@ -172,7 +174,7 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            logging::event(&format!(
+            logging::error(&format!(
                 "{} phase={} {}",
                 error.code(),
                 error.phase().unwrap_or("unspecified"),

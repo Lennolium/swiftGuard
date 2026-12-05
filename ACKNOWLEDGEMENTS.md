@@ -168,7 +168,7 @@ so it is not included in the dependency inventory.
 `signal-hook`, `sha2` and `thiserror` as normal dependencies, and `tempfile`
 as a development-only dependency. The versions below are from that sibling's
 `Cargo.lock`; crate provenance is the [crates.io registry](https://crates.io/).
-The direct helper is `swiftguardhelper 0.2.0`, licensed `GPL-3.0-only`.
+The direct helper is `swiftguardhelper 1.0.0`, licensed `GPL-3.0-only`.
 
 ### macOS helper dependency graph
 

@@ -262,6 +262,35 @@ fn read_directory_entries(
     Ok(entries)
 }
 
+/// Resolves the running executable through the kernel process table.
+///
+/// Unlike `std::env::current_exe`, the result does not depend on the path
+/// supplied by the launching process.
+///
+/// # Errors
+/// Rejects failed kernel lookups and unterminated or relative paths.
+pub fn running_executable() -> Result<PathBuf> {
+    let mut bytes = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: proc_pidpath writes at most the provided buffer length.
+    let length = unsafe {
+        libc::proc_pidpath(
+            rustix::process::getpid().as_raw_pid(),
+            bytes.as_mut_ptr().cast(),
+            bytes.len() as u32,
+        )
+    };
+    if length <= 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let path = Path::new(OsStr::from_bytes(
+        crate::bounded_c_string(&bytes)?.to_bytes(),
+    ));
+    if !path.is_absolute() {
+        return Err(Error::Denied);
+    }
+    Ok(path.to_path_buf())
+}
+
 /// Verifies an entire root-owned installation tree without following symlinks.
 ///
 /// # Errors
@@ -866,7 +895,7 @@ fn execute_plan(mut plan: Plan<'_>) -> Result<()> {
         for quarantine in quarantines.iter_mut().rev() {
             if quarantine.recover().is_err() {
                 recovery_failed = true;
-                logging::event("quarantine_recovery_failed_recovery_required");
+                logging::error("quarantine_recovery_failed_recovery_required");
             }
         }
         if recovery_failed {
@@ -1435,6 +1464,19 @@ mod tests {
             stop: &stop,
         };
         assert!(names_checked(&file, 100, Some(&cancelled)).is_err());
+    }
+
+    /// The kernel-reported executable path identifies the running test binary.
+    #[test]
+    fn running_executable_identifies_the_current_binary() {
+        let path = running_executable().unwrap();
+        assert!(path.is_absolute());
+        let running = std::fs::metadata(&path).unwrap();
+        let launched = std::fs::metadata(std::env::args_os().next().unwrap()).unwrap();
+        assert_eq!(
+            (running.dev(), running.ino()),
+            (launched.dev(), launched.ino())
+        );
     }
 
     /// Directory enumeration allows exactly the limit and rejects an excess entry.

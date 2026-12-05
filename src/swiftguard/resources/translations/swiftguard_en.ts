@@ -8,6 +8,10 @@
         <translation>Event exceeds the history text limit.</translation>
     </message>
     <message>
+        <source>Authentication to defuse, pause or disable sensors</source>
+        <translation>Authentication to defuse, pause or disable sensors</translation>
+    </message>
+    <message>
         <source>Authentication to defuse or pause</source>
         <translation>Authentication to defuse or pause</translation>
     </message>
@@ -1086,8 +1090,8 @@ and this sensor are active. Replaces approval.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
-        <source>Require authentication to defuse or pause protection</source>
-        <translation>Require authentication to defuse or pause protection</translation>
+        <source>Require authentication to defuse, pause or disable sensors</source>
+        <translation>Require authentication to defuse, pause or disable sensors</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="320"/>
@@ -2447,6 +2451,10 @@ and this sensor are active. Replaces approval.</translation>
     <message>
         <source>Authenticate to pause protection.</source>
         <translation>Authenticate to pause protection.</translation>
+    </message>
+    <message>
+        <source>Authenticate to disable sensor monitoring.</source>
+        <translation>Authenticate to disable sensor monitoring.</translation>
     </message>
     <message>
         <location filename="../../core/protection/incident.py" line="349"/>

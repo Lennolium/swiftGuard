@@ -12,8 +12,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 
@@ -175,4 +175,14 @@ THEMES["high_contrast"] = Theme(
     "#003b80",
     "#dbeaff",
     32,
+)
+THEMES["high_contrast_dark"] = replace(
+    THEMES["high_contrast"],
+    background="#000000",
+    ink="#ffffff",
+    muted="#dedede",
+    line="#c0c0c0",
+    accent="#8bcaff",
+    selected="#172d40",
+    dark=True,
 )

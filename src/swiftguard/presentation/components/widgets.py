@@ -12,8 +12,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 
@@ -243,7 +243,8 @@ class Surface(QFrame):
             0,
             QColor(
                 theme.background
-                if self.controller.theme == "high_contrast"
+                if self.controller.theme
+                in ("high_contrast", "high_contrast_dark")
                 else "#19191d"
                 if theme.dark
                 else "#fafbfc"

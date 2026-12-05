@@ -11,22 +11,24 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
 import tempfile
 import unittest
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from core.protection.model import Event, Rule
 from core.storage.preferences import SMTP_FIELDS
 from core.storage.settings import ConfigurationStore
 from presentation.pages.settings import email_fields, smtp_text_fields
@@ -104,6 +106,252 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.close)
         return window
+
+    def test_sensor_deactivation_waits_for_matching_authentication(
+        self,
+    ) -> None:
+        """
+        A denied or stale challenge never changes the sensor state.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, require_auth=True)
+        )
+        window = self.window()
+        sensor = window.sensor_controls["USB"]
+        original = window.model.sensors["USB"]
+        sensor.click()
+        self.assertEqual(sensor.isChecked(), original)
+        self.assertEqual(window.model.sensors["USB"], original)
+        token = self.authentication_request.call_args.args[0]
+        window.model.authentication.completed.emit(token + 1, True)
+        self.assertEqual(window.model.sensors["USB"], original)
+        window.model.authentication.completed.emit(token, False)
+        self.assertEqual(window.model.sensors["USB"], original)
+        sensor.click()
+        token = self.authentication_request.call_args.args[0]
+        window.model.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.sensors["USB"], not original)
+        self.assertEqual(sensor.isChecked(), not original)
+        self.assertEqual(self.store.preferences.sensors["USB"], not original)
+
+    def test_sensor_activation_does_not_require_authentication(self) -> None:
+        """
+        Enable sensors without a challenge despite the auth opt-in.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                sensors={
+                    sensor: False for sensor in self.store.preferences.sensors
+                },
+            )
+        )
+        window = self.window()
+        for name, control in window.sensor_controls.items():
+            with self.subTest(sensor=name):
+                control.click()
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                self.assertTrue(self.store.preferences.sensors[name])
+                self.authentication_request.assert_not_called()
+                control.click()
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                token = self.authentication_request.call_args.args[0]
+                window.model.authentication.completed.emit(token, True)
+                self.assertFalse(window.model.sensors[name])
+                self.assertFalse(control.isChecked())
+                self.assertFalse(self.store.preferences.sensors[name])
+                self.authentication_request.reset_mock()
+
+    def test_sensor_activation_does_not_mask_failed_save(self) -> None:
+        """
+        Leave a sensor disabled when saving its activation fails.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                sensors={**self.store.preferences.sensors, "USB": False},
+            )
+        )
+        window = self.window()
+        with patch.object(
+            window.model, "commit_configuration", return_value=False
+        ):
+            window.sensor_controls["USB"].click()
+        self.authentication_request.assert_not_called()
+        self.assertFalse(window.model.sensors["USB"])
+        self.assertFalse(window.sensor_controls["USB"].isChecked())
+        self.assertFalse(self.store.preferences.sensors["USB"])
+
+    def test_sensor_authentication_rejects_intervening_changes(self) -> None:
+        """
+        An intervening sensor edit invalidates the authorized request.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, require_auth=True)
+        )
+        window = self.window()
+        original = window.model.sensors["USB"]
+        window.sensor_controls["USB"].click()
+        token = self.authentication_request.call_args.args[0]
+        window.model.set_sensor("USB", not original)
+        window.model.set_sensor("USB", original)
+        window.model.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.sensors["USB"], original)
+
+    def test_sensor_authentication_rejects_policy_change(self) -> None:
+        """
+        Do not use a reply after the security policy changes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, require_auth=True)
+        )
+        window = self.window()
+        original = window.model.sensors["USB"]
+        window.sensor_controls["USB"].click()
+        token = self.authentication_request.call_args.args[0]
+        self.store.update(
+            preferences=replace(self.store.preferences, touch_id=True)
+        )
+        window.model.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.sensors["USB"], original)
+
+    def test_sensor_authentication_is_invalidated_by_incident(self) -> None:
+        """
+        An incident cannot inherit an earlier sensor authorization.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, require_auth=True)
+        )
+        window = self.window()
+        original = window.model.sensors["USB"]
+        window.sensor_controls["USB"].click()
+        token = self.authentication_request.call_args.args[0]
+        window.model.incidents.start(
+            Event(
+                datetime.now(),
+                "Device connected",
+                "Observed USB connection",
+                "USB",
+                "Defuse countdown running",
+                True,
+                rule=Rule(grace_seconds=120),
+            ),
+            simulation=True,
+        )
+        self.assertTrue(window.model.alarm)
+        window.model.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.sensors["USB"], original)
+
+    def test_sensor_authentication_does_not_mask_failed_save(self) -> None:
+        """
+        Restore the control when an authorized sensor save fails.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(self.store.preferences, require_auth=True)
+        )
+        window = self.window()
+        original = window.model.sensors["USB"]
+        window.sensor_controls["USB"].click()
+        token = self.authentication_request.call_args.args[0]
+        with patch.object(
+            window.model, "commit_configuration", return_value=False
+        ):
+            window.model.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.sensors["USB"], original)
+        self.assertEqual(window.sensor_controls["USB"].isChecked(), original)
+        self.assertEqual(self.store.preferences.sensors["USB"], original)
+
+    def test_first_start_selects_system_high_contrast_only_once(self) -> None:
+        """
+        Persist the initial choice without replacing saved choices.
+
+        :return: None.
+        :rtype: None
+        """
+
+        fresh = ConfigurationStore(
+            self.path.parent / "fresh.enc", MemoryPasswords()
+        )
+        fresh.initialize()
+        with patch(
+            "presentation.window.increased_contrast_enabled", return_value=True
+        ):
+            window = SwiftGuardWindow(
+                monitoring=False,
+                developer_mode=True,
+                configuration_store=fresh,
+            )
+            self.addCleanup(window.deleteLater)
+            self.addCleanup(window.close)
+            self.assertEqual(window.appearance_mode, "high_contrast")
+            self.assertTrue(window.session.preferences.flush())
+            self.assertEqual(fresh.preferences.appearance, "high_contrast")
+            fresh.update(
+                preferences=replace(fresh.preferences, appearance="system")
+            )
+            restored = SwiftGuardWindow(
+                monitoring=False,
+                developer_mode=True,
+                configuration_store=fresh,
+            )
+            self.addCleanup(restored.deleteLater)
+            self.addCleanup(restored.close)
+            self.assertEqual(restored.appearance_mode, "system")
+
+    def test_high_contrast_follows_system_color_scheme(self) -> None:
+        """
+        Resolve both high-contrast variants without changing the mode.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window(theme="high_contrast")
+        hints = MagicMock()
+        with patch(
+            "presentation.pages.settings.QApplication.styleHints",
+            return_value=hints,
+        ):
+            for scheme, expected in (
+                (Qt.ColorScheme.Dark, "high_contrast_dark"),
+                (Qt.ColorScheme.Light, "high_contrast"),
+            ):
+                hints.colorScheme.return_value = scheme
+                window.system_appearance_changed()
+                self.assertEqual(window.theme, expected)
+                self.assertEqual(window.appearance_mode, "high_contrast")
 
     def test_debounced_controls_preserve_intervening_model_commits(
         self,

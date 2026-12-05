@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -35,6 +35,23 @@ from PySide6.QtWidgets import (
 )
 
 from presentation.styling.styles import style
+
+
+def increased_contrast_enabled() -> bool:
+    """
+    Read the supported macOS increased-contrast accessibility setting.
+
+    :return: Whether increased contrast is requested.
+    :rtype: bool
+    """
+
+    if sys.platform == "darwin" and QApplication.platformName() == "cocoa":
+        from AppKit import NSWorkspace
+
+        return bool(
+            NSWorkspace.sharedWorkspace().accessibilityDisplayShouldIncreaseContrast()
+        )
+    return False
 
 
 def motion_enabled() -> bool:

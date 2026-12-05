@@ -10,11 +10,12 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import build_production
+from scripts.release_metadata import read_metadata
 from tests import PROJECT_ROOT
 
 
@@ -131,6 +133,61 @@ class NativeMaintenanceTests(unittest.TestCase):
         )
         self.assertIn("fixed paths; administrator approval", result.stdout)
         self.assertIn("start, stop, restart, uninstall", result.stdout)
+
+    def test_embedded_metadata_survives_signing(self) -> None:
+        """
+        Inspect the actual signed Mach-O without running maintenance.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory) / "swiftguard-maintenance"
+            shutil.copy2(self.tool, tool)
+            subprocess.run(
+                ["/usr/bin/codesign", "--force", "--sign", "-", str(tool)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["/usr/bin/codesign", "--verify", "--strict", str(tool)],
+                check=True,
+                capture_output=True,
+            )
+            info = build_production.embedded_info(tool)
+            metadata = read_metadata(PROJECT_ROOT)
+            self.assertEqual(
+                info,
+                {
+                    "CFBundleIdentifier": (
+                        "dev.lennolium.swiftguard.maintenance"
+                    ),
+                    "CFBundleName": "swiftguard-maintenance",
+                    "CFBundleDisplayName": "swiftguard-maintenance",
+                    "CFBundleExecutable": "swiftguard-maintenance",
+                    "CFBundleInfoDictionaryVersion": "6.0",
+                    "LSMinimumSystemVersion": "14.0",
+                    "CFBundleShortVersionString": metadata.version,
+                    "CFBundleVersion": metadata.build,
+                    "NSHumanReadableCopyright": (
+                        "Copyright (c) Lennart Haack. "
+                        "Licensed under the GNU General Public License v3.0 "
+                        "(GPLv3)."
+                    ),
+                },
+            )
+
+    def test_embedded_metadata_is_required(self) -> None:
+        """
+        Reject executables without exactly one embedded Info.plist.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with self.assertRaisesRegex(RuntimeError, "No unique embedded"):
+            build_production.embedded_info(Path("/usr/bin/true"))
 
     def test_cleanup_never_follows_links_outside_exact_target(self) -> None:
         """

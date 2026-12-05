@@ -43,8 +43,13 @@ ad hoc; it cannot authenticate as a production app.
 
 The helper's embedded `CFBundleShortVersionString`, `CFBundleVersion` and
 `--version` output use the same `release-metadata.json` version/build as the
-app, not the independent Cargo crate version. Changing `--version` for a
-release therefore updates both artifacts before signing.
+app, not the independent Cargo crate version. The native maintenance tool
+and the app executable in `Contents/MacOS` also embed their identifier,
+executable name, copyright and the shared version/build in
+`__TEXT,__info_plist` before signing. The app executable receives the
+section through Nuitka's inherited `LDFLAGS`; the build reads it back and
+stops unless it matches the release exactly. These metadata describe the
+executable; they do not replace code-signing or identity checks.
 
 The certificate expires on **2031-11-18 at 09:02:43 UTC**. Its private key
 is in the build user's login Keychain, with `/usr/bin/codesign` as the allowed
@@ -67,7 +72,8 @@ app/helper/install path before then.
 
 The fixed `certificate_pinned_v1` production profile rejects ad-hoc app/helper
 signatures while preserving exact CDHash pins, runtime/hard/kill enforcement,
-strict helper Library Validation and the existing app-only library exception.
+strict helper Library Validation and the app-only library exception, which a
+CDHash Library Load Constraint narrows to the bundled libraries.
 An upgrade must install the newly signed app **and** helper with the newly
 approved manifest; an old running helper is not granted a signature fallback.
 The installer preserves enrollment/journal state. Keychain access, Full Disk
@@ -97,12 +103,12 @@ python3.15 -m venv .venv-python315
 ../../build.command --no-format
 # Explicitly skip security and duplication analysis:
 ../../build.command --skip-analysis
-# Skip source scanners only, retaining architecture-specific SBOMs:
+# Skip source scanners only, retaining architecture-specific SBOMs and scans:
 ../../build.command --skip-source-analysis
 # Set the application version for both architectures:
 ../../build.command --version 1.2.3
 # Use an explicit build number instead of incrementing:
-../../build.command --build 2026.39
+../../build.command --build 2026.40
 # Rebuild the saved version, build and date without changing metadata:
 ../../build.command --use-existing-metadata
 # Optional custom Intel venv destination:
@@ -239,6 +245,33 @@ This modifies `release-metadata.json` and first-party version headers. Review
 and commit those changes along with the changelog; do not run it twice for the
 same release. The release workflow creates the version tag after its checks.
 
+#### Prepared release: 1.0.0
+
+The next release is prepared as **1.0.0, build 2026.40, dated 2026-12-04**.
+It is not published. GitHub's latest published version is still the separate
+legacy `v0.0.2`. Do not change or reuse that tag for the redesign.
+
+The `release` environment already has the four required secret names,
+reviewer approval and a deployment restriction to `main`. Their presence
+does not verify that the signing keys or passwords work on the runners.
+
+Before publishing:
+
+- Review and commit the prepared metadata, source headers, logging changes
+  and `CHANGELOG.md`, then merge the reviewed branch into `main`.
+- Let CI finish successfully on that exact commit. Do not copy badge snapshots
+  or package sizes from an older build as evidence of its results.
+- Dispatch `Draft signed release` on `main` with version `1.0.0` and approve
+  the environment requests. It reuses the committed build number.
+- Check both packages, embedded app/helper/maintenance versions, signatures,
+  combined checksums and installation behavior before publishing the draft.
+- Keep the changelog date aligned with the prepared metadata. If another build is
+  allocated first, update this release entry and checklist to match it.
+
+For a local rebuild of this identity, use
+`./build.command --use-existing-metadata` from the repository root.
+The default ARM build would allocate another build number.
+
 When `.venv-python315` is absent, `build.command` uses an installed
 `python3.15` to create it and installs `requirements-build.txt`. With source
 analysis enabled, the builder also creates a missing `.venv-analysis` and
@@ -248,7 +281,11 @@ automatically updated; repair incomplete environments manually. Python,
 Homebrew tools, signing identities and other system prerequisites are not
 installed by this bootstrap. The Intel build retains its separate setup below.
 
-Runtime requirements are in `requirements.txt`; `requirements-dev.txt` and
+Runtime requirements are in `requirements.txt`, including `apsw-sqlite3mc`
+for authenticated encrypted event history. Its Python 3.15 macOS wheels cover
+both ARM and Intel and bundle SQLite3 Multiple Ciphers with memory-only
+temporary storage. The standalone app includes the APSW extension module.
+`requirements-dev.txt` and
 `requirements-build.txt` include the shared `requirements-test.txt`. The build
 also enforces its stricter coverage minimum. Scanner dependencies remain in
 `requirements-analysis.txt` and their separate environment.
@@ -273,9 +310,10 @@ Trivy vulnerability scans.
 The source checks exclude Python test files and generated resources.
 Findings are displayed without stopping the build; missing tools, invalid
 models and other analysis errors stop it. `--skip-analysis` explicitly skips
-these source checks and SBOM generation and is logged; `--skip-tests` does
-not skip them. Source analysis runs once on the host for combined builds,
-before the Intel child. `--skip-source-analysis` retains SBOM generation.
+these source checks and SBOM generation and scanning and is logged;
+`--skip-tests` does not skip them. Source analysis runs once on the host for
+combined builds, before the Intel child. `--skip-source-analysis` retains SBOM
+generation and scanning.
 Each scanner prints `PASS` with zero findings or `WARN` with finding counts
 and safe locations/rule IDs. Gitleaks never prints matched secret values.
 Malformed reports and scanner execution errors stop the build; a successful
@@ -320,16 +358,28 @@ configured exception is the exact public release-signing fingerprint at its
 known source location, not arbitrary keys or tokens.
 
 Each architecture generates `sbom-inputs-<architecture>.cdx.json` and
-`sbom-app-<architecture>.cdx.json` with Syft, locally in its `build/<build-id>/`
-directory.
+`sbom-app-<architecture>.cdx.json`, locally in its `build/<build-id>/`
+directory. Trivy writes both inventories, so Trivy evaluates them as its own
+SBOMs rather than as third-party files.
 The input inventory uses that architecture's installed runtime dependency
 metadata and the helper's `Cargo.lock`; Python build/test-only tools are
 excluded, while Cargo's lockfile can include test/build dependencies.
-The app inventory contains components Syft can detect in the compiled bundle;
-compilation can remove package metadata, so neither inventory proves the
-exact complete shipped dependency set. Syft's online enrichment and update
-checks are disabled. These are local developer reports, not signed release
-downloads. Only the PKG is listed in the installer's signed `SHA256SUMS`.
+The app inventory lists the Python distributions from Nuitka's
+`compilation-report.xml`; their versions must match the installed metadata.
+It adds the components Syft's binary classifiers detect in the bundle (for
+example the ffmpeg libraries), the Python runtime and other bundled native
+libraries. Homebrew libraries are named by formula and version, others by
+file name. These native entries are generic package URLs: they document the
+shipped versions, but Trivy has no advisory data to match them against.
+Compilation removes package metadata from the bundle, so neither inventory
+proves the exact complete shipped dependency set. Syft's online enrichment
+and update checks and Trivy's telemetry and version checks are disabled.
+These are local developer reports, not signed release downloads. Only the
+PKG is listed in the installer's signed `SHA256SUMS`.
+
+After writing them, each architecture scans its app inventory with
+`trivy sbom` and reports the result as `Trivy app SBOM`, including the Intel
+build that skips source analysis.
 
 Artifact inspection is read-only and always runs, including with
 `--skip-analysis` and `--skip-tests`. It checks signatures, hardened flags,
@@ -344,10 +394,11 @@ local search paths and requiring affected `@rpath` libraries to resolve
 inside the bundle. These inspections do not launch the normal app or helper.
 
 Trivy downloads and refreshes its vulnerability database over the network;
-the first download can take longer. Its Python scan inventories all packages
-installed in the host build environment, including build tools, rather than
-the exact contents of the finished app. Intel-specific Python packages and
-other bundled native libraries are not fully covered. The Rust scan covers
+the first download can take longer. Its Python environment scan inventories
+all packages installed in the host build environment, including build tools;
+the per-architecture app SBOM scan covers the Python distributions compiled
+into each app, including Intel-specific ones. Bundled native libraries are
+inventoried but not matched against advisories. The Rust scan covers
 the helper's `Cargo.lock`. The scoped Pysa model checks data from `os.getenv`,
 socket `recv` and Qt `QIODevice.readAll` reaching `os.system`,
 `subprocess.run` or `subprocess.Popen`; it does not cover every source or
@@ -425,8 +476,9 @@ committed identity with `--use-existing-metadata`.
 Numbers are allocated before compilation, so failed build attempts can leave
 gaps. Do not run multiple release builds concurrently in the same source tree.
 The builder synchronizes the existing version/build/date headers in first-party
-Python sources and tests, excluding generated resources, dependencies and old
-artifacts. Those headers are metadata assignments immediately after the module
+app and helper Python sources, scripts and tests, excluding generated resources,
+dependencies and old artifacts. Both allocation and existing-metadata checks
+cover the helper headers. Those headers are metadata assignments after the module
 docstring, not text replacements inside documentation or examples.
 The same values feed the runtime/About display, compiled app, bundle metadata
 and development bundle. PKG version metadata comes from its actual app bundle.
@@ -498,8 +550,8 @@ Python itself and Rosetta are not installed automatically.
 `cryptography>=48.0.1,<49` on macOS Intel. Upstream removed macOS Intel
 support in version 49; 48.0.1 is the last Intel wheel and does not include
 the fixes in 49 and 50 for CVE-2026-69248, CVE-2026-69249 and
-CVE-2026-69247. Current application imports use Fernet, not PKCS#7 decryption
-or the affected `cryptography` X.509 path verification APIs. SMTP TLS uses
+CVE-2026-69247. Current application imports use Fernet and HKDF, not PKCS#7
+decryption or the affected `cryptography` X.509 path verification APIs. SMTP TLS uses
 Python's `ssl` transport, not those verification APIs. The dependency
 regression test flags new explicit `cryptography` imports for reassessment;
 it does not cover dynamic imports, transitive calls or establish the absence
@@ -533,9 +585,17 @@ The build compiles Qt resources in staging, not over the development assets.
 It preserves build work for diagnosis rather than deleting existing output.
 
 The compiled `--verify-build` entry point is intentionally inert: it verifies
+the native Qt application initialization and the production logging setup
+using temporary files. It verifies that a startup record reaches disk and
+cleans up its handlers and files. Fault-handler `EPERM` follows the same
+explicit warning path as normal startup; other logging errors fail the build.
+This runs after signing on each build architecture, even with `--skip-tests`.
+It does not establish full compatibility with other macOS versions or
+exercise installed permissions, saved settings or live monitoring.
+The remaining checks cover
 imports, embedded resources, native bridge availability and the shared SMTP
 worker launch with an invalid, network-free request without constructing
-the application, monitoring hardware, prompting for permissions, using Keychain
+the monitored interface, monitoring hardware, prompting for permissions, using Keychain
 or contacting a helper. It checks actual import paths rather than assuming
 Nuitka reproduces CPython's `sys.flags.isolated` value.
 
@@ -554,20 +614,36 @@ app: macOS otherwise suppresses the location prompt under Hardened Runtime
 even when the required usage descriptions are present. No location or camera
 entitlement is granted to the helper.
 
-Apple also provides Library Load Constraints, including CDHash allowlists.
-They can narrow the app-only exception, but are distinct from classic Library
-Validation and are enforced only starting with macOS 14. They are not enabled
-by this profile; do not mistake the app/helper pins for a native per-library
-load allowlist. See [Apple's explanation and availability](https://developer.apple.com/videos/play/wwdc2023/10266/).
+The app signature narrows that exception with a Library Load Constraint
+(enforced from macOS 14, the minimum supported version): a CDHash allowlist
+of every Mach-O library and plug-in inside the bundle, for each architecture.
+dyld refuses any other non-OS library. This covers a replaced library in a
+copied bundle as well as third-party plug-ins that macOS frameworks would load
+into the process, for example legacy CoreMediaIO DAL camera plug-ins; such
+plug-ins do not work with swiftGuard. macOS's own libraries are always
+allowed. The build signs all nested code first, then signs the app with
+`--library-constraint` and `--enforce-constraint-validity`. Artifact
+inspection recomputes the allowlist from the signed bundle and compares its
+hash with the constraint slot of the app signature; a missing or different
+constraint stops the build. The constraint does not restrict what loaded,
+allowed code does. See [Apple's explanation and availability](https://developer.apple.com/videos/play/wwdc2023/10266/)
+and `man codesign`.
 
 Hardened Runtime, hard/kill signature enforcement, no debugger/JIT/unsigned-code
 or DYLD-environment entitlements, isolated Python imports and root-protected
 installation remain required. Before importing the UI, production startup
 rejects external Python paths, strips Python/Qt/QML/OpenSSL loader overrides
 and TLS key-log environment configuration, and fixes Qt's plug-in search roots
-to the bundled plug-ins only. OpenSSL configuration is explicitly disabled and
-provider/engine paths are bounded to the bundle, rather than inheriting the
-bundled libraries' original Homebrew defaults. Python TLS uses macOS's shipped
+to the bundled plug-ins only. It also changes the working directory to `/`
+and limits the fallback search of `ctypes.util.find_library` to `/usr/lib`
+and `/System/Library/Frameworks`. Otherwise a `libSecurity.dylib` in the
+working directory, `~/lib` or a Homebrew prefix would be loaded in place of
+the Security framework that keyring opens by name. The build-time
+verification imports keyring's macOS backend directly, because keyring
+itself hides a failed backend import. OpenSSL configuration is explicitly
+disabled and provider/engine paths are bounded to the bundle, rather than
+inheriting the bundled libraries' original Homebrew defaults.
+Python TLS uses macOS's shipped
 `/etc/ssl/cert.pem`, not a development machine's Homebrew certificate directory
 or caller-supplied SSL environment overrides. This is the OS PEM certificate
 set, not a live import of custom certificates from the user's Keychain.
@@ -649,9 +725,14 @@ below macOS 14 (also when the version cannot be determined).
 Every Mach-O slice in the complete app and helper is still inspected;
 missing deployment metadata or non-macOS platforms fail the package build.
 The build reports the highest bundled requirement separately from this
-installer policy. Current Qt artifacts declare macOS **26.0**, while the
-app executable declares 15.0. The lower package gate is an explicitly accepted
+installer policy. In the 1.0.0 ARM build, the PySide6/Shiboken libraries
+declare macOS **26.0**, the app executable and Python runtime 15.0 and the
+Qt frameworks 14.4. The lower package gate is an explicitly accepted
 compatibility workaround, not a claim that these binaries support macOS 14/15.
+Finder therefore shows two different minimums: `14.0` for `swiftGuard.app`
+(its `LSMinimumSystemVersion`) and 15.0 for `Contents/MacOS/swiftGuard`
+(the compiler target in its load commands). This is expected, not a
+packaging error.
 The app's native compiler target remains unchanged: an executable or library deployment target
 can prevent launch before Python can log anything. In particular, permitting
 installation on macOS 14 does not lower the executable's macOS 15 target.
@@ -661,8 +742,10 @@ and helper metadata. The helper is also compiled with
 `MACOSX_DEPLOYMENT_TARGET=14.0`. These settings deliberately do not lower or
 patch the existing Python/PySide/Qt binaries: the app compiler derives its
 native target from Python. Finder's minimum-version label is not proof of
-runtime compatibility. The dynamic loader can still refuse a launch before
-the app starts, rather than merely crashing later.
+runtime compatibility. On macOS 15.8.1 the 1.0.0 build launches despite
+its 26.0 libraries; launch on macOS 14 is untested. There, a bundled
+library may require a system symbol that does not exist yet, and the app
+can then fail before the startup version warning is logged.
 Libraries and their signatures are not patched. The inert compiled build
 check succeeded on macOS 15.8.1, but GUI, multimedia and other runtime paths
 still need validation there; installation eligibility does not establish
@@ -687,9 +770,8 @@ prompt. Installer has English and German welcome/completion pages.
 Python, Terminal, Xcode, Cargo and runtime developer tools are not required.
 Open **swiftGuard** in Finder → Applications afterward. This is a fixed
 symbolic link to the root-protected canonical app, not another executable
-launcher. An existing app directory at exactly `/Applications/swiftGuard.app`,
-including legacy version 0.0.2, is replaced as disclosed on the welcome page;
-legacy settings are not migrated. The old directory is moved into a private
+launcher. An existing app directory at exactly `/Applications/swiftGuard.app` is
+replaced as disclosed on the welcome page. The directory is moved into a private
 replacement stage without executing its contents. After successful service
 registration it is removed with bounded descriptor-relative traversal that
 does not follow symbolic links or cross filesystems. Unexpected files or

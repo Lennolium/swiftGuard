@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 
@@ -121,7 +121,7 @@ def change_appearance(window: SwiftGuardWindow, index: int) -> None:
     """
 
     window.appearance_mode = window.appearance.itemData(index)
-    if window.appearance_mode in ("system", "classic"):
+    if window.appearance_mode in ("system", "classic", "high_contrast"):
         window.system_appearance_changed()
     else:
         window.change_theme(
@@ -139,14 +139,23 @@ def system_appearance_changed(window: SwiftGuardWindow) -> None:
     :rtype: None
     """
 
-    if window.appearance_mode in ("system", "classic"):
+    if window.appearance_mode in ("system", "classic", "high_contrast"):
         family = (
-            "classic" if window.appearance_mode == "classic" else "default"
+            "classic"
+            if window.appearance_mode == "classic"
+            else "high_contrast"
+            if window.appearance_mode == "high_contrast"
+            else "default"
         )
+        dark = QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
         key = (
             f"{family}_dark"
-            if QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
-            else f"{family}_light"
+            if dark
+            else (
+                "high_contrast"
+                if family == "high_contrast"
+                else f"{family}_light"
+            )
         )
         window.change_theme(list(THEMES).index(key), preserve_mode=True)
 
@@ -214,6 +223,7 @@ def _appearance_settings(
             "default_dark",
             "classic_light",
             "classic_dark",
+            "high_contrast_dark",
         ):
             window.appearance.addItem(theme.title, key)
     window.appearance.setCurrentIndex(
@@ -314,7 +324,7 @@ def _startup_and_security_settings(
     window.require_defuse_auth = CheckOption(
         QT_TRANSLATE_NOOP(
             "swiftGuard",
-            "Require authentication to defuse or pause protection",
+            "Require authentication to defuse, pause or disable sensors",
         ),
         window,
     )

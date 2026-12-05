@@ -7,16 +7,17 @@
 > observation, incident decisions and privileged execution; none replaces
 > macOS encryption or physical access control.
 
-This paper covers the redesigned macOS application and Rust helper in this
-source tree, not the legacy application. It describes implemented behavior
+This paper covers the macOS application and Rust helper in this
+source tree. It describes implemented behavior
 and its limits, not a security certification or
 a promise that every attack will be detected or stopped.
 
 **Audience:** Mac users assessing the protection they can expect, administrators
 reviewing helper permissions, and developers maintaining the response pipeline.
 
-**Reviewed source:** `05f8b1861466e84b5cb374ebee3140fd97c7ec9b` ·
-[version `1.0.0`, build `2026.39`](src/swiftguard/release-metadata.json).
+**Source version:** [version `1.0.0`, build `2026.40`](src/swiftguard/release-metadata.json).
+The original review covered commit `05f8b1861466e84b5cb374ebee3140fd97c7ec9b`;
+subsequent changes are reflected where described below.
 
 The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
 [build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
@@ -163,7 +164,7 @@ flowchart LR
     Incident --> UI["Qt windows and status item"]
     Incident --> Responses["ResponseCoordinator"]
     Incident --> Notify["Notification controller"]
-    Model --> History["HistoryWriter → SQLite"]
+    Model --> History["HistoryWriter → APSW<br/>authenticated encrypted SQLite"]
     Responses --> Client["HelperService and protocol client"]
     Client -->|local Unix socket| Helper["launchd root helper"]
     Helper --> Worker["Unprivileged filesystem worker"]
@@ -196,12 +197,12 @@ flowchart LR
     subgraph local["Local inputs and macOS services"]
         inputs["User choices and<br/>sensor observations"]
         auth["LocalAuthentication<br/>and privacy permissions"]
-        keys["Keychain and<br/>Security framework"]
+        keys["Keychain storage root<br/>and helper signing key"]
     end
     subgraph user["Logged-in user's account"]
         app["swiftGuard app"]
         prefs[("Encrypted settings")]
-        history[("SQLite history")]
+        history[("Authenticated encrypted<br/>SQLite history")]
         mail["SMTP worker"]
     end
     subgraph network["Network destinations"]
@@ -211,8 +212,8 @@ flowchart LR
     inputs --> app
     auth <--> app
     keys <--> app
-    app <--> prefs
-    app -->|record events| history
+    app <-->|derived configuration key| prefs
+    app <-->|derived history key| history
     app -->|queue email| mail
     mail -->|SMTP| smtp
     app -->|check for updates| releases
@@ -223,27 +224,23 @@ The GUI, observation adapters and incident logic share one process. The SMTP wor
 **Production helper: who authorizes and executes a request.** The app below is the same process as above. The dotted arrow is administrator-approved provisioning, not a step repeated for every incident.
 
 ```mermaid
-flowchart TB
+flowchart LR
     accTitle: Production helper trust and execution privileges
+    installer["Native installer<br/>(administrator / root)"]
+    trust[("Production trust record<br/>and enrollment permit<br/>(root-controlled)")]
     app["swiftGuard app<br/>(logged-in user)"]
-    subgraph root["Administrator-controlled / root"]
-        installer["Native installer"]
-        trust[("Production trust record<br/>and enrollment permit")]
-        helper["launchd helper"]
-        state[("Enrolled public key<br/>and replay journal")]
-        power["Fixed sleep or<br/>shutdown command"]
-        installer -.->|provisions| trust
-        trust -->|read and validate| helper
-        helper <--> state
-        helper -->|submit| power
-    end
-    subgraph account["Verified user's credentials"]
-        worker["Filesystem worker"]
-        files[("Eligible files")]
-        worker -->|check or modify| files
-    end
+    helper["launchd helper<br/>(root)"]
+    state[("Enrolled public key<br/>and replay journal<br/>(root-controlled)")]
+    power["Fixed sleep or<br/>shutdown command<br/>(root)"]
+    worker["Filesystem worker<br/>(verified user credentials)"]
+    files[("Eligible files")]
+    installer -.->|provisions| trust
+    trust -->|read and validate| helper
     app <-->|local Unix socket| helper
+    helper <--> state
+    helper -->|submit| power
     helper -->|drop groups, GID and UID before exec| worker
+    worker -->|check or modify| files
 ```
 
 The app verifies the helper; the helper verifies the app and its signed requests. Replies travel over the same socket but are not separately signed. The installer provisions trust and, when needed, a one-time enrollment permit. The helper uses that permit to enroll the public key; it reserves mutation IDs in the journal before dispatch. Power commands run from the root service. File checks and shredding run in the worker **after** it drops privileges.
@@ -434,7 +431,7 @@ remain outside this timer's guarantees.
 
 ### Authenticating the person at the Mac
 
-Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
+Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. The defusal setting also requires authentication to pause protection or disable sensor monitoring. Enabling sensors requires no authentication. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
 
 ### Local action sequencing
 
@@ -605,8 +602,9 @@ transport. An authenticated socket can be delegated; root and a malicious
 administrator are outside this boundary. In development, other processes
 trusted by the same-user identity are also outside it.
 
-The app's Keychain holds separate keys for encrypted preferences and, in
-production, a nonextractable software key used to sign helper requests.
+The app's Keychain holds a storage root from which separate configuration and
+history keys are derived. In production, a separate nonextractable software key
+is used to sign helper requests; it is not derived from the storage root.
 Production uses P-256 ECDSA signatures on challenge- and sequence-bound requests,
 not the older C++ helper's shared-secret design. Responses are not separately
 signed, and neither direction is encrypted by the protocol. Filesystem
@@ -775,24 +773,32 @@ not ad-hoc signatures (`certificate_pinned_v1`). This changes the signing
 identity, not the authorization boundary: exact app/helper CDHashes, kernel
 audit-token checks, root-protected installation, runtime/hard/kill enforcement
 and helper Library Validation remain required. Static profiles reject ad-hoc
-signatures. The existing app-only library-validation exception remains explicit.
+signatures. The app-only library-validation exception remains explicit and is
+narrowed by a Library Load Constraint in the app signature: besides macOS
+system libraries, dyld loads only code whose CDHash matches a bundled library
+or plug-in. A copied bundle therefore cannot load a planted library, and the
+release audit checks the constraint against the bundled files.
 The certificate's name is self-asserted; it provides no Apple-verified publisher,
 Team ID, notarization or automatic Gatekeeper acceptance. Code-signing trust is
 restricted to the build user's domain, not distributed to other users. Updates
 still need an administrator-approved matched app/helper/manifest installation.
+
+The helper resolves its own executable through the kernel's `proc_pidpath`.
+At production startup and privileged installation verification, it reads its
+own kernel CDHash and signing status through `csops(0, ...)` and requires the
+protected disk image to match that hash and the strict helper signature
+profile. Live signing status is checked before and after static validation.
+This detects a mismatch between running and installed code; it does not
+replace the installer manifest or the app's approved helper pin.
 
 The helper is installed as `/Library/PrivilegedHelperTools/swiftGuardhelper`,
 with executable/display name `swiftGuardhelper` in its signed Mach-O Info.plist.
 Bundle identifier and launchd label remain `dev.lennolium.swiftguardhelper`.
 The extensionless filename avoids the observed hiding of the final filename
 component in privacy settings; embedded metadata alone was insufficient.
-Production installers retire the previous fixed reverse-domain-named binary
-only after validation and service shutdown, through protected staging.
-Journal and enrollment remain unchanged. The new client, trust record and
-daemon all require the new path, without a legacy authentication fallback.
-Uninstallation targets the new installed helper via the same fixed constant.
-This migration requires a matching app/helper release and may require renewed
-manual Full Disk Access approval. No TCC state is automatically changed;
+The client, trust record and daemon use this fixed path. Install matching app
+and helper releases; uninstallation targets the same fixed path. Full Disk
+Access may require manual approval. No TCC state is automatically changed;
 neither the metadata nor its displayed name establishes access.
 
 **Evidence:** [client transport](src/swiftguard/core/platform/helper_client.py), [peer verification](src/swiftguard/core/platform/helper_identity.py), [client signing](src/swiftguard/core/platform/helper_signing.py), Rust [trust record](src/swiftguardhelper/src/trust.rs), [identity](src/swiftguardhelper/src/identity.rs), [enrollment and signatures](src/swiftguardhelper/src/signing.rs), [server dispatch](src/swiftguardhelper/src/server.rs), [journal](src/swiftguardhelper/src/journal.rs) and [helper operations guide](src/swiftguardhelper/README.md).
@@ -803,6 +809,10 @@ Shredding is optional and requires app selection and the helper's fixed checks.
 The helper is root, but the filesystem worker permanently drops supplementary
 groups, GID and UID **before exec** and works as the verified user.
 Consequently, root-only and other-user files are deliberately unsupported.
+The app stores selected paths, not directory inventories. The worker traverses
+their current contents when SHRED runs, including files and subdirectories
+added or edited since selection. All traversal and resource limits still
+apply; changes during execution can leave a target incomplete.
 
 Fixed limits are **32 selected top-level paths**, **256 total entries**, depth
 **64**, and **1,073,741,824 bytes (1 GiB)** for the aggregate request, not per file.
@@ -1046,12 +1056,69 @@ order; it does not reserve a larger share or guarantee that they will complete.
 
 | Data | Current protection | Residual risk |
 | --- | --- | --- |
-| Preferences, including approvals, response settings, paths and SMTP credentials | Fernet authenticated encryption (AES-128-CBC and HMAC-SHA-256). `swiftGuard-key` holds the independent configuration key in Keychain. `swiftGuard-hash` holds a BLAKE2b reference over the ciphertext. | Fernet rejects invalid tokens; the separate reference can also detect replacement with an older valid ciphertext **while the reference remains trustworthy**. Restoring both file and matching trust state is outside that guarantee. |
+| Preferences, including approvals, response settings, paths and SMTP credentials | Fernet authenticated encryption (AES-128-CBC and HMAC-SHA-256), keyed by an HKDF-SHA-256 configuration key derived from the existing `swiftGuard-key` Keychain root. `swiftGuard-hash` holds a BLAKE2b reference over the ciphertext. | Fernet rejects invalid tokens; the separate reference can also detect replacement with an older valid ciphertext **while the reference remains trustworthy**. Restoring both file and matching trust state is outside that guarantee. |
 | Helper request key | Separate private signing key in the user's Keychain; signing uses a native key reference. The helper stores public enrollment material under root control. | Nonextractability is not proof that an authorized process cannot use the key. Neither enrollment nor a valid signature authenticates a peripheral. |
-| Event history | Local SQLite file, mode `0600`; bounded history of 30 days and 5,000 events. The store uses `secure_delete=ON` and a DELETE rollback journal. | No application-level encryption, independent integrity anchor or append-only guarantee. Identifiers, timestamps and incident details can reveal devices, networks and routines. SMTP passwords are not event fields. SQLite is in-process; there is no separate DB network link to encrypt. |
+| Event history | Local SQLCipher-compatible SQLite file, mode `0600`; AES-256-CBC encryption and HMAC-SHA-512 authentication per database page. A separate HKDF-SHA-256 history key is derived from the existing `swiftGuard-key` Keychain root. Temporary storage stays in memory; rollback journal pages are encrypted. | Page authentication detects modification when a page is read, not deletion or replay of an older valid database. There is no independent history anchor or append-only guarantee. Identifiers, timestamps and incident details can reveal devices, networks and routines if the running app or Keychain root is compromised. SMTP passwords are not event fields. |
 | Application and helper diagnostics | Private rotating user logs; the daemon uses macOS system logging for bounded diagnostics. | Operational evidence, not non-repudiation. Neither a log line nor a journal ID proves who physically caused a change. Treat exported diagnostics as potentially identifying. |
 
-The configuration writer rechecks existing file and Keychain state under a nonblocking writer lock, publishes flushed ciphertext in a private directory, then updates its Keychain anchor. Disk and Keychain are **not one atomic store**. An interrupted commit or denied access can produce an integrity warning without a malicious edit. At runtime, a worker checks at most one snapshot at a time, nominally every ten seconds, against the last verified in-memory anchor; superseded results are discarded. It does not read the Keychain on every timer tick. Keychain dialogs at launch or after updates are macOS decisions, not a reliable count of keys or evidence of interference.
+### Storage keys and database access
+
+The existing `swiftGuard-key` Keychain item, account
+`swiftguard@lennolium.dev`, stores a URL-safe base64-encoded random 32-byte
+root. The app decodes and validates it, then derives two 32-byte keys using
+HKDF-SHA-256. The fixed salt is `dev.lennolium.swiftguard.storage.v1`;
+the distinct `info` values are `swiftGuard/configuration` and
+`swiftGuard/history`. These public labels separate the uses of the root;
+they are not additional secrets. The configuration key is base64-encoded
+for Fernet. The history key is passed to the database codec before any
+database content is accessed. Neither derived key requires another Keychain
+item or is stored beside the encrypted files.
+
+```mermaid
+flowchart TB
+    accTitle: Storage root, purpose-separated keys and encrypted files
+    root["Keychain: swiftGuard-key<br/>random 32-byte storage root"]
+    hkdf["HKDF-SHA-256<br/>salt: dev.lennolium.swiftguard.storage.v1"]
+    configKey["info: swiftGuard/configuration<br/>32-byte configuration key"]
+    historyKey["info: swiftGuard/history<br/>32-byte history key"]
+    settings[("settings/swiftguard.enc<br/>Fernet authenticated encryption")]
+    history[("history/events.sqlite3<br/>AES-256-CBC and HMAC-SHA-512 pages")]
+    digest["BLAKE2b over settings ciphertext"]
+    anchor["Keychain: swiftGuard-hash<br/>configuration reference only"]
+    root --> hkdf
+    hkdf --> configKey
+    hkdf --> historyKey
+    configKey --> settings
+    historyKey --> history
+    settings --> digest --> anchor
+```
+
+`apsw-sqlite3mc` supplies APSW with SQLite3 Multiple Ciphers; the app selects
+its SQLCipher-compatible codec, requires page HMACs and configures
+256,000 KDF iterations with SHA-512 for the codec's KDF and HMAC.
+Temporary SQLite storage stays in RAM. The store uses DELETE-mode rollback
+journals with encrypted page content, rather than a persistent WAL.
+It retains the existing private-directory, file-permission and file-identity
+checks. A journal left by an interrupted write is rolled back with the history
+key before the directory watch starts, so that recovery is not reported as a
+namespace change; journal pages that fail authentication stop the open. The startup reader and the writer's worker-owned connection use the
+same derived history key; the writer still runs independently of protection
+timing. Normal and development histories use separate files, not separate
+Keychain roots. The production app does not import plaintext histories or
+fall back to opening a database without a key.
+
+Encryption protects the contents of a copied database from an observer
+without the key; page authentication rejects modified pages when read. This
+does not make the running app or a compromised user session a safe place to
+hide keys or decrypted data. File sizes and filesystem metadata remain
+visible, and the database has no independent deletion or rollback anchor.
+The storage root is shared trust state: compromising it exposes both derived
+storage keys, despite their purpose separation. The helper's signing key is
+independent and does not decrypt these files.
+
+### Integrity checks and failure handling
+
+The configuration writer rechecks existing file and Keychain state under a nonblocking writer lock, publishes flushed ciphertext in a private directory, then updates its Keychain anchor. Disk and Keychain are **not one atomic store**. The first start writes default settings before the history opens. Before creating the storage root it puts a value derived from that root into `swiftGuard-hash`; if the start stops before the real reference is stored, the next start matches this value against the stored root and completes the first publication with it. A value that does not match the root is handled like any other inconsistent state. An interrupted commit or denied access can produce an integrity warning without a malicious edit. At runtime, a worker checks at most one snapshot at a time, nominally every ten seconds, against the last verified in-memory anchor; superseded results are discarded. It does not read the Keychain on every timer tick. Keychain dialogs at launch or after updates are macOS decisions, not a reliable count of keys or evidence of interference.
 
 Unreadable or inconsistent settings at startup must not silently become trusted defaults. During monitoring the first current verification failure is latched: edits are blocked, and the last verified preferences remain in effect. The production emergency path for confirmed hash mismatch or loss of an established configuration attempts **one fixed sleep request**, independent of the unreadable rule. Ordinary I/O errors or denied Keychain access alone are not authorization for this action. It does not select shredding, camera or mail, and does not retry an uncertain sleep.
 
@@ -1063,22 +1130,30 @@ for the distinction between investigating an inconsistency and deliberately
 discarding configuration.
 
 History is intentionally a different class of data. The bounded writer queue
-can report a storage warning without delaying a response. Shutdown attempts
+reports a storage warning without delaying a response. If persistent history
+fails at startup or during monitoring, the app also displays an integrity
+warning and, in production, requests one fixed `HIBERNATE` through the
+authenticated helper. That command requests `pmset sleepnow`; it does not
+guarantee disk-only hibernation or a completed transition. Development and
+nonmonitoring sessions do not send this request. Shutdown attempts
 to drain the queue for a bounded time; a crash can lose pending writes.
 Persisted unresolved incidents can be marked interrupted rather than resumed.
 Editing history cannot legitimately create a device approval. FileVault
 protects storage at rest; it does not give the running app an independent
 tamper-evident audit trail.
 
-**Cryptographic scope.** The current production request signature is classical ECDSA, not post-quantum; the protocol does not negotiate a session encryption key. A move to post-quantum authentication, a new helper channel, or encrypted and independently integrity-checked history would be a **future design**, not a capability shipped here. Authenticated DB encryption alone would not prove freshness after a rollback: the design would also need protected state and a policy for indexes, journals, retention and recovery.
+**Cryptographic scope.** The current production request signature is classical ECDSA, not post-quantum; the protocol does not negotiate a session encryption key. Authenticated history encryption does not prove freshness after rollback: a separate trusted state anchor and a policy for indexes, journals, retention and recovery would be needed. The periodic configuration hash monitor covers configuration only, not the database.
 
-**Evidence:** [settings writer and reader](src/swiftguard/core/storage/settings.py), [`ConfigurationIntegrityMonitor`](src/swiftguard/core/storage/integrity.py), [fixed emergency response](src/swiftguard/core/platform/integrity_response.py), [SQLite store](src/swiftguard/core/storage/event_store.py), [writer](src/swiftguard/core/storage/history_writer.py), [retention limits](src/swiftguard/core/config.py), [Keychain and permission guidance](INSTALL.md).
+**Evidence:** [key derivation](src/swiftguard/core/storage/keys.py), [settings writer and reader](src/swiftguard/core/storage/settings.py), [cipher and private-file setup](src/swiftguard/core/storage/history_file.py), [`ConfigurationIntegrityMonitor`](src/swiftguard/core/storage/integrity.py), [fixed emergency response](src/swiftguard/core/platform/integrity_response.py), [SQLite store](src/swiftguard/core/storage/event_store.py), [writer](src/swiftguard/core/storage/history_writer.py), [storage regression tests](src/swiftguard/tests/core/storage), [retention limits](src/swiftguard/core/config.py), [Keychain and permission guidance](INSTALL.md).
 
 Application logs are private rotating files in
-`~/Library/Logs/dev.lennolium.swiftguard/`; the helper logs sanitized
+`~/Library/Logs/dev.lennolium.swiftguard/`, together with a private
+`faults.log` for Python stacks after native crashes. The helper logs sanitized
 categories to macOS syslog as `swiftguardhelper` rather than writing into a
-user-controlled app log directory. Avoid placing credentials, encryption keys,
-camera data or arbitrary external error payloads in logs.
+user-controlled app log directory or its own root-owned file. Helper panics
+are recorded by thread and source location without the panic message.
+Avoid placing credentials, encryption keys, camera data or arbitrary
+external error payloads in logs.
 
 ## 8. Development mode, testing and deployment
 
@@ -1117,7 +1192,7 @@ Three different signatures or pins matter. **Release verification** checks packa
 
 **Installation verification** uses a manifest digest compiled into the native installer. Under administrator authorization it checks the approved app/helper identities, transferred helper digest, staged contents and code signatures, publishes the matched artifacts and commits trust last. The canonical app is under `/Library/Application Support/dev.lennolium.swiftguard/`; the `/Applications` entry is a link. The privileged executable is `/Library/PrivilegedHelperTools/swiftGuardhelper`. Launchd registration is verified, but a successful installation does not prove that the user's first authenticated `LOGIN`, camera permission or file-access probe has succeeded. Disruption after the old service has stopped may require administrator recovery; an update is not an uninterrupted handover.
 
-**Runtime identity** pins the matched binaries; it does not certify the publisher. Production uses a dedicated self-signed code-signing certificate, not Apple Developer ID notarization. The GUI has an explicit Library Validation exception; therefore protected bundle ownership, isolated Python import paths, fixed Qt plug-in roots and checks on bundled native dependencies matter. The helper does not inherit that app exception. Neither the entitlement nor a privacy-settings label proves effective access.
+**Runtime identity** pins the matched binaries; it does not certify the publisher. Production uses a dedicated self-signed code-signing certificate, not Apple Developer ID notarization. The GUI has an explicit Library Validation exception, limited by a CDHash Library Load Constraint to the bundled libraries; protected bundle ownership, isolated Python import paths, fixed Qt plug-in roots, `ctypes.util.find_library` restricted to system paths and checks on bundled native dependencies still matter. The helper does not inherit that app exception. Neither the entitlement nor a privacy-settings label proves effective access.
 
 Updates preserve enrollment and the entire replay journal. An explicitly authorized **uninstall** is different: maintenance removes the system installation, including helper state. Personal data for the user is kept unless removal is explicitly selected. Reinstallation is not a way to rotate a live journal while claiming continuity. For administrator decisions use the [installation guide](INSTALL.md), [native installer](src/swiftguard/deployment/pkg/Install.swift), [maintenance implementation](src/swiftguard/deployment/Maintenance.swift), [app entitlements](src/swiftguard/deployment/app.entitlements), [runtime isolation](src/swiftguard/core/platform/production_runtime.py) and [artifact audit](src/swiftguard/scripts/release_audit.py).
 
@@ -1135,7 +1210,7 @@ discovered vulnerabilities or scanner severities.
 | **S · Spoofing** | A peripheral or network presents the same observable identity as an approved one. Conversely, missing or changing attributes can make a genuine device look new. | Sensor-specific matching; first-observation reconciliation; reevaluation on changed Bluetooth attributes. | High consequence if destructive responses are armed. Review no-serial approvals and SSID-based trust; test changes first with non-destructive settings. Do not equate identifiers with device attestation. |
 | **T · Tampering** | A local writer changes persisted settings or substitutes state; an interrupted write may look similar. | Fernet, separately stored ciphertext reference, private paths, writer lock and runtime checks. Independent install pins protect a different asset: code. | A file-only rollback and a rollback including Keychain do not have the same protection. Investigate blocked settings; do not normalize an unexpected mismatch by resetting state. |
 | **R · Repudiation** | Someone able to edit user history disputes an event or its result; a crash loses the tail. | Correlated incident and request IDs, explicit outcomes, protected reservation for mutations. | History is not forensic proof. Distinguish observation, reservation, submission and confirmed completion; preserve uncertainty in incident reports. |
-| **I · Information disclosure** | Local access to history, an observer on an explicitly plaintext SMTP route, or a mail recipient exposes identity data or images. | Private files, encrypted preferences, optional camera, verified TLS modes, bounded retention. | Prefer TLS/STARTTLS and narrow recipients. An approved recipient can retain a copy longer than the local history window. |
+| **I · Information disclosure** | A compromised app session or storage key, an observer on an explicitly plaintext SMTP route, or a mail recipient exposes identity data or images. | Private files, authenticated encryption of preferences and history with purpose-separated keys, optional camera, verified TLS modes, bounded retention. | Encryption does not hide data from a compromised running app. Prefer TLS/STARTTLS and narrow recipients. An approved recipient can retain a copy longer than the local history window. |
 | **D · Denial of service** | App, sensor permission, run loop or helper becomes unavailable; capacity or time budgets are exhausted. | Per-sensor health, bounded work, finite journal, visible failure and no destructive replay. | Treat stale observations and low journal capacity as operational faults. This architecture fails closed at authorization boundaries but cannot guarantee continuous protection. |
 | **E · Elevation of privilege** | A local process attempts to use a privileged service, or protected installation state is no longer trustworthy. | Production peer verification in both directions, signed requests, administrator pins, fixed commands and worker credential drop. | Keep development service off production Macs. Administrator/OS compromise or misuse by the already authorized client is outside the identity guarantee. |
 | **A · Abuse of intended behavior** | A genuine but unintended change triggers an authorized deletion, forced app closure or power operation. | Explicit setup and selections, incident snapshots, optional authenticated defusal, bounded worker scope and honest partial outcomes. | Choose a grace period and targets for which a *false positive* is tolerable. Force can destroy unrelated unsaved work; do not use irreplaceable files to test the pipeline. |

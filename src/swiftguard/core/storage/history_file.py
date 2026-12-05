@@ -10,17 +10,58 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import os
 import select
-import sqlite3
 import stat
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+
+import apsw
+
+
+def _key_connection(
+    connection: apsw.Connection, key: bytes
+) -> apsw.Connection:
+    """
+    Enable authenticated encryption before accessing database content.
+
+    :param connection: Newly opened APSW connection.
+    :type connection: apsw.Connection
+    :param key: Domain-separated 256-bit history key.
+    :type key: bytes
+    :return: Configured connection.
+    :rtype: apsw.Connection
+    :raises ValueError: If the key length is invalid.
+    :raises apsw.Error: If required cipher features are unavailable.
+    """
+
+    if len(key) != 32:
+        raise ValueError("History encryption key must be 256 bits")
+    if connection.pragma("cipher", "sqlcipher") != "sqlcipher":
+        raise apsw.Error("SQLCipher-compatible cipher is unavailable")
+    cipher_options = (
+        ("legacy", 0),
+        ("kdf_iter", 256_000),
+        ("kdf_algorithm", 2),
+        ("hmac_use", 1),
+        ("hmac_algorithm", 2),
+        ("hmac_algorithm_compat", 1),
+    )
+    for name, value in cipher_options:
+        if connection.pragma(name, value) != str(value):
+            raise apsw.Error(f"History cipher option rejected: {name}")
+    if connection.pragma("hexkey", key.hex()) != "ok":
+        raise apsw.Error("History encryption key was rejected")
+    connection.pragma("temp_store", 2)
+    if connection.pragma("temp_store") != 2:
+        raise apsw.Error("History temporary storage is not memory-only")
+    connection.set_busy_timeout(5000)
+    return connection
 
 
 def _private_file(name: str, directory: int) -> os.stat_result:
@@ -47,9 +88,59 @@ def _private_file(name: str, directory: int) -> os.stat_result:
     return info
 
 
+def _roll_back_journal(
+    name: str,
+    directory: int,
+    target: Path,
+    identity: tuple[int, int] | None,
+    key: bytes,
+) -> None:
+    """
+    Let SQLite restore an interrupted transaction before pinning.
+
+    Rollback deletes the journal, so it must finish before the
+    namespace watch starts. Page HMACs reject journal pages that were
+    not written with this key.
+
+    :param name: Database basename.
+    :type name: str
+    :param directory: Pinned private parent directory.
+    :type directory: int
+    :param target: Pinned database path passed to SQLite.
+    :type target: pathlib.Path
+    :param identity: Required startup device/inode for the live writer.
+    :type identity: tuple[int, int] or None
+    :param key: Purpose-derived, 256-bit history encryption key.
+    :type key: bytes
+    :return: None.
+    :rtype: None
+    :raises OSError: If an entry is unsafe or the database changes.
+    :raises apsw.Error: If the journal cannot be authenticated.
+    """
+
+    try:
+        _private_file(name + "-journal", directory)
+    except FileNotFoundError:
+        return
+    before = _private_file(name, directory)
+    if identity is not None and (before.st_dev, before.st_ino) != identity:
+        raise OSError("History database replaced before writer startup")
+    connection = apsw.Connection(
+        target.as_uri() + "?mode=rw",
+        flags=apsw.SQLITE_OPEN_READWRITE | apsw.SQLITE_OPEN_URI,
+        statementcachesize=0,
+    )
+    try:
+        _key_connection(connection, key).pragma("user_version")
+    finally:
+        connection.close()
+    if not os.path.samestat(before, _private_file(name, directory)):
+        raise OSError("History database replaced during recovery")
+
+
 def open_history(
-    path: Path, identity: tuple[int, int] | None
-) -> tuple[sqlite3.Connection, tuple[int, int]]:
+    path: Path, identity: tuple[int, int] | None, key: bytes
+) -> tuple[apsw.Connection, tuple[int, int]]:
     """
     Pin the private namespace before SQLite opens its file by name.
 
@@ -57,10 +148,12 @@ def open_history(
     :type path: pathlib.Path
     :param identity: Required startup device/inode for the live writer.
     :type identity: tuple[int, int] or None
-    :return: Verified connection and file identity.
-    :rtype: tuple[sqlite3.Connection, tuple[int, int]]
+    :param key: Purpose-derived, 256-bit history encryption key.
+    :type key: bytes
+    :return: Verified encrypted connection and file identity.
+    :rtype: tuple[apsw.Connection, tuple[int, int]]
     :raises OSError: If the path is unsafe or changes during open.
-    :raises sqlite3.Error: If SQLite cannot open the verified file.
+    :raises apsw.Error: If SQLCipher cannot open the verified file.
     """
 
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -86,17 +179,19 @@ def open_history(
                 )
             )
         target = path.absolute()
-        watcher = None
         if sys.platform == "darwin":
-            # The volume/file-ID directory survives ancestor renames. A
-            # vnode watch also catches replacing and restoring a name
-            # between the file checks (including SQLite journal names).
+            # The volume/file-ID directory survives ancestor renames.
             target = (
                 Path("/.vol")
                 / str(parent.st_dev)
                 / str(parent.st_ino)
                 / path.name
             )
+        _roll_back_journal(path.name, directory, target, identity, key)
+        watcher = None
+        if sys.platform == "darwin":
+            # A vnode watch catches replacing and restoring a name
+            # between the file checks (including SQLite journal names).
             watcher = select.kqueue()
             stack.callback(watcher.close)
             watcher.control(
@@ -126,10 +221,16 @@ def open_history(
         if not os.path.samestat(parent, target.parent.stat()):
             raise OSError("History directory identity changed")
         with ExitStack() as failure:
-            connection = sqlite3.connect(
-                target.as_uri() + "?mode=rw", timeout=5, uri=True
+            connection = _key_connection(
+                apsw.Connection(
+                    target.as_uri() + "?mode=rw",
+                    flags=apsw.SQLITE_OPEN_READWRITE | apsw.SQLITE_OPEN_URI,
+                    statementcachesize=0,
+                ),
+                key,
             )
             failure.callback(connection.close)
+            connection.pragma("user_version")
             if (
                 not os.path.samestat(parent, path.parent.lstat())
                 or not os.path.samestat(

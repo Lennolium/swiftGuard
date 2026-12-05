@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 
@@ -79,7 +79,10 @@ from presentation.components.controls import (
     OutsideClickObserver,
     TimeRing,
 )
-from presentation.components.motion import finish_window_reveal
+from presentation.components.motion import (
+    finish_window_reveal,
+    increased_contrast_enabled,
+)
 from presentation.components.widgets import (
     Box,
     QuitDialog,
@@ -274,6 +277,7 @@ class SwiftGuardWindow(Box):
         developer_mode: bool = False,
         history_path: Path | None = None,
         *,
+        history_key: bytes | None = None,
         seed_demo: bool = False,
         monitoring: bool = True,
         configuration_store: ConfigurationStore | None = None,
@@ -290,6 +294,8 @@ class SwiftGuardWindow(Box):
         :param history_path: Persistent event database, or isolated
             in-memory history.
         :type history_path: Path or None
+        :param history_key: Key for isolated persistent-history tests.
+        :type history_key: bytes or None
         :param seed_demo: Seed explicit preview fixtures and enable
             simulation.
         :type seed_demo: bool
@@ -302,11 +308,19 @@ class SwiftGuardWindow(Box):
         :rtype: None
         """
 
+        first_contrast = (
+            configuration_store is not None
+            and configuration_store.created
+            and theme == "system"
+            and increased_contrast_enabled()
+        )
         preferences = (
             configuration_store.preferences if configuration_store else None
         )
         if preferences is not None and theme == "system":
             theme = preferences.appearance
+        if first_contrast:
+            theme = "high_contrast"
         if theme in ("classic_light", "classic_dark"):
             theme = "classic"
         if theme not in ("system", "classic") and theme not in THEMES:
@@ -315,16 +329,28 @@ class SwiftGuardWindow(Box):
         self.languages.set_language(
             preferences.language if preferences else "system"
         )
+        if theme == "high_contrast_dark":
+            theme = "high_contrast"
         self.theme = (
             (
-                ("classic_dark" if theme == "classic" else "default_dark")
+                (
+                    "classic_dark"
+                    if theme == "classic"
+                    else "high_contrast_dark"
+                    if theme == "high_contrast"
+                    else "default_dark"
+                )
                 if QApplication.styleHints().colorScheme()
                 == Qt.ColorScheme.Dark
                 else (
-                    "classic_light" if theme == "classic" else "default_light"
+                    "classic_light"
+                    if theme == "classic"
+                    else "high_contrast"
+                    if theme == "high_contrast"
+                    else "default_light"
                 )
             )
-            if theme in ("system", "classic")
+            if theme in ("system", "classic", "high_contrast")
             else theme
         )
         self.appearance_mode = theme
@@ -337,6 +363,7 @@ class SwiftGuardWindow(Box):
             self.languages,
             lambda: THEMES[self.theme],
             history_path=history_path,
+            history_key=history_key,
             seed_demo=seed_demo,
             developer_mode=developer_mode,
             monitoring=monitoring,
@@ -424,6 +451,8 @@ class SwiftGuardWindow(Box):
         self.preferences = PreferencesController(
             self, self.session.preferences
         )
+        if first_contrast:
+            self.session.preferences.edit(appearance="high_contrast")
         self.session.notifications.status_changed.connect(
             lambda kind, message, success: settings.show_notification_status(
                 self, kind, message, success
@@ -455,6 +484,12 @@ class SwiftGuardWindow(Box):
             QKeySequence("Ctrl+Shift+D"), self, self.show_developer
         )
         shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        settings_shortcut = QShortcut(
+            QKeySequence("Ctrl+,"),
+            self,
+            lambda: self.reveal_box("settings") if self.isVisible() else None,
+        )
+        settings_shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self.animation = QTimer(self)
         self.animation.setInterval(40)
         self.animation.timeout.connect(self.animate_countdown)
@@ -1386,7 +1421,11 @@ class SwiftGuardWindow(Box):
 
         self.theme = list(THEMES)[index]
         if not preserve_mode:
-            self.appearance_mode = self.theme
+            self.appearance_mode = (
+                "high_contrast"
+                if self.theme == "high_contrast_dark"
+                else self.theme
+            )
         with QSignalBlocker(self.theme_choice):
             self.theme_choice.setCurrentIndex(index)
         with QSignalBlocker(self.appearance):

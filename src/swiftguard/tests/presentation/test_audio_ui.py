@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -223,6 +223,7 @@ class AudioInterfaceTests(unittest.TestCase):
             store = ConfigurationStore(
                 Path(temporary) / "settings.enc", MemoryPasswords()
             )
+            store.initialize()
             window = SwiftGuardWindow(
                 history_path=path, monitoring=False, configuration_store=store
             )
@@ -257,6 +258,7 @@ class AudioInterfaceTests(unittest.TestCase):
         ):
             window = SwiftGuardWindow(
                 history_path=Path(temporary) / "history.sqlite3",
+                history_key=bytes(range(32)),
                 monitoring=False,
             )
             try:

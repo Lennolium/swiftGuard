@@ -83,6 +83,19 @@ pub fn validate_helper_installation(path: &std::path::Path, hash: &str) -> Resul
     code::validate_static(path, hash, code::Profile::Helper)
 }
 
+/// Binds a protected helper installation to this process's kernel CDHash.
+///
+/// # Errors
+/// Rejects a different path, changed code, invalid live signing state or
+/// a helper signature that does not satisfy the production profile.
+pub fn validate_running_helper(path: &std::path::Path) -> Result<()> {
+    if crate::filesystem::running_executable()? != path {
+        return Err(Error::Denied.context("helper_running_path"));
+    }
+    crate::filesystem::immutable_installation(path)?;
+    code::validate_running_helper(path)
+}
+
 /// Bind peer credentials and code identity to the policy within a stop-aware deadline.
 pub(crate) fn authorize_with_stop(
     stream: &UnixStream,
@@ -125,6 +138,7 @@ mod code {
     const SIGNING_INFORMATION: u32 = 1 << 1;
     const STRICT_NESTED_VALIDATION: u32 = (1 << 0) | (1 << 3) | (1 << 4);
     const CS_OPS_STATUS: u32 = 0;
+    const CS_OPS_CDHASH: u32 = 5;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
@@ -200,6 +214,8 @@ mod code {
     }
 
     unsafe extern "C" {
+        /// Query signing information for the calling process when pid is zero.
+        fn csops(pid: libc::pid_t, operation: u32, address: *mut c_void, size: usize) -> i32;
         /// Query process signing status bound to a kernel audit token.
         fn csops_audittoken(
             pid: libc::pid_t,
@@ -306,6 +322,52 @@ mod code {
             || value & profile.forbidden_flags() != 0
         {
             return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Read bounded signing output for this process, without a reusable foreign PID.
+    fn self_signing_bytes<const N: usize>(operation: u32) -> Result<[u8; N]> {
+        let mut bytes = [0u8; N];
+        // SAFETY: pid 0 selects this process; bytes is writable for exactly N bytes.
+        if unsafe { csops(0, operation, bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
+            return Err(
+                Error::from(std::io::Error::last_os_error()).context("helper_kernel_identity")
+            );
+        }
+        Ok(bytes)
+    }
+
+    /// Obtain the CDHash of the code actually mapped into this process.
+    fn self_cdhash() -> Result<String> {
+        let bytes = self_signing_bytes::<20>(CS_OPS_CDHASH)?;
+        if bytes == [0; 20] {
+            return Err(Error::Denied.context("helper_kernel_cdhash"));
+        }
+        Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// Reject invalid, debugged or weakened signing state on the running helper.
+    fn validate_self_runtime() -> Result<()> {
+        let status = u32::from_ne_bytes(self_signing_bytes(CS_OPS_STATUS)?);
+        let profile = Profile::Helper;
+        if status & profile.required_runtime_flags() != profile.required_runtime_flags()
+            || status & (profile.forbidden_flags() | 0x10000000) != 0
+        {
+            return Err(Error::Denied.context("helper_runtime_flags"));
+        }
+        Ok(())
+    }
+
+    /// Require the protected disk image to match live kernel identity and hardening.
+    pub(super) fn validate_running_helper(path: &std::path::Path) -> Result<()> {
+        validate_self_runtime()?;
+        let hash = self_cdhash()?;
+        validate_static(path, &hash, Profile::Helper)
+            .map_err(|error| error.context("helper_running_signature"))?;
+        validate_self_runtime()?;
+        if self_cdhash()? != hash {
+            return Err(Error::Denied.context("helper_kernel_cdhash"));
         }
         Ok(())
     }
@@ -658,6 +720,78 @@ mod code {
         unsafe extern "C" {
             fn CFRetain(value: CF) -> CF;
             fn CFGetRetainCount(value: CF) -> isize;
+        }
+
+        /// Kernel identity matches the mapped image, not another valid disk signature.
+        #[test]
+        fn kernel_cdhash_matches_signed_image_and_rejects_substitution() {
+            const FIXTURE: &str = "SWIFTGUARD_SELF_IDENTITY_FIXTURE";
+            let executable = crate::filesystem::running_executable().unwrap();
+            if std::env::var_os(FIXTURE).is_some() {
+                let hash = self_cdhash().unwrap();
+                let text = static_requirement_text(&hash).unwrap();
+                let (_string, requirement) = static_requirement(&text).unwrap();
+                let code = static_code(&executable).unwrap();
+                // SAFETY: Both owned references remain live throughout the check.
+                let result = unsafe {
+                    SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0)
+                };
+                assert_eq!(result, 0);
+                let other = static_code(std::path::Path::new("/usr/bin/true")).unwrap();
+                // SAFETY: The different static image and requirement are owned and live.
+                let result = unsafe {
+                    SecStaticCodeCheckValidity(other.0, STRICT_NESTED_VALIDATION, requirement.0)
+                };
+                assert_ne!(result, 0);
+                let different = if hash.starts_with('0') { "1" } else { "0" };
+                let wrong_hash = format!("{different}{}", &hash[1..]);
+                let (_string, wrong) =
+                    static_requirement(&static_requirement_text(&wrong_hash).unwrap()).unwrap();
+                // SAFETY: Both references remain owned through this negative check.
+                let result = unsafe {
+                    SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, wrong.0)
+                };
+                assert_ne!(result, 0);
+                // This fixture is deliberately ad-hoc, never a production helper.
+                assert!(validate_self_runtime().is_err());
+                assert!(validate_running_helper(&executable).is_err());
+                assert!(self_signing_bytes::<20>(u32::MAX).is_err());
+                return;
+            }
+            assert_ne!(
+                rustix::process::geteuid().as_raw(),
+                0,
+                "Never run fixtures as root"
+            );
+            let directory =
+                tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+            let fixture = directory.path().join("signed-identity-fixture");
+            std::fs::copy(executable, &fixture).unwrap();
+            let signed = Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-", "--timestamp=none"])
+                .arg(&fixture)
+                .output()
+                .unwrap();
+            assert!(
+                signed.status.success(),
+                "{}",
+                String::from_utf8_lossy(&signed.stderr)
+            );
+            let output = Command::new(fixture)
+                .args([
+                    "--exact",
+                    "identity::code::tests::kernel_cdhash_matches_signed_image_and_rejects_substitution",
+                    "--nocapture",
+                ])
+                .env(FIXTURE, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
 
         /// Owned references release one retain on both successful and failing paths.

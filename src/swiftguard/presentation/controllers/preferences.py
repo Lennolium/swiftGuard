@@ -12,8 +12,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -349,6 +349,9 @@ class PreferencesController(QObject):
             window.require_access_auth.isChecked(),
             window.allow_touch_id.isChecked(),
         )
+        if window.model.incidents.authentication_pending:
+            self._set_authentication_controls(previous)
+            return
         relaxing = (
             (previous[0] and not requested[0])
             or (previous[1] and not requested[1])

@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 import json
@@ -19,14 +19,24 @@ import plistlib
 import re
 import shutil
 import stat
+import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from importlib.metadata import Distribution, distribution
 from pathlib import Path
+from urllib.parse import quote
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from scripts.build_common import MACHO_MAGICS, run
+from scripts.scanner_reports import (
+    JSONObject,
+    JSONValue,
+    json_array,
+    json_object,
+    json_string,
+)
 
 
 def _local_link(
@@ -98,12 +108,18 @@ def _bundle_executable(bundle: Path) -> Path:
     :return: Resolved executable path.
     :rtype: pathlib.Path
     :raises RuntimeError: The executable escapes the bundle.
+    :raises TypeError: The property list is not a dictionary.
     """
 
-    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-    executable = (
-        bundle / "Contents/MacOS" / info["CFBundleExecutable"]
-    ).resolve()
+    info: object = plistlib.loads(
+        (bundle / "Contents/Info.plist").read_bytes()
+    )
+    if not isinstance(info, dict):
+        raise TypeError("Invalid application Info.plist")
+    name: object = info.get("CFBundleExecutable")
+    if not isinstance(name, str) or not name:
+        raise RuntimeError("Missing application executable name")
+    executable = (bundle / "Contents/MacOS" / name).resolve()
     if not executable.is_relative_to(bundle):
         raise RuntimeError("Application executable escapes the bundle")
     return executable
@@ -270,9 +286,139 @@ def normalize_bundle_rpaths(bundle: Path) -> None:
     )
 
 
+def code_directory_hashes(binary: Path) -> set[str]:
+    """
+    Collect the CodeDirectory hashes of every architecture slice.
+
+    :param binary: Signed Mach-O object.
+    :type binary: pathlib.Path
+    :return: Lowercase 20-byte CodeDirectory hashes.
+    :rtype: set[str]
+    :raises RuntimeError: A slice has no code signature.
+    """
+
+    hashes: set[str] = set()
+    for architecture in run(
+        ["/usr/bin/lipo", "-archs", str(binary)], binary.parent, quiet=True
+    ).split():
+        signature = run(
+            [
+                "/usr/bin/codesign",
+                "-d",
+                "--verbose=4",
+                "--arch",
+                architecture,
+                str(binary),
+            ],
+            binary.parent,
+            capture_stderr=True,
+            quiet=True,
+        )
+        candidates = re.findall(
+            r"^CandidateCDHash \w+=([0-9a-f]{40})$", signature, re.MULTILINE
+        )
+        if not candidates:
+            raise RuntimeError(f"Unsigned Mach-O slice: {binary.name}")
+        hashes.update(candidates)
+    return hashes
+
+
+def library_constraint(bundle: Path) -> dict[str, object]:
+    """
+    Allow the app to load only its own signed code and system libraries.
+
+    macOS always permits operating system libraries. Call after nested
+    code is signed; the main executable is never loaded as a library.
+
+    :param bundle: Application bundle with signed nested code.
+    :type bundle: pathlib.Path
+    :return: Library load constraint for ``codesign``.
+    :rtype: dict[str, object]
+    """
+
+    bundle = bundle.resolve(strict=True)
+    executable = _bundle_executable(bundle)
+    hashes: set[str] = set()
+    for binary in sorted(bundle.rglob("*")):
+        if binary.is_symlink() or not binary.is_file() or binary == executable:
+            continue
+        with binary.open("rb") as source:
+            if source.read(4) not in MACHO_MAGICS:
+                continue
+        hashes |= code_directory_hashes(binary)
+    return {
+        "cdhash": {"$in": [bytes.fromhex(value) for value in sorted(hashes)]}
+    }
+
+
+def _constraint_slot(target: Path) -> str:
+    """
+    Read the signed library constraint hash from the special slots.
+
+    :param target: Signed code object.
+    :type target: pathlib.Path
+    :return: Hash of the embedded library load constraint.
+    :rtype: str
+    :raises RuntimeError: The signature has no library load constraint.
+    """
+
+    signature = run(
+        ["/usr/bin/codesign", "-d", "--verbose=6", str(target)],
+        target.parent,
+        capture_stderr=True,
+        quiet=True,
+    )
+    slots = [
+        match.group(1)
+        for match in re.finditer(
+            r"^\s*-11=([0-9a-f]{64})$", signature, re.MULTILINE
+        )
+    ]
+    if len(slots) != 1 or not slots[0].strip("0"):
+        raise RuntimeError(f"Missing library load constraint: {target.name}")
+    return slots[0]
+
+
+def _verify_library_constraint(bundle: Path) -> None:
+    """
+    Require the signed load allowlist to match the bundle's native code.
+
+    A scratch ad-hoc signature encodes the expected constraint because
+    ``codesign`` cannot print an embedded one.
+
+    :param bundle: Resolved signed application bundle.
+    :type bundle: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: The constraint is missing or stale.
+    """
+
+    with tempfile.TemporaryDirectory() as directory:
+        constraint = Path(directory) / "library-constraint.plist"
+        constraint.write_bytes(plistlib.dumps(library_constraint(bundle)))
+        probe = Path(directory) / "probe"
+        shutil.copyfile("/usr/bin/true", probe)
+        run(
+            [
+                "/usr/bin/codesign",
+                "--force",
+                "--sign",
+                "-",
+                "--library-constraint",
+                str(constraint),
+                str(probe),
+            ],
+            probe.parent,
+            quiet=True,
+        )
+        expected = _constraint_slot(probe)
+    if _constraint_slot(bundle) != expected:
+        raise RuntimeError("Library load constraint does not match bundle")
+
+
 def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
     """
-    Verify signatures, entitlements and hardened runtime flags.
+    Verify signatures, entitlements, runtime flags and load constraint.
 
     :param bundle: Resolved signed application bundle.
     :type bundle: pathlib.Path
@@ -328,6 +474,7 @@ def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
             )
         if "Signature=adhoc" in signature:
             raise RuntimeError(f"Ad-hoc release signature: {target.name}")
+    _verify_library_constraint(bundle)
     return expected
 
 
@@ -579,6 +726,247 @@ def _runtime_metadata(root: Path, snapshot: Path) -> None:
         )
 
 
+def _bundled_distributions(report: ET.Element, snapshot: Path) -> None:
+    """
+    Copy metadata of the Python distributions compiled into the app.
+
+    :param report: Nuitka compilation report.
+    :type report: xml.etree.ElementTree.Element
+    :param snapshot: Empty inventory directory.
+    :type snapshot: pathlib.Path
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: The report lists no distributions, or a
+        reported version differs from the installed metadata.
+    """
+
+    entries = report.findall("distributions/distribution")
+    if not entries:
+        raise RuntimeError("Missing compiled distribution report")
+    for entry in entries:
+        name = canonicalize_name(entry.get("name", ""))
+        package = distribution(name)
+        if package.version != entry.get("version"):
+            raise RuntimeError(f"Mismatched SBOM distribution: {name}")
+        _copy_runtime_metadata(package, name, snapshot)
+
+
+def _generic_component(name: str, version: str | None) -> dict[str, str]:
+    """
+    Describe a native component without an ecosystem package URL.
+
+    :param name: Component name.
+    :type name: str
+    :param version: Component version, or None when unknown.
+    :type version: str or None
+    :return: CycloneDX library component.
+    :rtype: dict[str, str]
+    """
+
+    component = {"type": "library", "name": name}
+    purl = f"pkg:generic/{quote(name, safe='')}"
+    if version:
+        component["version"] = version
+        purl += f"@{quote(version, safe='')}"
+    return {"bom-ref": purl, **component, "purl": purl}
+
+
+def _native_components(report: ET.Element) -> list[dict[str, str]]:
+    """
+    List the Python runtime and native libraries outside packages.
+
+    Homebrew libraries are named by formula and version, others by file
+    name. Libraries inside the compiling runtime belong to its entry.
+
+    :param report: Nuitka compilation report.
+    :type report: xml.etree.ElementTree.Element
+    :return: Generic CycloneDX components.
+    :rtype: list[dict[str, str]]
+    :raises RuntimeError: The report lacks the Python runtime version.
+    """
+
+    python = report.find("python")
+    version = None if python is None else python.get("python_version")
+    if not version:
+        raise RuntimeError("Missing compiled Python runtime report")
+    components = [_generic_component("python", version)]
+    runtime = Path(sys.base_prefix).resolve()
+    for library in report.iter("included_dll"):
+        source = library.get("source_path", "")
+        if library.get("ignored") != "no" or not source.startswith("/"):
+            continue
+        path = Path(source).resolve()
+        if path.is_relative_to(runtime):
+            continue
+        cellar = re.search(r"/Cellar/([^/]+)/([^/]+)/", path.as_posix())
+        components.append(
+            _generic_component(cellar[1], cellar[2])
+            if cellar
+            else _generic_component(path.name, None)
+        )
+    return components
+
+
+def _binary_components(
+    root: Path, bundle: Path, destination: Path
+) -> tuple[list[dict[str, str]], list[JSONObject]]:
+    """
+    Detect versioned native binaries with Syft's classifiers.
+
+    :param root: App source root containing the Syft configuration.
+    :type root: pathlib.Path
+    :param bundle: Finished signed bundle.
+    :type bundle: pathlib.Path
+    :param destination: Temporary Syft inventory path.
+    :type destination: pathlib.Path
+    :return: Package components and Syft tool entries.
+    :rtype: tuple[list[dict[str, str]], list[JSONObject]]
+    :raises RuntimeError: Syft emits an invalid inventory.
+    """
+
+    run(
+        [
+            "syft",
+            "scan",
+            f"dir:{bundle}",
+            "--config",
+            str(root / "scripts/analysis/syft.yml"),
+            "--output",
+            f"cyclonedx-json={destination}",
+            "--quiet",
+        ],
+        root,
+        overrides={
+            "SYFT_CHECK_FOR_APP_UPDATE": "false",
+            "SYFT_ENRICH": "",
+            "SYFT_PYTHON_SEARCH_REMOTE_LICENSES": "false",
+        },
+    )
+    inventory = json_object(json.loads(destination.read_text()))
+    if inventory.get("bomFormat") != "CycloneDX":
+        raise RuntimeError("Invalid Syft app inventory")
+    components: list[dict[str, str]] = []
+    for value in json_array(inventory.get("components", [])):
+        component = json_object(value)
+        kind = json_string(component["type"])
+        purl = component.get("purl")
+        if kind == "file" or purl is None:
+            continue
+        package = json_string(purl)
+        if not package:
+            continue
+        entry = {
+            "bom-ref": package,
+            "purl": package,
+            "type": kind,
+            "name": json_string(component["name"]),
+        }
+        if "version" in component:
+            entry["version"] = json_string(component["version"])
+        components.append(entry)
+    metadata = json_object(inventory["metadata"])
+    tools = json_object(metadata["tools"])
+    return components, [
+        json_object(tool) for tool in json_array(tools["components"])
+    ]
+
+
+def _trivy_inventory(root: Path, source: Path, output: Path) -> JSONObject:
+    """
+    Inventory installed Python metadata and Cargo lockfiles with Trivy.
+
+    :param root: Working directory for the scanner.
+    :type root: pathlib.Path
+    :param source: Staged metadata directory.
+    :type source: pathlib.Path
+    :param output: Temporary inventory path.
+    :type output: pathlib.Path
+    :return: Decoded CycloneDX inventory.
+    :rtype: JSONObject
+    :raises RuntimeError: Trivy emits an invalid or empty inventory.
+    """
+
+    run(
+        [
+            "trivy",
+            "rootfs",
+            "--format",
+            "cyclonedx",
+            "--output",
+            str(output),
+            "--skip-version-check",
+            "--disable-telemetry",
+            "--quiet",
+            str(source),
+        ],
+        root,
+        quiet=True,
+    )
+    inventory = json_object(json.loads(output.read_text()))
+    if inventory.get("bomFormat") != "CycloneDX" or not inventory.get(
+        "components"
+    ):
+        raise RuntimeError("Invalid or empty Trivy inventory")
+    for value in json_array(inventory["components"]):
+        component = json_object(value)
+        if "purl" in component:
+            json_string(component["purl"])
+    return inventory
+
+
+def _extend_inventory(
+    inventory: JSONObject,
+    components: list[dict[str, str]],
+    tools: list[JSONObject],
+) -> None:
+    """
+    Attach additional components to the inventory's root component.
+
+    :param inventory: Decoded Trivy inventory to modify.
+    :type inventory: JSONObject
+    :param components: Components to add once per package URL.
+    :type components: list[dict[str, str]]
+    :param tools: Additional generating tools.
+    :type tools: list[JSONObject]
+    :return: None.
+    :rtype: None
+    :raises RuntimeError: The inventory has no root dependency entry.
+    """
+
+    metadata = json_object(inventory["metadata"])
+    reference = json_string(json_object(metadata["component"])["bom-ref"])
+    dependencies = json_array(inventory.setdefault("dependencies", []))
+    graph: list[JSONValue] | None = None
+    for value in dependencies:
+        entry = json_object(value)
+        dependency = json_string(entry["ref"])
+        targets = json_array(entry.get("dependsOn", []))
+        for target in targets:
+            json_string(target)
+        if dependency == reference:
+            entry["dependsOn"] = targets
+            graph = targets
+    if graph is None:
+        raise RuntimeError("Missing Trivy inventory root")
+    tool_entries = json_array(json_object(metadata["tools"])["components"])
+    for tool in tool_entries:
+        json_object(tool)
+    tool_entries.extend(tools)
+    packages = json_array(inventory["components"])
+    present = {
+        json_string(json_object(component)["purl"])
+        for component in packages
+        if "purl" in json_object(component)
+    }
+    for component in components:
+        if component["purl"] in present:
+            continue
+        present.add(component["purl"])
+        packages.append(dict(component))
+        dependencies.append({"ref": component["bom-ref"], "dependsOn": []})
+        graph.append(component["bom-ref"])
+
+
 def write_sboms(
     root: Path,
     helper_root: Path,
@@ -586,9 +974,14 @@ def write_sboms(
     output: Path,
     machine: str,
     version: str,
-) -> None:
+) -> Path:
     """
-    Inventory runtime build inputs and detectable app components.
+    Inventory runtime build inputs and the compiled app's components.
+
+    Trivy generates both inventories, so its own scans evaluate them.
+    The app inventory takes Python distributions from the Nuitka report
+    beside the bundle and adds Syft-detected binaries, the Python
+    runtime and other native libraries as generic components.
 
     :param root: App source root and installed runtime environment.
     :type root: pathlib.Path
@@ -602,43 +995,38 @@ def write_sboms(
     :type machine: str
     :param version: Release version.
     :type version: str
-    :return: None.
-    :rtype: None
-    :raises RuntimeError: Syft is missing or emits an invalid inventory.
+    :return: Path of the app inventory.
+    :rtype: pathlib.Path
+    :raises RuntimeError: A tool is missing or an inventory is invalid.
     """
 
-    if shutil.which("syft") is None:
-        raise RuntimeError("Missing analysis tool: syft")
+    for tool in ("trivy", "syft"):
+        if shutil.which(tool) is None:
+            raise RuntimeError(f"Missing analysis tool: {tool}")
+    report = ET.parse(  # noqa: S314 -- Build-generated report only.
+        bundle.with_name("compilation-report.xml")
+    ).getroot()
     with tempfile.TemporaryDirectory(prefix="swiftguard-sbom-") as directory:
-        inputs = Path(directory)
+        base = Path(directory)
+        inputs, app = base / "inputs", base / "app"
+        inputs.mkdir()
+        app.mkdir()
         _runtime_metadata(root, inputs)
         shutil.copy2(helper_root / "Cargo.lock", inputs / "Cargo.lock")
-        for label, source in (("inputs", inputs), ("app", bundle)):
-            destination = output / f"sbom-{label}-{machine}.cdx.json"
-            run(
-                [
-                    "syft",
-                    "scan",
-                    f"dir:{source}",
-                    "--config",
-                    str(root / "scripts/analysis/syft.yml"),
-                    "--source-name",
-                    f"swiftGuard-{label}-{machine}",
-                    "--source-version",
-                    version,
-                    "--output",
-                    f"cyclonedx-json={destination}",
-                    "--quiet",
-                ],
-                root,
-                overrides={
-                    "SYFT_CHECK_FOR_APP_UPDATE": "false",
-                    "SYFT_ENRICH": "",
-                    "SYFT_PYTHON_SEARCH_REMOTE_LICENSES": "false",
-                },
+        _bundled_distributions(report, app)
+        binaries, tools = _binary_components(
+            root, bundle, base / "syft.cdx.json"
+        )
+        for label, source, components, sources in (
+            ("inputs", inputs, [], []),
+            ("app", app, binaries + _native_components(report), tools),
+        ):
+            inventory = _trivy_inventory(root, source, base / "trivy.json")
+            metadata = json_object(inventory["metadata"])
+            json_object(metadata["component"]).update(
+                name=f"swiftGuard-{label}-{machine}", version=version
             )
-            inventory = json.loads(destination.read_text())
-            if inventory.get("bomFormat") != "CycloneDX" or (
-                label == "inputs" and not inventory.get("components")
-            ):
-                raise RuntimeError("Invalid or empty Syft input inventory")
+            _extend_inventory(inventory, components, sources)
+            destination = output / f"sbom-{label}-{machine}.cdx.json"
+            destination.write_text(json.dumps(inventory, indent=2) + "\n")
+    return output / f"sbom-app-{machine}.cdx.json"

@@ -11,8 +11,7 @@ A private `QLockFile` in the rDNS data directory permits only one instance per
 user, shared by normal and developer launches. Another instance or a failed
 lock check stops startup before settings, monitoring and rotating logs open.
 There is no process-name matching and no age-based takeover of a live lock.
-This coordinates redesigned instances; the old application does not honor
-this lock and must not run alongside the new version.
+The lock coordinates swiftGuard instances belonging to the same user.
 
 An asynchronous, three-second `/usr/bin/fdesetup isactive` query checks
 FileVault without requesting privileges or modifying encryption. Disabled or
@@ -74,6 +73,11 @@ additionally mirrors the selected records to stderr. Appearance is selected in
 Settings; history paths are managed by the app. Screenshot capture remains an
 internal test utility, not a launch option.
 
+On a first configuration, macOS Increase Contrast selects the High contrast
+appearance. Existing choices are not replaced. High contrast follows the
+system light or dark color scheme. Command-comma opens Settings while the
+swiftGuard window is visible and the app is active; it is not a global hotkey.
+
 A packaged `.app` can receive its supported arguments through its executable or
 Launch Services, for example:
 
@@ -126,7 +130,7 @@ all sensors before evaluating a valid observation from an individual sensor.
 USB monitoring uses the recursive extraction in `core/protection/monitor.py`
 and runs the fixed
 `/usr/sbin/system_profiler SPUSBDataType -xml -detailLevel full` command through
-asynchronous `QProcess`, without importing legacy globals or starting managers.
+asynchronous `QProcess`.
 The app registers IOKit first-match and termination notifications before the
 initial snapshot, drains both iterators and keeps their callbacks on the Cocoa
 event loop. Each registry change requests a fresh profiler snapshot. Events
@@ -305,8 +309,7 @@ response. These are observation-based, spoofable identity matches, not a guarant
 of theft detection or immediate notification.
 
 Existing USB approvals also follow the device across
-ports. Old application
-approvals are not imported. WLAN approvals use the visible exact SSID;
+ports. WLAN approvals use the visible exact SSID;
 they are not cryptographic network authentication.
 
 ### First setup and restart behavior
@@ -363,8 +366,6 @@ The redundant **Sleep** selection has been removed. Existing saved Sleep
 selections are normalized to **Hibernate** with a migration warning; the helper's
 existing `HIBERNATE` command uses `pmset sleepnow`, not a guaranteed disk-only
 hibernation mode. Historical incident snapshots retain their original labels.
-Do not import the old application initializer: it starts multiple managers,
-modifies settings and performs setup during construction.
 
 ## GitHub release checks
 
@@ -448,17 +449,17 @@ record a successful defusal. An already defused banner needs no second challenge
 The independent `require_access_auth` preference combines authentication when
 opening from the menu bar and when quitting (off by default, including older
 configurations without this field). The defusal opt-in also requires native
-authentication to pause future monitoring. Denial or cancellation leaves
+authentication to pause future monitoring and to disable sensor monitoring.
+Denial or cancellation leaves the sensor state unchanged and leaves
 protection armed; a successful pause leaves an existing countdown running.
-Resuming in the main window does not require this authentication.
+Resuming in the main window and enabling sensors do not require this authentication.
 The pause is saved in encrypted settings and restored on the next launch.
 Global shortcut authorization is described below. When `touch_id` is
 enabled for either authentication option, macOS
 LocalAuthentication offers native device-owner authentication with password
 fallback. With Touch ID disabled, an in-memory Security access control requires
 the system password; no Keychain item is created and no password is handled by
-Python. Old application password hashes are not imported or used as an
-alternative authentication method.
+Python.
 
 The Qt event loop and countdown continue while the system prompt is pending.
 The window cluster does not dismiss on focus loss/outside clicks during the
@@ -539,29 +540,30 @@ See the [helper and incident reference](HELPER-REFERENCE.md) for dispatch, authe
 The active file is
 `~/Library/Application Support/dev.lennolium.swiftguard/settings/swiftguard.enc`.
 It is shared by normal/developer launches, separately from their histories.
-The app reads only its current versioned `Redesign` settings schema. It does not
-search for, import or migrate the old application's configuration or approvals.
+The app reads only its current versioned `Redesign` settings schema.
 A fresh installation starts with defaults: alarm email and defusal
 authentication are off, and countdown sound is on. `Preferences` in
 `core/storage/preferences.py` defines editable defaults; its `rule` uses
-`Rule` in `core/protection/model.py` for reaction defaults. Existing
-authenticated settings are not migrated to these new choices.
-The first saved change creates
-encrypted settings. Old-only schemas and malformed settings fail explicitly,
+`Rule` in `core/protection/model.py` for reaction defaults.
+The first start writes these defaults as
+encrypted settings before the event history opens, because both use the same
+Keychain root. Old-only schemas and malformed settings fail explicitly,
 rather than being silently overwritten or interpreted as defaults.
 
 The configuration Keychain entries remain:
 `swiftGuard-key` and `swiftGuard-hash`, account `swiftguard@lennolium.dev`.
 Existing encryption keys are never rotated automatically. A fresh key is created
-only when both settings and configuration Keychain entries are absent. An old
-installation's remaining keys therefore require an explicit reset before the
-new app can start fresh. The former development path
-`~/Library/Application Support/swiftGuard/settings/swiftguard.enc` is no longer
-read or automatically moved. Reset it explicitly before starting fresh at the
-new path; existing Keychain entries intentionally block silent regeneration.
-Earlier development history and logs are also left in place, not automatically
-moved or deleted. Helper communication
-keys are not read or changed. Do not run old and new apps concurrently.
+only when both settings and configuration Keychain entries are absent.
+Before storing it, the first start writes a pending value to `swiftGuard-hash`
+that is derived from the new key. If the app stops before the settings and
+their real checksum are stored, the next start finds this value, checks it
+against the stored key and finishes the first start with the same key; an
+existing settings file must then decrypt with that key. If the key itself
+was not stored yet, the first start begins again with a new key. No further
+Keychain entry is involved. A pending value that does not match the stored key, and
+any other Keychain entries without the configuration, intentionally block
+silent regeneration and require an explicit reset. Helper communication keys
+are not read or changed.
 
 Startup and commits verify both Keychain state and ciphertext. A separate
 read-only worker checks the authoritative configuration every ten seconds
@@ -609,9 +611,8 @@ unknown requests remain visible. Neither file contents nor keys/hashes are shown
 
 The Keychain BLAKE2 anchor authenticates the encrypted settings file; it does
 not verify application code. Source launches have no runtime code integrity
-check. The legacy JSON-manifest/release-hash design is not being
-copied as a security boundary: if both verifier and manifest ship inside the
-same mutable app, a local modifier can replace or bypass both. Production uses
+check. If both verifier and manifest ship inside the same mutable app, a local
+modifier can replace or bypass both. Production uses
 root-protected installation paths and mutual kernel-bound signature checks
 pinned to exact certificate-signed build CDHashes. This intentionally needs no Developer ID,
 Team ID, provisioning profile or notarization. It does not provide Apple's
@@ -619,7 +620,27 @@ publisher identity or protect against an administrator replacing the root trust
 boundary; unsigned PKG downloads still need a trustworthy distribution channel.
 
 Application logs are written to `~/Library/Logs/dev.lennolium.swiftguard/`
-as a private rotating `swiftguard.log` (2 MiB, five backups, UTC timestamps).
+as a private rotating `swiftguard.log` (2 MiB, five backups, UTC timestamps,
+thread names). Rotated backups are forced to mode `0600` at startup. Each
+start records version, build, macOS version, architecture, Python and Qt
+versions. Unhandled Python exceptions are logged with source locations only;
+the exception text stays in the reviewable crash report. Python warnings and
+Qt diagnostics are routed into the same log instead of an unread stderr.
+Native crashes such as segmentation faults write the Python stacks of all
+threads to the private `faults.log` in the same directory. Each launch appends
+a session line with UTC time and PID, and the file is truncated at startup
+once it exceeds 256 KiB. The helper writes to the macOS unified log instead;
+see its README.
+Native C-stack collection is disabled. If macOS still refuses fault-handler
+registration with `EPERM`, startup continues with an explicit warning in
+`swiftguard.log` and a failure marker in `faults.log`. Native-crash Python
+stacks are unavailable in that session; application logging and catchable
+Python exception reporting remain active. Other setup failures still stop
+startup rather than bypassing file-permission checks.
+Early startup I/O failures record the exception class, errno and stack
+locations in the application log and stderr, without exception text or
+local values. If the log itself cannot be opened, stderr remains the
+diagnostic channel. Session markers alone in `faults.log` are not crashes.
 Application data uses Qt's `GenericDataLocation` plus the stable identifier
 `dev.lennolium.swiftguard`; the visible app name remains `swiftGuard`.
 On macOS logs use the separate `Library/Logs` directory. No cache is currently
@@ -650,8 +671,7 @@ separate correlated local-response logs carry the execution status and sanitized
 reason. SMTP queueing/acceptance is not final delivery.
 Captured photos, device/network identities and SMTP secrets are not logged.
 
-The development migration command has been removed. To discard an old
-installation's settings, quit **all** swiftGuard instances and preview the
+To discard the application's settings, quit **all** swiftGuard instances and preview the
 manual reset:
 
 ```bash
@@ -930,8 +950,7 @@ explicit error, not a reason to modify the system Python installation.
 Consent still requires the user's approval; build validation never takes a photo
 or requests location access.
 
-The old SMTP approach is adapted using the standard-library `smtplib` and
-`EmailMessage`, without importing legacy globals. SSL/TLS and STARTTLS use system
+SMTP uses the standard-library `smtplib` and `EmailMessage`. SSL/TLS and STARTTLS use system
 certificate and hostname verification. STARTTLS failure never falls back to
 plaintext. Explicitly selected unencrypted SMTP sends credentials and mail in
 plaintext, including to remote servers; the settings page warns of this risk.
@@ -1056,20 +1075,30 @@ The parentless history signal bridge is retained while its worker is running.
 After the worker stops, queued retirement deletes the bridge on its Qt owner
 thread rather than leaving native destruction to Python GC on a worker.
 The database contains device/network identities and event snapshots, but no SMTP
-passwords. Local file permissions restrict access; it is not encrypted or
-tamper-proof, and it does not provide production-helper evidence guarantees.
-It is never used to reconstruct or grant device approvals; only authenticated
-configuration is authoritative for authorization.
+passwords. Persistent databases use SQLCipher-compatible AES-256-CBC page
+encryption with HMAC-SHA-512 page authentication through `apsw-sqlite3mc`.
+Purpose-separated HKDF-SHA-256 keys for configuration and history are derived
+from the existing Keychain root; no additional Keychain item is created. The
+binding keeps SQLite temporary storage in memory and encrypts rollback journals.
+Page authentication detects modified or corrupted pages when they are read; it
+does not prevent deletion, replay of an older valid database, or establish
+independent audit evidence. The periodic configuration hash monitor does not
+cover the database. History is never used to reconstruct or grant device
+approvals; only authenticated configuration is authoritative for authorization.
 SQLite uses a local file, not a remotely authenticated database connection.
 The database and existing journal files must be private `0600`, owned by the
 user, regular and singly linked, in a private owned directory. An unsafe file is
 rejected rather than chmodded. On macOS, SQLite opens relative to the parent
 directory's volume/file ID; directory changes during the open invalidate the
-connection before SQL runs. The writer must reopen the startup file identity.
-Processes running as the same user and administrators can
-still alter or delete it. Encryption alone would not prove authenticity; stronger
-evidence requires a trusted writer and authenticated records, with an independent
-anchor or remote copy to detect deletion/rollback.
+connection before SQL runs. A rollback journal left by an interrupted write is
+restored and removed before this directory watch starts; journal pages that do
+not authenticate with the history key stop the open. The writer must reopen the
+startup file identity.
+Processes running as the same user and administrators can still alter or delete
+the files. Page HMACs authenticate content when read, not its freshness or
+completeness. Detecting deletion or rollback requires independent trusted state
+or a remote copy. The [whitepaper's storage-key diagram](../../WHITEPAPER.md#storage-keys-and-database-access)
+documents the root, derivation labels and separation from helper signing.
 
 The UI initially materializes 100 newest matching rows and loads additional
 batches while scrolling. Search covers all retained events, including unloaded

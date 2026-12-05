@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.39"
-__date__ = "2026-12-01"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
@@ -88,7 +88,8 @@ class Preferences:
     :type appearance: str
     :param language: Language mode.
     :type language: str
-    :param require_auth: Require native authentication for defusal.
+    :param require_auth: Authenticate defusal, pause and sensor
+        deactivation.
     :type require_auth: bool
     :param require_access_auth: Authenticate app opening and exit.
     :type require_access_auth: bool
