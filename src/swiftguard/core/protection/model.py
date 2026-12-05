@@ -1479,8 +1479,9 @@ class ProtectionModel(QObject):
 
     def set_sensor(self, sensor: str, enabled: bool) -> None:
         """
-        Update a known sensor and record the change only when its state
-        differs.
+        Apply an authorized sensor state and record actual changes.
+
+        User-facing requests must use ``request_sensor_change``.
 
         :param sensor: Existing sensor identity.
         :type sensor: str

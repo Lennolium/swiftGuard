@@ -146,6 +146,68 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(sensor.isChecked(), not original)
         self.assertEqual(self.store.preferences.sensors["USB"], not original)
 
+    def test_sensor_deactivation_never_reuses_critical_settings_access(
+        self,
+    ) -> None:
+        """
+        Require fresh sensor challenges even during settings access.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                require_access_auth=False,
+                require_critical_auth=True,
+                sensors=dict.fromkeys(self.store.preferences.sensors, True),
+                armed=True,
+                setup_completed=True,
+            )
+        )
+        window = self.window()
+        self.assertTrue(window.model.armed)
+        previous = window.model.rule.grace_seconds
+        window.grace_ring.setValue(15 if previous != 15 else 20)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.preferences.critical_changes_allowed())
+
+        for name, control in window.sensor_controls.items():
+            with self.subTest(sensor=name):
+                self.authentication_request.reset_mock()
+                control.click()
+                self.authentication_request.assert_called_once()
+                self.assertTrue(window.model.incidents.authentication_pending)
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                self.assertTrue(self.store.preferences.sensors[name])
+                token = self.authentication_request.call_args.args[0]
+                window.model.authentication.completed.emit(token, False)
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                self.assertTrue(self.store.preferences.sensors[name])
+
+                self.authentication_request.reset_mock()
+                control.click()
+                self.authentication_request.assert_called_once()
+                token = self.authentication_request.call_args.args[0]
+                window.model.authentication.completed.emit(token, True)
+                self.assertFalse(window.model.sensors[name])
+                self.assertFalse(control.isChecked())
+                self.assertFalse(self.store.preferences.sensors[name])
+                self.assertTrue(window.model.armed)
+                self.assertTrue(window.preferences.critical_changes_allowed())
+
+                self.authentication_request.reset_mock()
+                control.click()
+                self.authentication_request.assert_not_called()
+                self.assertTrue(window.model.sensors[name])
+                self.assertTrue(control.isChecked())
+                self.assertTrue(self.store.preferences.sensors[name])
+
     def test_critical_response_edits_share_authenticated_access(
         self,
     ) -> None:
