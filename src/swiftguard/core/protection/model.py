@@ -369,6 +369,7 @@ class ProtectionModel(QObject):
         self.authentication = AuthenticationService(self)
         self.require_auth = False
         self.require_access_auth = False
+        self.require_critical_auth = False
         self.touch_id = False
         self.configuration_error = ""
         self.history_error = ""
@@ -1705,6 +1706,9 @@ class ProtectionModel(QObject):
             ),
             "require_access_auth": QT_TRANSLATE_NOOP(
                 "swiftGuard", "Authentication to open or quit"
+            ),
+            "require_critical_auth": QT_TRANSLATE_NOOP(
+                "swiftGuard", "Authentication for critical settings"
             ),
             "touch_id": QT_TRANSLATE_NOOP("swiftGuard", "Touch ID"),
         }

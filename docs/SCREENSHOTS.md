@@ -59,15 +59,3 @@ Configure the local response, countdown and optional email or file-shredding act
 </picture>
 
 The original alarm stays red; the newer green entry records its defusal.
-
-## For developers
-
-The images are generated from the editor's full-resolution exports. Run this
-from the repository root:
-
-```sh
-src/swiftguard/.venv-python315/bin/python src/swiftguard/scripts/readme_screenshots.py /path/to/exports
-```
-
-Embedded app windows are captured at four times their logical resolution and
-downsampled during composition instead of being enlarged from smaller captures.

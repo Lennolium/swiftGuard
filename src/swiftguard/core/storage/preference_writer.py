@@ -41,6 +41,7 @@ AUDITED_FIELDS = frozenset(
         "shred_force",
         "require_auth",
         "require_access_auth",
+        "require_critical_auth",
         "touch_id",
     }
 )
@@ -55,6 +56,7 @@ class PreferenceChanges(TypedDict, total=False):
     language: str
     require_auth: bool
     require_access_auth: bool
+    require_critical_auth: bool
     touch_id: bool
     countdown_sound: bool
     countdown_volume: int | None

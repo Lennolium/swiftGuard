@@ -93,6 +93,8 @@ class Preferences:
     :type require_auth: bool
     :param require_access_auth: Authenticate app opening and exit.
     :type require_access_auth: bool
+    :param require_critical_auth: Protect response and device edits.
+    :type require_critical_auth: bool
     :param touch_id: Allow biometrics when available.
     :type touch_id: bool
     :param countdown_sound: Enable optional escalating countdown audio.
@@ -135,6 +137,7 @@ class Preferences:
     language: str = "system"
     require_auth: bool = False
     require_access_auth: bool = False
+    require_critical_auth: bool = False
     touch_id: bool = False
     countdown_sound: bool = True
     countdown_volume: int | None = None
@@ -492,6 +495,7 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         language=string(new["language"]),
         require_auth=boolean(new["require_auth"]),
         require_access_auth=boolean(new.get("require_access_auth", False)),
+        require_critical_auth=boolean(new.get("require_critical_auth", False)),
         touch_id=boolean(new["touch_id"]),
         countdown_sound=boolean(new.get("countdown_sound", False)),
         countdown_volume=volume,
@@ -544,6 +548,7 @@ def encode_preferences(preferences: Preferences) -> dict[str, object]:
         "language": preferences.language,
         "require_auth": preferences.require_auth,
         "require_access_auth": preferences.require_access_auth,
+        "require_critical_auth": preferences.require_critical_auth,
         "touch_id": preferences.touch_id,
         "countdown_sound": preferences.countdown_sound,
         "countdown_volume": countdown_volume(preferences.countdown_volume),

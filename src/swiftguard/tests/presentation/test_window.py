@@ -3474,7 +3474,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertEqual(submit.call_args_list[0].args[0], "connection")
         self.assertEqual(submit.call_args_list[1].args[0], "test")
         self.assertEqual(len(s.model.events), count)
-        self.assertIn("not tested", s.email_validation.text())
+        self.assertEqual(s.email_validation.text(), "Fields complete.")
         s.email_recipients.setText("one@example.com; invalid")
         self.assertFalse(s.email_configured)
         self.assertTrue(s.email_status.isHidden())
