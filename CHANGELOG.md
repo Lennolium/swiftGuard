@@ -28,6 +28,10 @@ Build `2026.40`.
 - App startup diagnostics, Qt and Python warning capture, thread names and
   private native-crash stack logs. Helper diagnostics include build identity,
   service shutdown and panic locations without panic payloads.
+- Optional authentication for critical settings: incident responses, file
+  shredding and its selection, device approvals and dead-man switches. One
+  successful challenge grants access for up to two minutes; hiding the
+  window or switching to another application ends it earlier.
 
 ### Changed
 
@@ -37,6 +41,7 @@ Build `2026.40`.
 - Group identical remembered devices in the UI and allow removal of
   disconnected devices while retaining approvals and dead-man switches.
 - Use consistent back buttons across subwindows.
+- Shorten the complete email status to "Fields complete".
 
 ### Fixed
 
@@ -46,6 +51,9 @@ Build `2026.40`.
   second due to floating-point rounding.
 - Enforce explicit types and validate scanner report fields in build and
   installer tooling.
+- Continue startup when macOS denies native fault-handler registration
+  (`EPERM`). The normal app log records a warning; native crash stacks are
+  unavailable in that case. Other fault-log errors remain fatal.
 
 ### Security
 
@@ -59,6 +67,11 @@ Build `2026.40`.
 - Keep shredding scoped to selected paths, with current directory contents
   evaluated at execution time under the existing safety and resource limits.
 - Restrict existing rotated app logs to owner-only permissions at startup.
+- Display Wi-Fi network names in the devices view as plain text, so
+  crafted SSIDs cannot inject rich-text markup.
+- Keep sensor deactivation, defusal, pausing, opening and quitting on
+  separate fresh authentication; critical-settings access does not cover
+  them.
 
 ### Known limitations
 
