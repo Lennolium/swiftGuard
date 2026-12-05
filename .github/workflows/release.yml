@@ -66,15 +66,21 @@ jobs:
           allow-prereleases: true
       - name: Install build dependencies
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           brew install gnupg trivy pmd gitleaks syft
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked
           python -m venv src/swiftguard/.venv-python315
-          src/swiftguard/.venv-python315/bin/python -m pip install -r src/swiftguard/requirements-build.txt
-          python -m venv src/swiftguard/.venv-analysis
-          src/swiftguard/.venv-analysis/bin/python -m pip install -r src/swiftguard/requirements-analysis.txt
+          src/swiftguard/.venv-python315/bin/python -m pip install -r src/swiftguard/requirements-build.txt -r src/swiftguard/requirements-dev.txt
+          # Source analysis is architecture-independent and Pyre has no
+          # Intel macOS wheel; it runs once in the ARM job.
+          if test "$ARCH" = arm64; then
+            python -m venv src/swiftguard/.venv-analysis
+            src/swiftguard/.venv-analysis/bin/python -m pip install -r src/swiftguard/requirements-analysis.txt
+          fi
       - name: Check Python formatting, lint and types
         working-directory: src/swiftguard
         run: |
@@ -121,12 +127,17 @@ jobs:
       - name: Build, test and sign
         shell: bash
         env:
+          ARCH: ${{ matrix.arch }}
           BUILD_ARCH: ${{ matrix.flag }}
         run: |
           set -euo pipefail
           llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
           export LLVM_COV="$llvm_bin/llvm-cov" LLVM_PROFDATA="$llvm_bin/llvm-profdata"
-          ./build.command --verbose --no-format --use-existing-metadata --version "$VERSION" "$BUILD_ARCH"
+          build_args=(--verbose --no-format --use-existing-metadata --version "$VERSION" "$BUILD_ARCH")
+          if test "$ARCH" = x86_64; then
+            build_args+=(--skip-source-analysis)
+          fi
+          ./build.command "${build_args[@]}"
       - name: Stage verified package and signature
         shell: bash
         env:
