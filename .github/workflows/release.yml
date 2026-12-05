@@ -94,6 +94,7 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Import signing identities into isolated runner storage
         shell: bash
+        timeout-minutes: 10
         env:
           SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
           SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
@@ -121,7 +122,10 @@ jobs:
           security find-certificate -c "Lennart Haack (swiftGuard Code Signing)" -p "$KEYCHAIN" > "$RUNNER_TEMP/signing-cert.pem"
           certificate_fingerprint="$(openssl x509 -in "$RUNNER_TEMP/signing-cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')"
           test "$certificate_fingerprint" = "C41DC4BFFC8BBF82286BAD901F5692E654623660"
-          security add-trusted-cert -r trustRoot -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
+          # User-domain trust changes require an interactive authorization
+          # dialog; the ephemeral runner trusts the pinned certificate for
+          # code signing only in its admin domain.
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
           security list-keychains -d user -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc"
       - name: Build, test and sign
@@ -157,6 +161,9 @@ jobs:
         if: always()
         shell: bash
         run: |
+          if test -f "$RUNNER_TEMP/signing-cert.pem"; then
+            sudo security remove-trusted-cert -d "$RUNNER_TEMP/signing-cert.pem" 2>/dev/null || true
+          fi
           security delete-keychain "$KEYCHAIN" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc" "$RUNNER_TEMP/gpg-passphrase" "$RUNNER_TEMP/signing-cert.pem"
           if test -d "$GNUPGHOME"; then gpgconf --kill all || true; fi
