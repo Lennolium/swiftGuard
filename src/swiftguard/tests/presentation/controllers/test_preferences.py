@@ -24,14 +24,22 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSignalBlocker, Qt
+from PySide6.QtGui import QHideEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
-from core.protection.model import Event, Rule
-from core.storage.preferences import SMTP_FIELDS
+from core.protection.incident import Incident, ResponseRequest
+from core.protection.model import Device, DeviceIdentity, Event, Rule
+from core.protection.responses import ResponseResult
+from core.storage.preferences import (
+    SMTP_FIELDS,
+    decode_preferences,
+    encode_preferences,
+)
 from core.storage.settings import ConfigurationStore
 from presentation.pages.settings import email_fields, smtp_text_fields
+from presentation.pages.shredding import permissions_received, save_selection
 from presentation.window import SwiftGuardWindow
 from tests.core.storage.test_settings import MemoryPasswords
 
@@ -137,6 +145,481 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(window.model.sensors["USB"], not original)
         self.assertEqual(sensor.isChecked(), not original)
         self.assertEqual(self.store.preferences.sensors["USB"], not original)
+
+    def test_critical_response_edits_share_authenticated_access(
+        self,
+    ) -> None:
+        """
+        Restore pending edits and reject denied or stale authorization.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        previous = window.model.rule
+        requested = 15 if previous.grace_seconds != 15 else 20
+        window.grace_ring.setValue(requested)
+        self.assertEqual(window.model.rule, previous)
+        self.assertEqual(window.grace_ring.value, previous.grace_seconds)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token + 1, True)
+        self.assertEqual(window.model.rule, previous)
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertEqual(window.model.rule, previous)
+        window.grace_ring.setValue(requested)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.rule.grace_seconds, requested)
+        self.assertEqual(window.grace_ring.value, requested)
+        count = self.authentication_request.call_count
+        window.rule_email.click()
+        self.assertEqual(self.authentication_request.call_count, count)
+        self.assertTrue(window.model.rule.email)
+        window.preferences.revoke_critical_access()
+        window.rule_email.click()
+        self.assertEqual(self.authentication_request.call_count, count + 1)
+        token = self.authentication_request.call_args.args[0]
+        window.model.save_rule(grace_seconds=requested + 1)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.model.rule.email)
+
+    def test_critical_audio_edits_and_policy_opt_out_are_guarded(
+        self,
+    ) -> None:
+        """
+        Gate audio changes and disabling the critical-settings policy.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.countdown_sound.setChecked(True)
+        self.assertFalse(window.countdown_sound.isChecked())
+        self.assertFalse(window.preferences.writer.preferences.countdown_sound)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.preferences.writer.preferences.countdown_sound)
+        window.countdown_volume.setCurrentIndex(
+            window.countdown_volume.findData(50)
+        )
+        self.assertEqual(
+            window.preferences.writer.preferences.countdown_volume, 50
+        )
+        window.require_critical_auth.setChecked(False)
+        self.assertTrue(window.require_critical_auth.isChecked())
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertTrue(window.preferences.critical_authentication_required())
+
+    def test_critical_action_and_webcam_changes_are_guarded(self) -> None:
+        """
+        Authenticate action and camera edits before permission requests.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_critical_auth=True,
+                rule=replace(self.store.preferences.rule, email=True),
+            )
+        )
+        window = self.window()
+        previous = window.model.rule.action
+        index = next(
+            index
+            for index in range(window.rule_action.count())
+            if window.rule_action.itemData(index) != previous
+        )
+        requested = window.rule_action.itemData(index)
+        window.rule_action.setCurrentIndex(index)
+        self.assertEqual(window.model.rule.action, previous)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.rule.action, requested)
+        window.preferences.revoke_critical_access()
+        with patch.object(
+            window.session.camera, "request_permission"
+        ) as permission:
+            window.rule_webcam.click()
+            self.assertFalse(window.model.rule.webcam)
+            permission.assert_not_called()
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token, True)
+            self.assertTrue(window.model.rule.webcam)
+            permission.assert_called_once()
+
+    def test_device_policy_changes_wait_for_authentication(self) -> None:
+        """
+        Gate approval and tether edits in both directions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        device = Device(
+            "Fixture device",
+            "USB",
+            "",
+            True,
+            DeviceIdentity(
+                "USB",
+                (
+                    ("name", "Fixture device"),
+                    ("vendor_id", "1234"),
+                    ("product_id", "5678"),
+                    ("serial_num", "fixture"),
+                    ("manufacturer", "Fixture"),
+                    ("location", "test-port"),
+                ),
+            ),
+        )
+        window.model.devices[device.name] = device
+        window.reveal_box("devices")
+        window.refresh_devices()
+        approval = window.trust_controls[device.name]
+        approval.click()
+        self.assertNotIn(device.name, window.model.trusted)
+        self.assertFalse(approval.isChecked())
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertIn(device.name, window.model.trusted)
+        window.preferences.revoke_critical_access()
+        approval.click()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertIn(device.name, window.model.trusted)
+        tether = window.dead_man_controls[device.name]
+        tether.click()
+        token = self.authentication_request.call_args.args[0]
+        self.assertNotIn(device.name, window.model.dead_man_switches)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertIn(device.name, window.model.dead_man_switches)
+        self.assertNotIn(device.name, window.model.trusted)
+        count = self.authentication_request.call_count
+        tether.click()
+        self.assertEqual(self.authentication_request.call_count, count)
+        self.assertNotIn(device.name, window.model.dead_man_switches)
+
+    def test_critical_access_has_fixed_sleep_inclusive_deadline(self) -> None:
+        """
+        Allow edits but require a new challenge at exactly 120 seconds.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        with patch(
+            "presentation.controllers.preferences.continuous_monotonic",
+            return_value=1000.0,
+        ) as clock:
+            window.grace_ring.setValue(30)
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token, True)
+            count = self.authentication_request.call_count
+            clock.return_value = 1119.999
+            QTest.mousePress(
+                window.grace_ring,
+                Qt.MouseButton.LeftButton,
+                pos=QPoint(87, 12),
+            )
+            for point in (QPointF(162, 87), QPointF(87, 162)):
+                QApplication.sendEvent(
+                    window.grace_ring,
+                    QMouseEvent(
+                        QEvent.Type.MouseMove,
+                        point,
+                        Qt.MouseButton.NoButton,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    ),
+                )
+            QTest.mouseRelease(window.grace_ring, Qt.MouseButton.LeftButton)
+            self.assertEqual(window.model.rule.grace_seconds, 60)
+            for seconds in (40, 60, 90, 120, 15):
+                window.grace_ring.setValue(seconds)
+                self.assertEqual(window.model.rule.grace_seconds, seconds)
+            window.rule_email.click()
+            self.assertTrue(window.model.rule.email)
+            self.assertEqual(self.authentication_request.call_count, count)
+            clock.return_value = 1120.0
+            window.grace_ring.setValue(45)
+            self.assertEqual(window.model.rule.grace_seconds, 15)
+            self.assertEqual(self.authentication_request.call_count, count + 1)
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token, False)
+            self.assertFalse(window.preferences.critical_changes_allowed())
+
+    def test_shredding_switches_and_panel_use_settings_access(self) -> None:
+        """
+        Guard both switches and panel entry, not individual path edits.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.rule_shred.click()
+        self.assertFalse(window.shred_enabled)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertFalse(window.shred_enabled)
+        window.rule_shred.click()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.shred_enabled)
+        window.preferences.revoke_critical_access()
+        window.rule_shred_force.click()
+        self.assertFalse(self.store.preferences.shred_force)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(self.store.preferences.shred_force)
+        count = self.authentication_request.call_count
+        window.rule_shred_force.click()
+        window.rule_shred.click()
+        self.assertFalse(self.store.preferences.shred_force)
+        self.assertFalse(window.shred_enabled)
+        self.assertEqual(self.authentication_request.call_count, count)
+        window.preferences.revoke_critical_access()
+        window.shred_settings.click()
+        self.assertFalse(window.boxes["shredding"].isVisible())
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(window.boxes["shredding"].isVisible())
+        count = self.authentication_request.call_count
+        paths = (str(self.path.parent / "fixture"),)
+        self.assertTrue(save_selection(window, enabled=False, paths=paths))
+        self.assertTrue(save_selection(window, enabled=False, paths=()))
+        self.assertEqual(self.authentication_request.call_count, count)
+        window.preferences._critical_timer.timeout.emit()
+        self.assertFalse(window.boxes["shredding"].isVisible())
+        self.assertFalse(save_selection(window, enabled=False, paths=paths))
+
+    def test_revoked_selection_check_cannot_apply_after_reauthentication(
+        self,
+    ) -> None:
+        """
+        Reject a helper reply from a retired settings session.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.shred_settings.click()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        window.shred_check_revision = window.shred_selection_revision
+        window.preferences.revoke_critical_access()
+        window.shred_settings.click()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        permissions_received(
+            window, (), (str(self.path.parent / "fixture"),), (), ""
+        )
+        self.assertEqual(window.shred_paths, ())
+
+    def test_confirmed_shredding_cleanup_does_not_require_ui_access(
+        self,
+    ) -> None:
+        """
+        Keep helper-confirmed cleanup independent of UI access.
+
+        :return: None.
+        :rtype: None
+        """
+
+        paths = ("/synthetic/first", "/synthetic/second")
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_critical_auth=True,
+                shred_enabled=True,
+                shred_paths=paths,
+            )
+        )
+        window = self.window()
+        stamp = datetime.now()
+        rule = Rule(action="Log only", email=False)
+        event = Event(stamp, "Fixture", "", "USB", "", rule=rule)
+        request = ResponseRequest(
+            Incident("shred-fixture", event, rule, True),
+            stamp,
+            shred_paths=paths,
+            shred_enabled=True,
+            live_test=True,
+        )
+        window.session.helper.shred_result.emit(
+            ResponseResult(
+                request,
+                "unknown",
+                "uncertain",
+                component="shred",
+                deleted_paths=(paths[0],),
+            )
+        )
+        self.assertEqual(window.shred_paths, paths[1:])
+        self.authentication_request.assert_not_called()
+        self.assertFalse(window.preferences.critical_changes_allowed())
+
+    def test_focus_loss_and_hiding_revoke_critical_access(self) -> None:
+        """
+        Keep panel navigation authorized, not another app or hidden UI.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.grace_ring.setValue(30)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        for active in (window, window.boxes["responses"]):
+            with patch.object(
+                QApplication, "activeWindow", return_value=active
+            ):
+                window.preferences.window_deactivated()
+                self.assertTrue(window.preferences.critical_changes_allowed())
+        dialog = QDialog(window.boxes["responses"])
+        self.addCleanup(dialog.deleteLater)
+        with patch.object(QApplication, "activeWindow", return_value=dialog):
+            window.preferences.window_deactivated()
+        self.assertTrue(window.preferences.critical_changes_allowed())
+        window.eventFilter(self.app, QEvent(QEvent.Type.ApplicationDeactivate))
+        self.assertFalse(window.preferences.critical_changes_allowed())
+        window.grace_ring.setValue(40)
+        token = self.authentication_request.call_args.args[0]
+        window.hideEvent(QHideEvent())
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.rule.grace_seconds, 30)
+        window.grace_ring.setValue(50)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        with patch.object(QApplication, "activeWindow", return_value=None):
+            window.preferences.window_deactivated()
+        self.assertFalse(window.preferences.critical_changes_allowed())
+
+    def test_native_prompt_does_not_cancel_critical_challenge(self) -> None:
+        """
+        Keep pending authorization alive during native prompt focus.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.grace_ring.setValue(30)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.active_changed.emit(True)
+        window.eventFilter(self.app, QEvent(QEvent.Type.ApplicationDeactivate))
+        with patch.object(QApplication, "activeWindow", return_value=None):
+            window.preferences.window_deactivated()
+        window.preferences.authentication.active_changed.emit(False)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.rule.grace_seconds, 30)
+        self.assertTrue(window.preferences.critical_changes_allowed())
+
+    def test_critical_authorization_is_cancelled_on_shutdown(self) -> None:
+        """
+        Never apply a late callback after stopping preferences.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        previous = window.model.rule
+        window.grace_ring.setValue(previous.grace_seconds + 1)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.stop()
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.model.rule, previous)
+
+    def test_critical_policy_is_persisted_and_restored(self) -> None:
+        """
+        Persist the new opt-in through encrypted configuration reloads.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        self.assertFalse(window.require_critical_auth.isChecked())
+        window.require_critical_auth.setChecked(True)
+        window.session.preferences.flush()
+        reloaded = ConfigurationStore(self.path, self.passwords)
+        self.assertTrue(reloaded.preferences.require_critical_auth)
+        self.assertTrue(window.preferences.critical_authentication_required())
+
+    def test_critical_policy_legacy_default_and_invalid_values(self) -> None:
+        """
+        Preserve legacy defaults and reject nonboolean policy values.
+
+        :return: None.
+        :rtype: None
+        """
+
+        document = encode_preferences(self.store.preferences)
+        document.pop("require_critical_auth")
+        self.assertFalse(
+            decode_preferences({"Redesign": document}).require_critical_auth
+        )
+        for invalid in (None, "true", 1, []):
+            with self.subTest(value=invalid):
+                document["require_critical_auth"] = invalid
+                with self.assertRaises((ValueError, TypeError)):
+                    decode_preferences({"Redesign": document})
 
     def test_sensor_activation_does_not_require_authentication(self) -> None:
         """

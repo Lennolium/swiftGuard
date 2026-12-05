@@ -1105,6 +1105,14 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Authenticate to open and quit swiftGuard</translation>
     </message>
     <message>
+        <source>Authenticate changes to critical settings</source>
+        <translation>Authenticate changes to critical settings</translation>
+    </message>
+    <message>
+        <source>Authentication for critical settings</source>
+        <translation>Authentication for critical settings</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="338"/>
         <source>Allow Touch ID</source>
         <translation>Allow Touch ID</translation>
@@ -1470,8 +1478,8 @@ and this sensor are active. Replaces approval.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="838"/>
-        <source>Fields complete · connection not tested.</source>
-        <translation>Fields complete · connection not tested.</translation>
+        <source>Fields complete.</source>
+        <translation>Fields complete.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="840"/>

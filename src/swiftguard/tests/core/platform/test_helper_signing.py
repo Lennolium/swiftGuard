@@ -244,15 +244,17 @@ class NativeSigningTests(unittest.TestCase):
         original = self.native.SecKeyCopyAttributes.return_value.copy()
         for name, value in (
             ("kSecAttrIsExtractable", True),
+            ("kSecAttrIsExtractable", 1),
             ("kSecAttrIsExtractable", None),
             ("kSecAttrIsExtractable", ""),
             ("kSecAttrIsExtractable", []),
             ("kSecAttrIsExtractable", "false"),
+            ("kSecAttrIsExtractable", "0"),
             ("kSecAttrKeyType", "RSA"),
             ("kSecAttrKeyClass", "public"),
             ("kSecAttrKeySizeInBits", 384),
         ):
-            with self.subTest(attribute=name):
+            with self.subTest(attribute=name, value=value):
                 attributes = {**original, getattr(self.native, name): value}
                 self.native.SecKeyCopyAttributes.return_value = attributes
                 with self.assertRaises(SigningError):

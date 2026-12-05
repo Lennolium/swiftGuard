@@ -1105,6 +1105,14 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Authentifizierung beim Öffnen und Beenden verlangen</translation>
     </message>
     <message>
+        <source>Authenticate changes to critical settings</source>
+        <translation>Authentifizierung bei Änderungen kritischer Einstellungen verlangen</translation>
+    </message>
+    <message>
+        <source>Authentication for critical settings</source>
+        <translation>Authentifizierung für kritische Einstellungen</translation>
+    </message>
+    <message>
         <location filename="../../presentation/pages/settings.py" line="338"/>
         <source>Allow Touch ID</source>
         <translation>Touch ID erlauben</translation>
@@ -1470,8 +1478,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="838"/>
-        <source>Fields complete · connection not tested.</source>
-        <translation>Angaben vollständig · Verbindung noch nicht geprüft.</translation>
+        <source>Fields complete.</source>
+        <translation>Angaben vollständig.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="840"/>

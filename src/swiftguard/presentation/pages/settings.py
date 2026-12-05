@@ -337,6 +337,16 @@ def _startup_and_security_settings(
         ),
     )
     layout.addWidget(window.require_defuse_auth)
+    window.require_critical_auth = CheckOption(
+        QT_TRANSLATE_NOOP(
+            "swiftGuard", "Authenticate changes to critical settings"
+        ),
+        window,
+    )
+    layout.addWidget(window.require_critical_auth)
+    window.require_critical_auth.toggled.connect(
+        window.refresh_authentication_options
+    )
     window.require_access_auth = CheckOption(
         QT_TRANSLATE_NOOP(
             "swiftGuard", "Authenticate to open and quit swiftGuard"
@@ -785,7 +795,11 @@ def refresh_authentication_options(
     """
 
     available = window.authentication_available
-    for control in (window.require_defuse_auth, window.require_access_auth):
+    for control in (
+        window.require_defuse_auth,
+        window.require_critical_auth,
+        window.require_access_auth,
+    ):
         control.setEnabled(available and not window.model.configuration_error)
         control.setCursor(
             Qt.CursorShape.PointingHandCursor
@@ -823,6 +837,7 @@ def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
     enabled = (
         (
             window.require_defuse_auth.isChecked()
+            or window.require_critical_auth.isChecked()
             or window.require_access_auth.isChecked()
         )
         and available
@@ -847,6 +862,7 @@ def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
         )
     elif not (
         window.require_defuse_auth.isChecked()
+        or window.require_critical_auth.isChecked()
         or window.require_access_auth.isChecked()
     ):
         note = QT_TRANSLATE_NOOP(
@@ -914,7 +930,7 @@ def refresh_email_configuration(window: SwiftGuardWindow, *_: object) -> None:
         )
     )
     window.email_validation.setText(
-        translate("swiftGuard", "Fields complete · connection not tested.")
+        translate("swiftGuard", "Fields complete.")
         if valid
         else translate(
             "swiftGuard",

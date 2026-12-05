@@ -379,8 +379,9 @@ def add_device_row(
         device=name,
     )
     switch.toggled.connect(
-        lambda checked, key=name: window.model.set_dead_man_switch(
-            key, checked
+        lambda checked, key=name: window.preferences.request_critical_change(
+            lambda: window.model.set_dead_man_switch(key, checked),
+            window.model.changed.emit,
         )
     )
     line.addWidget(switch)
@@ -394,7 +395,10 @@ def add_device_row(
     )
     control.setFixedWidth(134)
     control.toggled.connect(
-        lambda checked, key=name: window.model.set_trusted(key, checked)
+        lambda checked, key=name: window.preferences.request_critical_change(
+            lambda: window.model.set_trusted(key, checked),
+            window.model.changed.emit,
+        )
     )
     line.addWidget(control)
     window.trust_controls[name] = control

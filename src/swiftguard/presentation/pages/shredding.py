@@ -423,6 +423,11 @@ def request_picker(
         or window.shred_check_revision is not None
     ):
         return
+    if not window.preferences.critical_changes_allowed():
+        logging.getLogger(__name__).warning(
+            "Shredding picker denied: settings access expired"
+        )
+        return
     if window.shred_access_prompt is not None:
         window.shred_access_prompt.raise_()
         window.shred_access_prompt.activateWindow()
@@ -431,6 +436,7 @@ def request_picker(
         return
     window.shred_access_checking = True
     requested_at = perf_counter()
+    revision = window.shred_selection_revision
     received_at: float | None = None
 
     def checked(state: str) -> None:
@@ -454,6 +460,8 @@ def request_picker(
         if (
             getattr(window, "_resources_closed", False)
             or window.model.configuration_error
+            or not window.preferences.critical_changes_allowed()
+            or revision != window.shred_selection_revision
         ):
             window.shred_access_checking = False
             return
@@ -1338,16 +1346,11 @@ def build_shredding(window: SwiftGuardWindow) -> None:
     window.shred_error.hide()
     InlineReveal(window.shred_error, box.body)
     window.rule_shred.toggled.connect(
-        lambda enabled: save_selection(
-            window, enabled=enabled, paths=window.shred_paths
-        )
+        lambda enabled: edit_response(window, enabled=enabled)
     )
     window.rule_shred_force.toggled.connect(
-        lambda force: save_selection(
-            window,
-            enabled=window.shred_enabled,
-            paths=window.shred_paths,
-            force=force,
+        lambda force: edit_response(
+            window, enabled=window.shred_enabled, force=force
         )
     )
     window.session.helper.shred_result.connect(
@@ -1357,6 +1360,39 @@ def build_shredding(window: SwiftGuardWindow) -> None:
         window.shred_permissions_received
     )
     refresh_shredding(window)
+
+
+def edit_response(
+    window: SwiftGuardWindow, *, enabled: bool, force: bool | None = None
+) -> None:
+    """
+    Authenticate the response switches before committing their values.
+
+    :param window: Controller holding the response controls.
+    :type window: SwiftGuardWindow
+    :param enabled: Requested shredding response state.
+    :type enabled: bool
+    :param force: Optional force-close response choice.
+    :type force: bool or None
+    :return: None.
+    :rtype: None
+    """
+
+    def apply() -> None:
+        """
+        Save only after the controller accepts the settings access.
+
+        :return: None.
+        :rtype: None
+        """
+
+        save_selection(
+            window, enabled=enabled, paths=window.shred_paths, force=force
+        )
+
+    window.preferences.request_critical_change(
+        apply, lambda: refresh_shredding(window)
+    )
 
 
 def refresh_shredding(window: SwiftGuardWindow) -> None:
@@ -1463,6 +1499,7 @@ def save_selection(
     enabled: bool,
     paths: tuple[str, ...],
     force: bool | None = None,
+    completed_response: bool = False,
 ) -> bool:
     """
     Commit selection before accepting it in the UI.
@@ -1475,11 +1512,22 @@ def save_selection(
     :type paths: tuple[str, ...]
     :param force: Optional update to the force-close preference.
     :type force: bool or None
+    :param completed_response: Remove helper-confirmed deleted targets.
+    :type completed_response: bool
     :return: Whether the change was accepted.
     :rtype: bool
     """
 
     if window.model.configuration_error:
+        refresh_shredding(window)
+        return False
+    if (
+        not completed_response
+        and not window.preferences.critical_changes_allowed()
+    ):
+        logging.getLogger(__name__).warning(
+            "Shredding selection edit denied: settings access expired"
+        )
         refresh_shredding(window)
         return False
     store = window.model.configuration_store
@@ -1551,7 +1599,12 @@ def remove_completed(window: SwiftGuardWindow, result: ResponseResult) -> None:
     completed.intersection_update(result.request.shred_paths)
     paths = tuple(path for path in window.shred_paths if path not in completed)
     if paths != window.shred_paths:
-        save_selection(window, enabled=window.shred_enabled, paths=paths)
+        save_selection(
+            window,
+            enabled=window.shred_enabled,
+            paths=paths,
+            completed_response=True,
+        )
 
 
 def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
@@ -1572,6 +1625,11 @@ def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
         or window.shred_check_revision is not None
         or getattr(window, "_resources_closed", False)
     ):
+        return
+    if not window.preferences.critical_changes_allowed():
+        logging.getLogger(__name__).warning(
+            "Shredding picker result denied: settings access expired"
+        )
         return
     if not picker_paths_valid(window, paths):
         return

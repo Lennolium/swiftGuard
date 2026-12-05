@@ -18,12 +18,18 @@ __status__ = "Development"
 
 # Imports.
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QSignalBlocker
+from PySide6.QtCore import QObject, QSignalBlocker, Qt, QTimer
+from PySide6.QtWidgets import QApplication
 
 from core.platform.authentication import AuthenticationService
+from core.platform.clock import continuous_monotonic
+from core.protection.incident import Incident
+from core.protection.model import Device, Rule
 from core.storage.preference_writer import PreferenceWriter
+from core.storage.preferences import Preferences
 from presentation.app.hotkeys import Action
 from presentation.i18n import QT_TRANSLATE_NOOP, bind, translate
 from presentation.pages.settings import email_fields, smtp_text_fields
@@ -38,10 +44,24 @@ if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
 
 
+type CriticalState = tuple[
+    Preferences,
+    Rule,
+    frozenset[str],
+    frozenset[str],
+    tuple[tuple[str, Device], ...],
+    bool,
+    bool,
+    Incident | None,
+]
+
+
 class PreferencesController(QObject):
     """
     Translate widget edits without owning configuration transactions.
     """
+
+    CRITICAL_ACCESS_SECONDS = 120
 
     def __init__(
         self, window: SwiftGuardWindow, writer: PreferenceWriter
@@ -71,8 +91,25 @@ class PreferencesController(QObject):
         self._authentication_serial = 0
         self._authentication_incident = window.model.incidents.current
         self._authentication_edit: (
-            tuple[tuple[bool, bool, bool], tuple[bool, bool, bool]] | None
+            tuple[
+                tuple[bool, bool, bool, bool],
+                tuple[bool, bool, bool, bool],
+            ]
+            | None
         ) = None
+        self._critical_edit: Callable[[], None] | None = None
+        self._critical_snapshot: CriticalState | None = None
+        self._critical_deadline = 0.0
+        self._critical_grant: tuple[bool, Incident | None] | None = None
+        self._critical_timer = QTimer(self)
+        self._critical_timer.setSingleShot(True)
+        self._critical_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._critical_timer.timeout.connect(self.revoke_critical_access)
+        self._critical_focus_timer = QTimer(self)
+        self._critical_focus_timer.setSingleShot(True)
+        self._critical_focus_timer.setInterval(0)
+        self._critical_focus_timer.timeout.connect(self.window_deactivated)
+        window.model.changed.connect(self._validate_critical_access)
         self.shortcuts: dict[
             Action, tuple[ShortcutRecorder, ShortcutRemoveButton, QLabel]
         ] = {
@@ -95,16 +132,11 @@ class PreferencesController(QObject):
         window.smtp_security.currentIndexChanged.connect(self.smtp_changed)
         window.require_defuse_auth.toggled.connect(self.authentication_changed)
         window.require_access_auth.toggled.connect(self.authentication_changed)
-        window.allow_touch_id.toggled.connect(self.authentication_changed)
-        window.countdown_sound.toggled.connect(
-            lambda _: (
-                self.writer.edit(
-                    countdown_sound=window.countdown_sound.isChecked()
-                )
-                if not self.loading
-                else None
-            )
+        window.require_critical_auth.toggled.connect(
+            self.authentication_changed
         )
+        window.allow_touch_id.toggled.connect(self.authentication_changed)
+        window.countdown_sound.toggled.connect(self.countdown_sound_changed)
         window.countdown_volume.currentIndexChanged.connect(
             self.countdown_volume_changed
         )
@@ -166,6 +198,10 @@ class PreferencesController(QObject):
             for control, checked in (
                 (window.require_defuse_auth, preferences.require_auth),
                 (window.require_access_auth, preferences.require_access_auth),
+                (
+                    window.require_critical_auth,
+                    preferences.require_critical_auth,
+                ),
                 (window.allow_touch_id, preferences.touch_id),
                 (window.countdown_sound, preferences.countdown_sound),
                 (window.check_updates, preferences.check_updates),
@@ -200,6 +236,9 @@ class PreferencesController(QObject):
             window.languages.set_language(preferences.language)
             window.model.require_auth = preferences.require_auth
             window.model.require_access_auth = preferences.require_access_auth
+            window.model.require_critical_auth = (
+                preferences.require_critical_auth
+            )
             window.model.touch_id = preferences.touch_id
             window.refresh_authentication_options()
             window.refresh_email_configuration()
@@ -237,7 +276,209 @@ class PreferencesController(QObject):
             or not -1 <= value <= 100
         ):
             raise ValueError("Invalid countdown volume selection")
-        self.writer.edit(countdown_volume=None if value == -1 else value)
+        requested = None if value == -1 else value
+        if requested == self.writer.preferences.countdown_volume:
+            return
+        self.request_critical_change(
+            lambda: self.writer.edit(countdown_volume=requested),
+            self.restore,
+        )
+
+    def countdown_sound_changed(self, enabled: bool) -> None:
+        """
+        Authenticate countdown audio edits and restore pending controls.
+
+        :param enabled: Requested audio state.
+        :type enabled: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if self.loading or enabled == self.writer.preferences.countdown_sound:
+            return
+        self.request_critical_change(
+            lambda: self.writer.edit(countdown_sound=enabled),
+            self.restore,
+        )
+
+    def critical_authentication_required(self) -> bool:
+        """
+        Combine persisted and pending policy without allowing opt-out.
+
+        :return: Whether critical edits need authentication.
+        :rtype: bool
+        """
+
+        store = self.window.model.configuration_store
+        return self.window.model.require_critical_auth or (
+            store is not None and store.preferences.require_critical_auth
+        )
+
+    def _critical_state(self) -> CriticalState:
+        """
+        Snapshot policy and edit targets to reject stale authorization.
+
+        :return: Current configuration and incident state.
+        :rtype: CriticalState
+        """
+
+        model = self.window.model
+        return (
+            self.writer.preferences,
+            model.rule,
+            frozenset(model.trusted),
+            frozenset(model.dead_man_switches),
+            tuple(model.devices.items()),
+            self.critical_authentication_required(),
+            model._touch_id_allowed(),
+            model.incidents.current,
+        )
+
+    def request_critical_change(
+        self, apply: Callable[[], None], restore: Callable[[], None]
+    ) -> None:
+        """
+        Authorize edits within a short, non-renewing settings session.
+
+        :param apply: Deferred edit after current-state validation.
+        :type apply: collections.abc.Callable[[], None]
+        :param restore: Restore controls while authorization is pending.
+        :type restore: collections.abc.Callable[[], None]
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.window.model
+        if self.loading:
+            return
+        if (
+            self._critical_edit is not None
+            or self._authentication_edit is not None
+            or model.incidents.authentication_pending
+            or model.configuration_error
+            or model._closed
+        ):
+            restore()
+            return
+        if not self.critical_authentication_required():
+            apply()
+            return
+        if (
+            model.alarm
+            or model.incidents.response_committed
+            or model.outcome == "critical"
+        ):
+            restore()
+            logging.getLogger(__name__).warning(
+                "Critical settings edit blocked during incident"
+            )
+            return
+        if self.critical_changes_allowed():
+            apply()
+            return
+        restore()
+        self._authentication_serial += 1
+        self._critical_snapshot = self._critical_state()
+        self._critical_edit = apply
+        self.authentication.request(
+            self._authentication_serial,
+            model._touch_id_allowed(),
+            translate(
+                "swiftGuard", "Authenticate to change security settings."
+            ),
+        )
+
+    def critical_changes_allowed(self) -> bool:
+        """
+        Check the sleep-inclusive deadline without extending access.
+
+        :return: Whether protected controls may apply changes now.
+        :rtype: bool
+        """
+
+        model = self.window.model
+        if not self.critical_authentication_required():
+            return not model.configuration_error and not model._closed
+        if (
+            model.configuration_error
+            or model._closed
+            or model.alarm
+            or model.incidents.authentication_pending
+            or model.incidents.response_committed
+            or model.outcome == "critical"
+        ):
+            self.revoke_critical_access()
+            return False
+        if (
+            self._critical_grant
+            == (model._touch_id_allowed(), model.incidents.current)
+            and continuous_monotonic() < self._critical_deadline
+        ):
+            return True
+        self.revoke_critical_access()
+        return False
+
+    def _validate_critical_access(self) -> None:
+        """
+        Retire a grant when protection or incident state changes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        if self._critical_grant is not None:
+            self.critical_changes_allowed()
+
+    def revoke_critical_access(self, *, cancel_pending: bool = False) -> None:
+        """
+        Lock the selection panel and optionally retire its challenge.
+
+        :param cancel_pending: Reject callbacks when hiding or stopping.
+        :type cancel_pending: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if self._critical_grant is not None:
+            self.window.shred_selection_revision += 1
+        self._critical_deadline = 0.0
+        self._critical_grant = None
+        self._critical_timer.stop()
+        if cancel_pending and self._critical_edit is not None:
+            self._authentication_serial += 1
+            self._critical_edit = None
+            self._critical_snapshot = None
+            self.authentication.cancel()
+        if self.critical_authentication_required():
+            self.window.boxes["shredding"].hide()
+            self.window.sync_open_buttons()
+
+    def window_deactivated(self) -> None:
+        """
+        Keep access only while focus stays in the application cluster.
+
+        :return: None.
+        :rtype: None
+        """
+
+        if self.window.authentication_active:
+            return
+        active = QApplication.activeWindow()
+        while active is not None:
+            if active is self.window or active in self.window.boxes.values():
+                return
+            active = active.parentWidget()
+        self.revoke_critical_access(cancel_pending=True)
+
+    def defer_window_deactivation(self) -> None:
+        """
+        Check focus after Qt finishes switching the active window.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self._critical_focus_timer.start()
 
     def hotkey_changed(self, action: Action, shortcut: str) -> None:
         """
@@ -343,19 +584,26 @@ class PreferencesController(QObject):
             window.model._authentication_required(False),
             window.model._authentication_required(True),
             window.model._touch_id_allowed(),
+            self.critical_authentication_required(),
         )
         requested = (
             window.require_defuse_auth.isChecked(),
             window.require_access_auth.isChecked(),
             window.allow_touch_id.isChecked(),
+            window.require_critical_auth.isChecked(),
         )
-        if window.model.incidents.authentication_pending:
+        if (
+            window.model.incidents.authentication_pending
+            or self._critical_edit is not None
+        ):
             self._set_authentication_controls(previous)
             return
         relaxing = (
             (previous[0] and not requested[0])
             or (previous[1] and not requested[1])
             or (any(previous[:2]) and not previous[2] and requested[2])
+            or (previous[3] and not requested[3])
+            or (previous[3] and not previous[2] and requested[2])
         )
         if self._authentication_edit is not None or relaxing:
             self._set_authentication_controls(previous)
@@ -388,13 +636,13 @@ class PreferencesController(QObject):
         self._apply_authentication_controls()
 
     def _set_authentication_controls(
-        self, values: tuple[bool, bool, bool]
+        self, values: tuple[bool, bool, bool, bool]
     ) -> None:
         """
         Restore authentication controls without accepting pending edits.
 
-        :param values: Defusal, access and biometric choices.
-        :type values: tuple[bool, bool, bool]
+        :param values: Defusal, access, biometric and critical choices.
+        :type values: tuple[bool, bool, bool, bool]
         :return: None.
         :rtype: None
         """
@@ -404,6 +652,7 @@ class PreferencesController(QObject):
                 self.window.require_defuse_auth,
                 self.window.require_access_auth,
                 self.window.allow_touch_id,
+                self.window.require_critical_auth,
             ),
             values,
             strict=True,
@@ -423,6 +672,34 @@ class PreferencesController(QObject):
         :rtype: None
         """
 
+        if token == self._authentication_serial and self._critical_edit:
+            apply = self._critical_edit
+            self._critical_edit = None
+            model = self.window.model
+            if (
+                success
+                and self._critical_state() == self._critical_snapshot
+                and not model.alarm
+                and not model.incidents.response_committed
+                and model.outcome != "critical"
+                and not model.configuration_error
+                and not model._closed
+            ):
+                self._critical_grant = (
+                    model._touch_id_allowed(),
+                    model.incidents.current,
+                )
+                self._critical_deadline = (
+                    continuous_monotonic() + self.CRITICAL_ACCESS_SECONDS
+                )
+                self._critical_timer.start(self.CRITICAL_ACCESS_SECONDS * 1000)
+                apply()
+            else:
+                logging.getLogger(__name__).warning(
+                    "Critical settings edit denied or no longer applicable"
+                )
+            self._critical_snapshot = None
+            return
         if (
             token != self._authentication_serial
             or self._authentication_edit is None
@@ -435,6 +712,7 @@ class PreferencesController(QObject):
             model._authentication_required(False),
             model._authentication_required(True),
             model._touch_id_allowed(),
+            self.critical_authentication_required(),
         )
         if (
             not success
@@ -462,6 +740,10 @@ class PreferencesController(QObject):
 
         self._authentication_serial += 1
         self._authentication_edit = None
+        self._critical_edit = None
+        self._critical_snapshot = None
+        self._critical_focus_timer.stop()
+        self.revoke_critical_access()
         self.authentication.cancel()
 
     def _apply_authentication_controls(self) -> None:
@@ -493,9 +775,14 @@ class PreferencesController(QObject):
             window.require_access_auth.isChecked()
         )
         window.model.touch_id = window.allow_touch_id.isChecked()
+        window.model.require_critical_auth = (
+            window.require_critical_auth.isChecked()
+        )
+        self.revoke_critical_access()
         self.writer.edit(
             require_auth=window.require_defuse_auth.isChecked(),
             require_access_auth=window.require_access_auth.isChecked(),
+            require_critical_auth=window.require_critical_auth.isChecked(),
         )
         if window.allow_touch_id.isEnabled():
             self.writer.edit(touch_id=window.allow_touch_id.isChecked())

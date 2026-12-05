@@ -200,6 +200,7 @@ class NativeSigningKey:
         import Security as native
 
         attributes = native.SecKeyCopyAttributes(reference)
+        # Native false may be bridged as numeric zero, not Python False.
         if (
             attributes is None
             or attributes.get(native.kSecAttrKeyType)
@@ -207,7 +208,7 @@ class NativeSigningKey:
             or attributes.get(native.kSecAttrKeySizeInBits) != 256
             or attributes.get(native.kSecAttrKeyClass)
             != native.kSecAttrKeyClassPrivate
-            or attributes.get(native.kSecAttrIsExtractable) != False
+            or attributes.get(native.kSecAttrIsExtractable) != 0
         ):
             raise SigningError("Unexpected helper signing key attributes")
         if attributes.get(native.kSecAttrLabel) != KEY_LABEL:

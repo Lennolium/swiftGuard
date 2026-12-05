@@ -202,6 +202,7 @@ class SwiftGuardWindow(Box):
     appearance: DesignComboBox
     language_choice: DesignComboBox
     require_defuse_auth: CheckOption
+    require_critical_auth: CheckOption
     touch_id_available: bool | None
     allow_touch_id: CheckOption
     require_access_auth: CheckOption
@@ -472,6 +473,7 @@ class SwiftGuardWindow(Box):
             lambda enabled: (
                 self.session.camera.request_permission()
                 if enabled
+                and self.rule_webcam.isChecked()
                 and not self.preferences.loading
                 and not self.loading_rule
                 else None
@@ -629,7 +631,39 @@ class SwiftGuardWindow(Box):
 
         if self.loading_rule:
             return
-        self.model.save_rule(**self.rule_values())
+        values = self.rule_values()
+        if hasattr(self, "preferences") and any(
+            getattr(self.model.rule, key) != value
+            for key, value in values.items()
+        ):
+            self.preferences.request_critical_change(
+                lambda: self._apply_rule_edit(values), self.load_rule
+            )
+            return
+        self._apply_rule_edit(values)
+
+    def _apply_rule_edit(self, values: RuleValues) -> None:
+        """
+        Apply accepted response edits and refresh dependent controls.
+
+        :param values: Accepted response settings.
+        :type values: RuleValues
+        :return: None.
+        :rtype: None
+        """
+
+        self.model.save_rule(**values)
+        if self.rule_values() != values:
+            self.loading_rule = True
+            self.rule_action.setCurrentIndex(
+                self.rule_action.findData(self.model.rule.action)
+            )
+            self.rule_email.setChecked(self.model.rule.email)
+            self.rule_webcam.setChecked(self.model.rule.webcam)
+            self.grace_ring.setValue(self.model.rule.grace_seconds)
+            self.loading_rule = False
+            if self.model.rule.webcam:
+                self.session.camera.request_permission()
         instant = self.grace_ring.value == 0
         self.instant_note.setText(
             translate("swiftGuard", "Instant response · no time to defuse")
@@ -1531,6 +1565,14 @@ class SwiftGuardWindow(Box):
                 self.model.authentication.touch_id_available()
             )
         if key == "shredding" and not self.boxes[key].isVisible():
+            if (
+                self.preferences.critical_authentication_required()
+                and not self.preferences.critical_changes_allowed()
+            ):
+                self.preferences.request_critical_change(
+                    lambda: self.reveal_box(key), lambda: None
+                )
+                return
             self.shred_estimates.refresh()
         if key != "developer":
             for other_key, box in self.boxes.items():
@@ -1812,6 +1854,18 @@ class SwiftGuardWindow(Box):
         :rtype: bool
         """
 
+        if hasattr(self, "preferences") and not getattr(
+            self, "_resources_closed", False
+        ):
+            if (
+                event.type() == QEvent.Type.ApplicationDeactivate
+                and not self.authentication_active
+            ):
+                self.preferences.revoke_critical_access()
+            elif event.type() == QEvent.Type.WindowDeactivate and (
+                watched is self or watched in self.boxes.values()
+            ):
+                self.preferences.defer_window_deactivation()
         if (
             watched is QApplication.instance()
             and event.type() == QEvent.Type.Quit
@@ -2294,6 +2348,7 @@ class SwiftGuardWindow(Box):
             self.autostart,
             self.update_button,
             self.require_defuse_auth,
+            self.require_critical_auth,
             self.allow_touch_id,
             self.require_access_auth,
             self.appearance,
@@ -2360,6 +2415,8 @@ class SwiftGuardWindow(Box):
 
         if hasattr(self, "animation"):
             self.animation.stop()
+        if hasattr(self, "preferences"):
+            self.preferences.revoke_critical_access(cancel_pending=True)
         super().hideEvent(event)
 
     def shred_permissions_received(
