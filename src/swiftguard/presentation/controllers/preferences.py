@@ -363,11 +363,7 @@ class PreferencesController(QObject):
         if not self.critical_authentication_required():
             apply()
             return
-        if (
-            model.alarm
-            or model.incidents.response_committed
-            or model.outcome == "critical"
-        ):
+        if self._critical_incident_blocks_edits():
             restore()
             logging.getLogger(__name__).warning(
                 "Critical settings edit blocked during incident"
@@ -388,6 +384,21 @@ class PreferencesController(QObject):
             ),
         )
 
+    def _critical_incident_blocks_edits(self) -> bool:
+        """
+        Keep critical settings locked during an active response.
+
+        :return: Whether incident handling prevents settings edits.
+        :rtype: bool
+        """
+
+        model = self.window.model
+        return (
+            model.alarm
+            or model.incidents.response_committed
+            or model.outcome == "critical"
+        )
+
     def critical_changes_allowed(self) -> bool:
         """
         Check the sleep-inclusive deadline without extending access.
@@ -402,10 +413,8 @@ class PreferencesController(QObject):
         if (
             model.configuration_error
             or model._closed
-            or model.alarm
             or model.incidents.authentication_pending
-            or model.incidents.response_committed
-            or model.outcome == "critical"
+            or self._critical_incident_blocks_edits()
         ):
             self.revoke_critical_access()
             return False
@@ -679,9 +688,7 @@ class PreferencesController(QObject):
             if (
                 success
                 and self._critical_state() == self._critical_snapshot
-                and not model.alarm
-                and not model.incidents.response_committed
-                and model.outcome != "critical"
+                and not self._critical_incident_blocks_edits()
                 and not model.configuration_error
                 and not model._closed
             ):
