@@ -400,6 +400,10 @@ build-time RPATHs (Homebrew paths, obsolete framework-relative paths and
 `$ORIGIN`) are replaced by bundle-local `@loader_path`, preserving valid
 local search paths and requiring affected `@rpath` libraries to resolve
 inside the bundle. These inspections do not launch the normal app or helper.
+Nuitka is told not to copy unversioned host `libssl.dylib` and
+`libcrypto.dylib`, which QtNetwork would otherwise pick up from Intel Homebrew
+in `/usr/local/lib`. Python's bundled `libssl.3.dylib` is unaffected, and
+the Intel bundle matches the ARM bundle, where no such host copy is found.
 
 Trivy downloads and refreshes its vulnerability database over the network;
 the first download can take longer. Its Python environment scan inventories
