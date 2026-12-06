@@ -124,7 +124,7 @@ jobs:
           test "$certificate_fingerprint" = "C41DC4BFFC8BBF82286BAD901F5692E654623660"
           # User-domain trust changes require an interactive authorization
           # dialog; the ephemeral runner trusts the pinned certificate for
-          # code signing only in its admin domain.
+          # code signing only in its admin domain until the VM is discarded.
           sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
           security list-keychains -d user -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc"
@@ -160,10 +160,8 @@ jobs:
       - name: Remove signing material
         if: always()
         shell: bash
+        timeout-minutes: 5
         run: |
-          if test -f "$RUNNER_TEMP/signing-cert.pem"; then
-            sudo security remove-trusted-cert -d "$RUNNER_TEMP/signing-cert.pem" 2>/dev/null || true
-          fi
           security delete-keychain "$KEYCHAIN" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc" "$RUNNER_TEMP/gpg-passphrase" "$RUNNER_TEMP/signing-cert.pem"
           if test -d "$GNUPGHOME"; then gpgconf --kill all || true; fi
