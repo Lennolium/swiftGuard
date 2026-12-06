@@ -21,8 +21,10 @@ __status__ = "Development"
 # Imports.
 import tempfile
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -124,6 +126,21 @@ class PreferenceWriterTests(unittest.TestCase):
         self.store = ConfigurationStore(self.path, self.passwords)
         self.writer = PreferenceWriter(self.store)
         self.addCleanup(self.writer.close, False)
+
+    def wait_for(self, condition: Callable[[], bool]) -> None:
+        """
+        Process Qt events until the condition is true.
+
+        :param condition: Predicate indicating the expected state.
+        :type condition: Callable[[], bool]
+        :return: None.
+        :rtype: None
+        """
+
+        deadline = monotonic() + 3
+        while not condition():
+            self.assertLess(monotonic(), deadline)
+            QTest.qWait(5)
 
     def test_initial_reads_idle_and_empty_edits_do_not_write(self) -> None:
         """
@@ -257,7 +274,7 @@ class PreferenceWriterTests(unittest.TestCase):
             QTest.qWait(300)
             self.assertTrue(self.writer.pending)
             update.assert_not_called()
-            QTest.qWait(300)
+            self.wait_for(lambda: update.called)
             update.assert_called_once()
             self.assertFalse(self.writer.pending)
             QTest.qWait(550)
