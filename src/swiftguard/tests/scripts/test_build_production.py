@@ -1558,6 +1558,8 @@ class ProductionBuildTests(unittest.TestCase):
                 "--python-flag=isolated",
                 "--python-flag=no_site",
                 "--python-flag=safe_path",
+                "--noinclude-dlls=libssl.dylib",
+                "--noinclude-dlls=libcrypto.dylib",
                 "--include-module=core.platform._production_identity",
             ):
                 self.assertIn(flag, arguments)

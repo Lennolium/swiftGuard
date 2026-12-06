@@ -229,6 +229,10 @@ def deployment_spec(
                         "--python-flag=no_site",
                         "--python-flag=safe_path",
                         "--noinclude-qt-translations",
+                        # Keep QtNetwork from copying host
+                        # OpenSSL, e.g. Intel Homebrew.
+                        "--noinclude-dlls=libssl.dylib",
+                        "--noinclude-dlls=libcrypto.dylib",
                         "--macos-app-name=swiftGuard",
                         "--macos-signed-app-name=" + IDENTIFIER,
                         "--macos-app-mode=ui-element",
