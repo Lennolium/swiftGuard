@@ -20,6 +20,9 @@ import json
 import tarfile
 import tempfile
 import unittest
+import urllib.error
+import urllib.response
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
@@ -49,6 +52,85 @@ class ThirdPartyTests(unittest.TestCase):
     """
     Exercise packaging and failure boundaries.
     """
+
+    def test_source_opener_rejects_non_https_sources(self) -> None:
+        """
+        Reject unencrypted and local source transports.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for url in (
+            "http://example.invalid/archive",
+            "ftp://example.invalid/archive",
+            "file:///etc/hosts",
+            "data:text/plain,source",
+        ):
+            with (
+                self.subTest(url=url),
+                self.assertRaises(urllib.error.URLError),
+            ):
+                third_party._source_opener().open(url, timeout=120)
+
+    def test_source_opener_rejects_unsafe_redirects(self) -> None:
+        """
+        Prevent HTTPS redirects from enabling another transport.
+
+        :return: None.
+        :rtype: None
+        """
+
+        url = "https://example.invalid/archive"
+        for target in ("http://example.invalid/archive", "file:///etc/hosts"):
+            headers = Message()
+            headers["Location"] = target
+            response = urllib.response.addinfourl(
+                io.BytesIO(), headers, url, code=302
+            )
+            response.msg = "Found"
+            with (
+                self.subTest(target=target),
+                patch(
+                    "urllib.request.HTTPSHandler.https_open",
+                    return_value=response,
+                ) as request,
+                self.assertRaises(urllib.error.URLError),
+            ):
+                third_party._source_opener().open(url, timeout=120)
+            request.assert_called_once()
+
+    def test_source_opener_follows_https_redirects(self) -> None:
+        """
+        Retain secure upstream mirror redirects and request timeouts.
+
+        :return: None.
+        :rtype: None
+        """
+
+        url = "https://example.invalid/archive"
+        target = "https://mirror.invalid/archive"
+        headers = Message()
+        headers["Location"] = target
+        redirect = urllib.response.addinfourl(
+            io.BytesIO(), headers, url, code=302
+        )
+        redirect.msg = "Found"
+        response = urllib.response.addinfourl(
+            io.BytesIO(b"archive"), Message(), target, code=200
+        )
+        response.msg = "OK"
+        with (
+            patch(
+                "urllib.request.HTTPSHandler.https_open",
+                side_effect=(redirect, response),
+            ) as request,
+            third_party._source_opener().open(url, timeout=120) as result,
+        ):
+            self.assertEqual(result.read(), b"archive")
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args.args[0].full_url, target)
+        self.assertEqual(request.call_args.args[0].timeout, 120)
 
     def test_prepare_copies_verbatim_sources_and_referenced_notices(
         self,
@@ -96,7 +178,8 @@ class ThirdPartyTests(unittest.TestCase):
                 patch("platform.machine", return_value="arm64"),
                 patch.object(third_party, "SOURCES", (source,)),
                 patch(
-                    "urllib.request.urlopen", return_value=io.BytesIO(payload)
+                    "urllib.request.OpenerDirector.open",
+                    return_value=io.BytesIO(payload),
                 ),
             ):
                 third_party.prepare(bundle, archives, Path(directory))
@@ -307,7 +390,8 @@ class ThirdPartyTests(unittest.TestCase):
             path = Path(directory) / source.name
             with (
                 patch(
-                    "urllib.request.urlopen", return_value=io.BytesIO(b"bad")
+                    "urllib.request.OpenerDirector.open",
+                    return_value=io.BytesIO(b"bad"),
                 ),
                 self.assertRaisesRegex(RuntimeError, "checksum mismatch"),
             ):
@@ -315,7 +399,8 @@ class ThirdPartyTests(unittest.TestCase):
             self.assertFalse(path.exists())
             with (
                 patch(
-                    "urllib.request.urlopen", side_effect=OSError("offline")
+                    "urllib.request.OpenerDirector.open",
+                    side_effect=OSError("offline"),
                 ),
                 self.assertRaisesRegex(OSError, "offline"),
             ):

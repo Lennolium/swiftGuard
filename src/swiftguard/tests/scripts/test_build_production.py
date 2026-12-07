@@ -199,6 +199,36 @@ class ProductionBuildTests(unittest.TestCase):
                 build.prepare_analysis_environment("arm64")
             self.assertEqual(run.call_count, 2)
 
+    def test_release_analysis_rejects_ruff_security_findings(self) -> None:
+        """
+        Stop CI and release assembly on the first security finding.
+
+        :return: None.
+        :rtype: None
+        """
+
+        finding = {
+            "filename": "scripts/fixture.py",
+            "location": {"row": 1},
+            "code": "S310",
+        }
+        counts: dict[str, int] = {}
+        with (
+            patch.object(build.shutil, "which", return_value="/tool"),
+            patch.object(
+                build,
+                "prepare_analysis_environment",
+                return_value=Path("/bin"),
+            ),
+            patch.object(
+                build, "run", return_value=json.dumps([finding])
+            ) as run,
+            self.assertRaisesRegex(RuntimeError, "Ruff security found 1"),
+        ):
+            build.run_release_analysis("arm64", Path("/helper"), counts)
+        run.assert_called_once()
+        self.assertEqual(counts, {"Ruff security": 1})
+
     def test_release_analysis_commands_and_failures(self) -> None:
         """
         Run each analysis once and propagate operational failures.

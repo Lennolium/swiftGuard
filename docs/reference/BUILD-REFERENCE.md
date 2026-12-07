@@ -316,7 +316,8 @@ The build also runs Ruff's Bandit-inspired `S` rules, local Semgrep rules,
 Gitleaks, Pysa, PMD CPD for first-party Python and Rust helper sources, and
 Trivy vulnerability scans.
 The source checks exclude Python test files and generated resources.
-Findings are displayed without stopping the build; missing tools, invalid
+Ruff security findings stop both CI analysis and the release build.
+Other scanner findings are displayed without stopping the build; missing tools, invalid
 models and other analysis errors stop it. `--skip-analysis` explicitly skips
 these source checks and SBOM generation and scanning and is logged;
 `--skip-tests` does not skip them. Source analysis runs once on the host for

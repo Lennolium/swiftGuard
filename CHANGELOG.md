@@ -6,6 +6,7 @@ _Complete rewrite of the earlier USB-only application, with a new interface, bro
 
 ### Changed
 
+- Restrict release source downloads to HTTPS, including redirects, and fail CI and release builds on Ruff security findings
 - **Breaking:** Replace the legacy application with a Python/PySide6 interface and a Rust helper for privileged responses ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
 - **Breaking:** Replace DMG distribution with separate Apple Silicon and Intel PKG installers and require fresh setup instead of migrating legacy settings ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
 - **Breaking:** Support macOS 26 and newer, with unverified compatibility mode on macOS 14 and 15 ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
