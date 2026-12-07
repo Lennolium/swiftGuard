@@ -292,7 +292,13 @@ class DownloadInstallerTests(unittest.TestCase):
                 self.assertNotIn("xattr ", log)
 
     def test_source_checksum_does_not_require_source_download(self) -> None:
-        """Install without downloading optional release sources."""
+        """
+        Install without downloading optional release sources.
+
+        :return: None.
+        :rtype: None
+        """
+
         checksums = self.root / "SHA256SUMS"
         with checksums.open("a") as stream:
             stream.write(

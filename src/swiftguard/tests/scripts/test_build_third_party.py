@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
-"""Test third-party resource preparation without network access."""
+"""
+scripts/test_build_third_party.py: Test release sources and notices.
+"""
 
 from __future__ import annotations
 
@@ -25,7 +27,15 @@ from scripts import build_third_party as third_party
 
 
 def archive_bytes(files: dict[str, bytes]) -> bytes:
-    """Create an in-memory upstream archive fixture."""
+    """
+    Create an in-memory upstream archive fixture.
+
+    :param files: Archive paths and original bytes.
+    :type files: dict[str, bytes]
+    :return: Compressed archive.
+    :rtype: bytes
+    """
+
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
         for name, content in files.items():
@@ -36,11 +46,20 @@ def archive_bytes(files: dict[str, bytes]) -> bytes:
 
 
 class ThirdPartyTests(unittest.TestCase):
-    """Exercise packaging and failure boundaries."""
+    """
+    Exercise packaging and failure boundaries.
+    """
 
     def test_prepare_copies_verbatim_sources_and_referenced_notices(
         self,
     ) -> None:
+        """
+        Keep source bytes outside the app and preserve referenced terms.
+
+        :return: None.
+        :rtype: None
+        """
+
         payload = archive_bytes(
             {
                 "fixture/LICENSES/MIT.txt": b"original license\n",
@@ -116,6 +135,13 @@ class ThirdPartyTests(unittest.TestCase):
             )
 
     def test_prepare_rejects_sources_inside_app(self) -> None:
+        """
+        Reject source destinations within the signed application.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "fixture.app"
             with (
@@ -127,6 +153,13 @@ class ThirdPartyTests(unittest.TestCase):
                 )
 
     def test_crate_notices_preserve_copyrights_and_unlicense(self) -> None:
+        """
+        Copy original crate copyright and public-domain license files.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             crate = root / "crate"
@@ -163,6 +196,13 @@ class ThirdPartyTests(unittest.TestCase):
     def test_assembly_deduplicates_sources_and_keeps_both_build_records(
         self,
     ) -> None:
+        """
+        Merge common sources while retaining architecture provenance.
+
+        :return: None.
+        :rtype: None
+        """
+
         payload = archive_bytes({"fixture/LICENSE": b"terms\n"})
         source = third_party.Source(
             "fixture.tar.gz",
@@ -233,6 +273,13 @@ class ThirdPartyTests(unittest.TestCase):
     def test_checksum_paths_reject_duplicates_traversal_and_missing_files(
         self,
     ) -> None:
+        """
+        Reject ambiguous or unexpected signed artifact paths.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for content in (
@@ -246,6 +293,13 @@ class ThirdPartyTests(unittest.TestCase):
                     third_party.verify_package(root, "arm64")
 
     def test_download_rejects_bad_hash_and_network_failure(self) -> None:
+        """
+        Fail downloads without retaining partial archive bytes.
+
+        :return: None.
+        :rtype: None
+        """
+
         source = third_party.Source(
             "fixture.tar.gz", "https://example.invalid/source", "0" * 64
         )
@@ -275,6 +329,13 @@ class ThirdPartyTests(unittest.TestCase):
     def test_source_notices_retain_original_comments_without_code(
         self,
     ) -> None:
+        """
+        Preserve original license comments without implementation code.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive = root / "cipher.tar.gz"
@@ -301,6 +362,13 @@ class ThirdPartyTests(unittest.TestCase):
             )
 
     def test_rejects_unsafe_and_missing_license_references(self) -> None:
+        """
+        Reject unsafe archive paths and unresolved attribution licenses.
+
+        :return: None.
+        :rtype: None
+        """
+
         cases = (
             {"fixture/../../LICENSE": b"escape"},
             {
@@ -325,6 +393,13 @@ class ThirdPartyTests(unittest.TestCase):
                     third_party._copy_notices(archive, root / f"out{index}")
 
     def test_versions_and_binary_metadata_are_required(self) -> None:
+        """
+        Reject uncovered versions and missing native library identities.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "fixture.app"
             binaries = bundle / "Contents/MacOS"

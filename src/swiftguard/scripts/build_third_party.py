@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
-"""Prepare separate release sources and bundled verbatim notices."""
+"""
+scripts/build_third_party.py: Prepare separate sources and app notices.
+"""
 
 from __future__ import annotations
 
@@ -29,7 +31,9 @@ from pathlib import Path, PurePosixPath
 
 @dataclass(frozen=True)
 class Source:
-    """An immutable public upstream source archive."""
+    """
+    An immutable public upstream source archive.
+    """
 
     name: str
     url: str
@@ -126,6 +130,15 @@ _RUNTIME_DISTRIBUTIONS = (
 
 
 def _check_versions(bundle: Path) -> None:
+    """
+    Require sources matching interpreter and native library versions.
+
+    :param bundle: Compiled application.
+    :type bundle: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     from PySide6.QtCore import qVersion
 
     if sys.version_info[:3] != (3, 15, 2):
@@ -158,6 +171,17 @@ def _check_versions(bundle: Path) -> None:
 
 
 def _download(source: Source, destination: Path) -> None:
+    """
+    Download bounded archive bytes and require the pinned digest.
+
+    :param source: Upstream source identity.
+    :type source: Source
+    :param destination: New archive path.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     digest = hashlib.sha256()
     size = 0
     if destination.exists() or destination.is_symlink():
@@ -183,6 +207,15 @@ def _download(source: Source, destination: Path) -> None:
 
 
 def _notice_file(path: PurePosixPath) -> bool:
+    """
+    Recognize license and attribution filenames.
+
+    :param path: Archive-relative path.
+    :type path: pathlib.PurePosixPath
+    :return: Whether to retain the file.
+    :rtype: bool
+    """
+
     name = path.name.lower()
     return (
         name in {"qt_attribution.json", "unlicense"}
@@ -194,6 +227,17 @@ def _notice_file(path: PurePosixPath) -> bool:
 
 
 def _copy_notices(archive: Path, destination: Path) -> None:
+    """
+    Copy regular notice files and licenses referenced by Qt metadata.
+
+    :param archive: Verified source archive.
+    :type archive: pathlib.Path
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     count = 0
     with tarfile.open(archive, "r:*") as source:
         members = source.getmembers()
@@ -263,6 +307,15 @@ def _copy_notices(archive: Path, destination: Path) -> None:
 
 
 def _copy_distribution_notices(destination: Path) -> None:
+    """
+    Retain installed Python distribution license files verbatim.
+
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     for name in _RUNTIME_DISTRIBUTIONS:
         distribution = importlib.metadata.distribution(name)
         for file in distribution.files or ():
@@ -280,6 +333,17 @@ def _copy_distribution_notices(destination: Path) -> None:
 
 
 def _copy_rust_notices(helper: Path, destination: Path) -> None:
+    """
+    Collect notices from the helper's locked macOS Cargo graph.
+
+    :param helper: Helper source root.
+    :type helper: pathlib.Path
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     from scripts import build_common
 
     target = {
@@ -335,7 +399,17 @@ def _copy_rust_notices(helper: Path, destination: Path) -> None:
 
 
 def _copy_source_notices(archive: Path, destination: Path) -> None:
-    """Retain copyright and license comments embedded in C source."""
+    """
+    Retain copyright and license comments embedded in C source.
+
+    :param archive: Verified source archive.
+    :type archive: pathlib.Path
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     with tarfile.open(archive, "r:*") as source:
         for member in source.getmembers():
             path = PurePosixPath(member.name)
@@ -377,6 +451,13 @@ def _copy_source_notices(archive: Path, destination: Path) -> None:
 
 
 def _manifest() -> list[dict[str, str]]:
+    """
+    Describe original archive names, URLs and pinned digests.
+
+    :return: Source inventory.
+    :rtype: list[dict[str, str]]
+    """
+
     return [
         {"file": source.name, "url": source.url, "sha256": source.sha256}
         for source in SOURCES
@@ -384,6 +465,15 @@ def _manifest() -> list[dict[str, str]]:
 
 
 def _build_info(bundle: Path) -> dict[str, object]:
+    """
+    Record build versions and embedded FFmpeg configuration.
+
+    :param bundle: Compiled application.
+    :type bundle: pathlib.Path
+    :return: Architecture-specific build information.
+    :rtype: dict[str, object]
+    """
+
     configurations: dict[str, list[str]] = {}
     for name in _FFMPEG_LIBRARIES:
         data = (bundle / "Contents/MacOS" / name).read_bytes()
@@ -419,7 +509,19 @@ def _build_info(bundle: Path) -> dict[str, object]:
 
 
 def prepare(bundle: Path, archives: Path, helper: Path) -> None:
-    """Keep sources outside the app; add only notices before signing."""
+    """
+    Keep sources outside the app; add only notices before signing.
+
+    :param bundle: Compiled application.
+    :type bundle: pathlib.Path
+    :param archives: New source directory outside the application.
+    :type archives: pathlib.Path
+    :param helper: Helper source root.
+    :type helper: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     _check_versions(bundle)
     if archives.resolve().is_relative_to(bundle.resolve()):
         raise ValueError("Source archives must be outside the app bundle")
@@ -488,7 +590,17 @@ def prepare(bundle: Path, archives: Path, helper: Path) -> None:
 
 
 def verify_package(directory: Path, architecture: str) -> None:
-    """Validate signed checksum paths before shell verification."""
+    """
+    Validate signed checksum paths before shell verification.
+
+    :param directory: Downloaded architecture artifact directory.
+    :type directory: pathlib.Path
+    :param architecture: Expected package architecture.
+    :type architecture: str
+    :return: None.
+    :rtype: None
+    """
+
     expected = {
         f"swiftGuard-{architecture}.pkg",
         *(f"third-party-sources/{source.name}" for source in SOURCES),
@@ -517,7 +629,17 @@ def verify_package(directory: Path, architecture: str) -> None:
 
 
 def assemble(packages: Path, release: Path) -> None:
-    """Merge architecture inventories into one source download."""
+    """
+    Merge architecture inventories into one source download.
+
+    :param packages: Parent of both downloaded artifact directories.
+    :type packages: pathlib.Path
+    :param release: Final release output directory.
+    :type release: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     with tarfile.open(release / SOURCE_ASSET, "x:gz") as archive:
         common = [source.name for source in SOURCES] + [
             "sources.json",
@@ -553,6 +675,13 @@ def assemble(packages: Path, release: Path) -> None:
 
 
 def main() -> None:
+    """
+    Verify signed artifact paths or assemble separate sources.
+
+    :return: None.
+    :rtype: None
+    """
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     verify = commands.add_parser("verify-package")

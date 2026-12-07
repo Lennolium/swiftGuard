@@ -1464,7 +1464,13 @@ class ProductionBuildTests(unittest.TestCase):
                 build.release_checksums(package, "short-key-id")
 
     def test_release_checksums_include_separate_sources(self) -> None:
-        """Authenticate source bytes alongside the installer."""
+        """
+        Authenticate source bytes alongside the installer.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             package = root / "swiftGuard-arm64.pkg"
@@ -1903,7 +1909,13 @@ class ProductionBuildTests(unittest.TestCase):
                 release_audit._verify_library_constraint(bundle)
 
     def test_source_preparation_failure_prevents_app_signing(self) -> None:
-        """Stop signing if third-party material is unavailable."""
+        """
+        Stop signing if third-party material is unavailable.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / "output"
@@ -1956,7 +1968,20 @@ class ProductionBuildTests(unittest.TestCase):
             executable.parent.mkdir()
             executable.write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
 
-            def sign_after_documents(*_args, **_kwargs) -> None:
+            def sign_after_documents(
+                *_args: object, **_kwargs: object
+            ) -> None:
+                """
+                Require original documents to be present before signing.
+
+                :param _args: Signing arguments.
+                :type _args: object
+                :param _kwargs: Signing options.
+                :type _kwargs: object
+                :return: None.
+                :rtype: None
+                """
+
                 for name in ("ACKNOWLEDGEMENTS.md", "LICENSE"):
                     self.assertEqual(
                         (resources / name).read_bytes(),
