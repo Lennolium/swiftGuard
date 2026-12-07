@@ -498,9 +498,51 @@ The helper's independent Cargo/protocol versions are not application versions.
 Each release directory contains `swiftGuard-arm64.pkg` or
 `swiftGuard-x86_64.pkg`, without a random suffix in the package filename.
 
+Before signing, the builder copies `ACKNOWLEDGEMENTS.md` and `LICENSE` to
+`Contents/Resources`. It downloads hash-pinned QtBase, QtImageFormats,
+QtMultimedia, QtSvg and PySide 6.12.1 sources, FFmpeg 9.0.2, the Qt 6.12.1
+supermodule with its provisioning recipes, Python 3.15.2, APSW 3.54.1.0 and
+SQLite3 Multiple Ciphers 2.7.1 to `dist/<build-id>/third-party-sources`.
+Only verbatim license, attribution and referenced license files are copied
+to `Contents/Resources/ThirdParty/Notices`; source archives remain outside
+the signed app and installer. `sources.json` records upstream URLs and
+SHA-256 hashes. Build information records wheel versions and the FFmpeg
+configuration strings actually embedded in the architecture's libraries.
+The builder rejects missing downloads, hash mismatches, unexpected Qt/PySide
+versions and unexpected FFmpeg payloads. Version updates require review
+and new source hashes.
+
+The release workflow verifies each architecture's signed package and source
+checksums, requires identical common source archives, and combines them with
+both build records into one `swiftGuard-third-party-sources.tar.gz` download
+on the existing release. Final GPG-signed `SHA256SUMS` covers both PKGs and
+this source download. Users do not need to download sources to install.
+
+This collection is **not a complete notice or corresponding-source
+determination**. The official PySide wheels lack the complete Qt notices and
+do not establish the exact source revisions, patches or configuration used
+to build their Qt/FFmpeg binaries. Before publishing, verify that provenance,
+identify any missing build materials and provide remaining applicable notices
+and sources. Python source license files and source-embedded copyright and
+license comments from Python, FFmpeg and SQLite cipher C code
+are retained alongside the Qt notices; installed runtime distributions'
+license metadata is copied verbatim as well. Cargo license and copyright
+files come from the locked macOS dependency graph, conservatively including
+build/test crates, and are kept under `ThirdParty/Notices/rust`.
+Verify source and build instructions permit recipients to rebuild,
+re-sign and install modified versions without distributing private keys.
+The builder warns about the outstanding review; it does not certify
+compliance. See `ACKNOWLEDGEMENTS.md` for the inspected draft inventory.
+
+The builder excludes the unused PDF image plugin by its Nuitka DLL destination
+path and rejects the plugin, bare QtPdf library or QtPdf framework in the
+bundle; verify this against each newly built artifact. The other image,
+multimedia and TLS plugins are retained.
+
 The standard release build requires GPG and the private signing key matching
 the default fingerprint configured in `scripts/build_production.py`.
-It creates `SHA256SUMS` for the final architecture-labelled PKG and an ASCII
+It creates `SHA256SUMS` for the final architecture-labelled PKG and the
+separate source files, plus an ASCII
 armored detached signature `SHA256SUMS.asc`, then verifies the signature.
 Missing keys or failed signing/verification fail the build; the private key
 is never generated, copied or exported by the build. Publishing the PKG alone
@@ -514,8 +556,8 @@ shasum -a 256 -c SHA256SUMS
 ```
 
 SBOM and inspection reports remain local. The build does not generate
-`AUDIT-SHA256SUMS` or its signature; publish the PKG, `SHA256SUMS` and
-`SHA256SUMS.asc`.
+`AUDIT-SHA256SUMS` or its signature. The release publishes both PKGs,
+`swiftGuard-third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
 
 An untrusted checksum alone does not establish provenance; GPG does not provide
 Apple notarization or Gatekeeper approval.

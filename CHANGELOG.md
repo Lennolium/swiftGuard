@@ -30,6 +30,7 @@ _Complete rewrite of the earlier USB-only application, with a new interface, bro
 
 ### Fixed
 
+- Detect loss of previously connected USB, Bluetooth and Wi-Fi dead-man switches during the first fresh scan after protection or sensor activation ([#71](https://github.com/Lennolium/swiftGuard/pull/71))
 - Report storage initialization, write and recovery failures instead of silently treating event history as persisted ([`aaf9fdd`](https://github.com/Lennolium/swiftGuard/commit/aaf9fdd))
 - Preserve countdown deadlines without displaying an extra second due to floating-point rounding ([`fe5eaff`](https://github.com/Lennolium/swiftGuard/commit/fe5eaff))
 - Allow startup when macOS denies native fault-handler registration and log the loss of native crash-stack capture ([#59](https://github.com/Lennolium/swiftGuard/pull/59))

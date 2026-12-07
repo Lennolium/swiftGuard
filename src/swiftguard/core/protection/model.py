@@ -890,6 +890,20 @@ class ProtectionModel(QObject):
             )
             for interface in snapshot
         )
+        lost_switches = [
+            name
+            for name in sorted(previous_switches)
+            if not self.devices[name].connected
+        ]
+        for name in lost_switches:
+            self.handle_change(
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard", "Dead-man switch disconnected"
+                ),
+                name,
+                "Wi-Fi",
+                device=name,
+            )
         if previous is None:
             for interface in snapshot:
                 if interface.connected and (
@@ -927,20 +941,6 @@ class ProtectionModel(QObject):
                 )
                 for interface in changed
             )
-            lost_switches = [
-                name
-                for name in sorted(previous_switches)
-                if not self.devices[name].connected
-            ]
-            for name in lost_switches:
-                self.handle_change(
-                    QT_TRANSLATE_NOOP(
-                        "swiftGuard", "Dead-man switch disconnected"
-                    ),
-                    name,
-                    "Wi-Fi",
-                    device=name,
-                )
             self.handle_change(
                 QT_TRANSLATE_NOOP("swiftGuard", "Wi-Fi state changed"),
                 self.observation_messages["Wi-Fi"],
@@ -1148,7 +1148,7 @@ class ProtectionModel(QObject):
                     self.devices[name].identity, current[name].identity
                 )
             }
-        if record_changes and sensor in self.observation_baselines:
+        if record_changes:
             for name in sorted(replacements & self.dead_man_switches):
                 old = self.devices[name]
                 self.devices[name] = replace(old, connected=False)
@@ -1187,7 +1187,8 @@ class ProtectionModel(QObject):
             transitions = sorted(
                 (previous ^ connected_now) | replacements
                 if sensor in self.observation_baselines
-                else connected_now - self.trusted - self.dead_man_switches
+                else (connected_now - self.trusted - self.dead_man_switches)
+                | ((previous - connected_now) & self.dead_man_switches)
             )
             if transitions:
                 LOGGER.info(

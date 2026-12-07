@@ -149,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/package"
-          python3 -c 'import os, pathlib, shutil; root=pathlib.Path("dist"); matches=list(root.glob("*/swiftGuard-"+os.environ["ARCH"]+".pkg")); assert len(matches)==1, "Expected exactly one package"; [shutil.copy2(matches[0].parent/name, pathlib.Path(os.environ["RUNNER_TEMP"])/"package"/name) for name in (matches[0].name,"SHA256SUMS","SHA256SUMS.asc")]'
+          python3 -c 'import os, pathlib, shutil; root=pathlib.Path("dist"); matches=list(root.glob("*/swiftGuard-"+os.environ["ARCH"]+".pkg")); assert len(matches)==1, "Expected exactly one package"; target=pathlib.Path(os.environ["RUNNER_TEMP"])/"package"; [shutil.copy2(matches[0].parent/name, target/name) for name in (matches[0].name,"SHA256SUMS","SHA256SUMS.asc")]; shutil.copytree(matches[0].parent/"third-party-sources", target/"third-party-sources")'
       - name: Upload signed package for final assembly
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -210,13 +210,19 @@ jobs:
           for arch in arm64 x86_64; do
             cd "$RUNNER_TEMP/packages/package-$arch"
             gpg --verify SHA256SUMS.asc SHA256SUMS
-            test "$(wc -l < SHA256SUMS | tr -d ' ')" = 1
-            grep -Eq "^[0-9a-f]{64}  swiftGuard-$arch\\.pkg$" SHA256SUMS
+            (
+              cd "$GITHUB_WORKSPACE/src/swiftguard"
+              python3 -m scripts.build_third_party verify-package "$RUNNER_TEMP/packages/package-$arch" "$arch"
+            )
             shasum -a 256 -c SHA256SUMS
             cp "swiftGuard-$arch.pkg" "$RUNNER_TEMP/release/"
           done
+          (
+            cd "$GITHUB_WORKSPACE/src/swiftguard"
+            python3 -m scripts.build_third_party assemble "$RUNNER_TEMP/packages" "$RUNNER_TEMP/release"
+          )
           cd "$RUNNER_TEMP/release"
-          shasum -a 256 swiftGuard-arm64.pkg swiftGuard-x86_64.pkg > SHA256SUMS
+          shasum -a 256 swiftGuard-arm64.pkg swiftGuard-x86_64.pkg swiftGuard-third-party-sources.tar.gz > SHA256SUMS
           gpg --armor --detach-sign --local-user F452A2521A91043CA02D4C065BE3C31EF9DFCEA7 --output SHA256SUMS.asc SHA256SUMS
           gpg --verify SHA256SUMS.asc SHA256SUMS
           shasum -a 256 -c SHA256SUMS
@@ -252,6 +258,7 @@ jobs:
           gh release create "v$VERSION" \
             "$RUNNER_TEMP/release/swiftGuard-arm64.pkg" \
             "$RUNNER_TEMP/release/swiftGuard-x86_64.pkg" \
+            "$RUNNER_TEMP/release/swiftGuard-third-party-sources.tar.gz" \
             "$RUNNER_TEMP/release/SHA256SUMS" \
             "$RUNNER_TEMP/release/SHA256SUMS.asc" \
             --verify-tag --draft --title "swiftGuard v$VERSION" \

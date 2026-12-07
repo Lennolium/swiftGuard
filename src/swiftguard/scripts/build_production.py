@@ -40,6 +40,7 @@ from pathlib import Path
 
 from scripts import build_common, release_tests
 from scripts.build_common import MACHO_MAGICS, highlight
+from scripts.build_third_party import prepare as prepare_third_party
 from scripts.code_signing import APP_PROFILE, signing_identity
 from scripts.release_metadata import (
     BUILD_PATTERN,
@@ -233,6 +234,10 @@ def deployment_spec(
                         # OpenSSL, e.g. Intel Homebrew.
                         "--noinclude-dlls=libssl.dylib",
                         "--noinclude-dlls=libcrypto.dylib",
+                        (
+                            "--noinclude-dlls=PySide6/qt-plugins/"
+                            "imageformats/libqpdf.dylib"
+                        ),
                         "--macos-app-name=swiftGuard",
                         "--macos-signed-app-name=" + IDENTIFIER,
                         "--macos-app-mode=ui-element",
@@ -343,11 +348,26 @@ def prepare_bundle(
     """
 
     metadata = metadata or read_metadata(ROOT)
+    if any(
+        child.name in {"libqpdf.dylib", "QtPdf", "QtPdf.framework"}
+        for child in bundle.rglob("*")
+    ):
+        raise RuntimeError(
+            "Unused Qt PDF plugin or framework in release bundle"
+        )
     info_path = bundle / "Contents/Info.plist"
     from scripts.build_branding import build_icons
 
-    app_icon = build_icons(bundle / "Contents/Resources")
-    (bundle / "Contents/Resources/pyside_icon.icns").unlink(missing_ok=True)
+    resources = bundle / "Contents/Resources"
+    if not resources.resolve().is_relative_to(bundle.resolve()):
+        raise RuntimeError(f"External bundle resources: {resources}")
+    app_icon = build_icons(resources)
+    (resources / "pyside_icon.icns").unlink(missing_ok=True)
+    for name in ("ACKNOWLEDGEMENTS.md", "LICENSE"):
+        destination = resources / name
+        if destination.is_symlink():
+            raise RuntimeError(f"Bundle document is a symlink: {destination}")
+        shutil.copyfile(ROOT.parent.parent / name, destination)
     info = plistlib.loads(info_path.read_bytes())
     info.update(
         CFBundleIdentifier=IDENTIFIER,
@@ -580,7 +600,7 @@ def build_maintenance(
 
 def release_checksums(package: Path, key: str) -> None:
     """
-    Sign final PKG checksums, then verify the signature.
+    Sign PKG and source checksums, then verify the signature.
 
     :param package: Final, immutable package to distribute.
     :type package: pathlib.Path
@@ -593,9 +613,22 @@ def release_checksums(package: Path, key: str) -> None:
     if re.fullmatch(r"[A-Fa-f0-9]{40}", key) is None:
         raise ValueError("A full 40-digit GPG fingerprint is required")
     checksums = package.parent / "SHA256SUMS"
-    with package.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    checksums.write_text(f"{digest}  {package.name}\n", encoding="ascii")
+    sources = package.parent / "third-party-sources"
+    if sources.is_symlink():
+        raise RuntimeError(f"Source directory is a symlink: {sources}")
+    files = [package]
+    if sources.is_dir():
+        files.extend(sorted(sources.iterdir()))
+    lines = []
+    for path in files:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Non-regular release file: {path}")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        lines.append(
+            f"{digest}  {path.relative_to(package.parent).as_posix()}\n"
+        )
+    checksums.write_text("".join(lines), encoding="ascii")
     signature = checksums.with_suffix(".asc")
     try:
         run(
@@ -1948,6 +1981,15 @@ def _compile_release_bundle(
         machine, "Building the native maintenance tool and signing the app"
     )
     build_maintenance(bundle, work, metadata)
+    progress(
+        machine, "Preparing separate source downloads and bundled notices"
+    )
+    prepare_third_party(bundle, output / "third-party-sources", helper_root)
+    progress(
+        machine,
+        "WARNING: Third-party source provenance and remaining notices "
+        "require review before publishing",
+    )
     prepare_bundle(bundle, metadata)
     return helper, bundle, helper_cdhash
 

@@ -223,9 +223,9 @@ class BluetoothIdentityTests(unittest.TestCase):
                     else "Device connected",
                 )
 
-    def test_fresh_baseline_does_not_invent_switch_loss(self) -> None:
+    def test_fresh_baseline_preserves_observed_switch_loss(self) -> None:
         """
-        Avoid transitions before an observation baseline.
+        Distinguish known switch replacement from initial inventory.
 
         :return: None.
         :rtype: None
@@ -233,14 +233,23 @@ class BluetoothIdentityTests(unittest.TestCase):
 
         original = bluetooth_device()
         changed = bluetooth_device(device_serialNumber="replacement")
-        model = self.model(switches=(original,), approvals=(changed,))
-        model.apply_observation("Bluetooth", (original,))
-        model.observation_baselines.discard("Bluetooth")
-        before = len(model.events)
-        model.apply_observation("Bluetooth", (changed,))
-        self.assertFalse(model.alarm)
-        self.assertEqual(len(model.events), before)
-        self.assertIn(changed.name, model.trusted)
+        for observed in (False, True):
+            with self.subTest(observed=observed):
+                model = self.model(switches=(original,), approvals=(changed,))
+                if observed:
+                    model.apply_observation("Bluetooth", (original,))
+                    model.reset_observation("Bluetooth")
+                before = len(model.events)
+                model.apply_observation("Bluetooth", (changed,))
+                self.assertEqual(model.alarm, observed)
+                self.assertEqual(len(model.events) > before, observed)
+                self.assertIn(changed.name, model.trusted)
+                if observed:
+                    assert model.incidents.current is not None
+                    self.assertEqual(
+                        model.incidents.current.event.title,
+                        "Dead-man switch disconnected",
+                    )
 
     def test_reassessment_obeys_pause_sensor_and_policy(self) -> None:
         """

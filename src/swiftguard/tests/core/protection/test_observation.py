@@ -258,6 +258,140 @@ class ObservationTests(unittest.TestCase):
         model.apply_wifi_snapshot(off)
         self.assertTrue(model.alarm)
 
+    def apply_switch_snapshot(
+        self, sensor: str, device: Device, connected: bool
+    ) -> None:
+        """
+        Publish switch presence through the sensor's model entry point.
+
+        :param sensor: Observed sensor.
+        :type sensor: str
+        :param device: Connected fixture identity.
+        :type device: Device
+        :param connected: Whether the switch remains present.
+        :type connected: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if sensor == "Wi-Fi":
+            self.model.apply_wifi_snapshot(
+                (
+                    WiFiInterface(
+                        "en7",
+                        True,
+                        connected,
+                        "Fixture" if connected else None,
+                    ),
+                )
+            )
+        elif sensor == "Bluetooth":
+            self.model.apply_bluetooth_snapshot(
+                BluetoothSnapshot(True, (device,) if connected else ())
+            )
+        else:
+            self.model.apply_usb_snapshot((device,) if connected else ())
+
+    def test_first_fresh_snapshot_preserves_dead_man_loss(self) -> None:
+        """
+        Detect known switch loss after protection or sensor activation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.model
+        for sensor in ("USB", "Bluetooth", "Wi-Fi"):
+            for activation in ("protection", "sensor"):
+                with self.subTest(sensor=sensor, activation=activation):
+                    model.set_armed(False)
+                    device = Device(
+                        "Fixture · Wi-Fi:en7"
+                        if sensor == "Wi-Fi"
+                        else f"Fixture {sensor}",
+                        sensor,
+                        "en7" if sensor == "Wi-Fi" else "fixture",
+                        True,
+                        DeviceIdentity(sensor, (("name", "Fixture"),)),
+                    )
+                    self.apply_switch_snapshot(sensor, device, True)
+                    model.set_dead_man_switch(device.name, True)
+                    if activation == "sensor":
+                        model.set_sensor(sensor, False)
+                    model.set_armed(True)
+                    if activation == "sensor":
+                        model.set_sensor(sensor, True)
+                    self.assertNotIn(sensor, model.observation_baselines)
+                    self.apply_switch_snapshot(sensor, device, False)
+                    self.assertTrue(model.alarm)
+                    assert model.incidents.current is not None
+                    self.assertEqual(
+                        model.incidents.current.event.title,
+                        "Dead-man switch disconnected",
+                    )
+                    self.assertEqual(
+                        model.incidents.current.event.device, device.name
+                    )
+                    before = len(model.events)
+                    self.apply_switch_snapshot(sensor, device, False)
+                    self.assertEqual(len(model.events), before)
+                    model.defuse()
+
+    def test_fresh_baseline_does_not_invent_dead_man_loss(self) -> None:
+        """
+        Allow unchanged presence and switches already observed absent.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.model
+        for sensor in ("USB", "Bluetooth", "Wi-Fi"):
+            for connected in (False, True):
+                with self.subTest(sensor=sensor, connected=connected):
+                    model.set_armed(False)
+                    device = Device(
+                        "Fixture · Wi-Fi:en7"
+                        if sensor == "Wi-Fi"
+                        else f"Fixture {sensor}",
+                        sensor,
+                        "en7" if sensor == "Wi-Fi" else "fixture",
+                        True,
+                        DeviceIdentity(sensor, (("name", "Fixture"),)),
+                    )
+                    self.apply_switch_snapshot(sensor, device, True)
+                    model.set_dead_man_switch(device.name, True)
+                    self.apply_switch_snapshot(sensor, device, connected)
+                    self.assertFalse(model.alarm)
+                    model.set_armed(True)
+                    self.apply_switch_snapshot(sensor, device, connected)
+                    self.assertFalse(model.alarm)
+
+    def test_first_wifi_scan_detects_switch_loss_to_approved_network(
+        self,
+    ) -> None:
+        """
+        Do not let an approved replacement conceal initial switch loss.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.model
+        model.set_armed(False)
+        other = (WiFiInterface("en7", True, True, "Other"),)
+        home = (WiFiInterface("en7", True, True, "Fixture"),)
+        model.apply_wifi_snapshot(other)
+        model.set_trusted("Other · Wi-Fi:en7", True)
+        model.apply_wifi_snapshot(home)
+        name = "Fixture · Wi-Fi:en7"
+        model.set_dead_man_switch(name, True)
+        model.set_armed(True)
+        model.apply_wifi_snapshot(other)
+        self.assertTrue(model.alarm)
+        assert model.incidents.current is not None
+        self.assertEqual(model.incidents.current.event.device, name)
+
     def test_disabled_fixture_creates_no_hardware_sources(self) -> None:
         """
         Keep isolated and seeded windows free of real acquisition.
