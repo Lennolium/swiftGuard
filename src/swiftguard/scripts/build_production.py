@@ -1339,6 +1339,11 @@ def run_release_analysis(
             f"{item['filename']}:{location['row']} [{item['code']}]"
         )
     analysis_summary(machine, "Ruff security", details, counts)
+    if details:
+        raise RuntimeError(
+            f"Ruff security found {len(details)} findings; "
+            "refusing to continue"
+        )
     progress(
         machine, "Checking Python and Rust security patterns with Semgrep"
     )

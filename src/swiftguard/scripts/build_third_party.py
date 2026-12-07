@@ -170,6 +170,26 @@ def _check_versions(bundle: Path) -> None:
         raise RuntimeError("Uncovered FFmpeg version")
 
 
+def _source_opener() -> urllib.request.OpenerDirector:
+    """
+    Allow only HTTPS transport, including redirect destinations.
+
+    :return: Opener without HTTP, FTP or local-file handlers.
+    :rtype: urllib.request.OpenerDirector
+    """
+
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPRedirectHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.UnknownHandler(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
 def _download(source: Source, destination: Path) -> None:
     """
     Download bounded archive bytes and require the pinned digest.
@@ -188,7 +208,7 @@ def _download(source: Source, destination: Path) -> None:
         raise FileExistsError(destination)
     try:
         with (
-            urllib.request.urlopen(source.url, timeout=120) as response,
+            _source_opener().open(source.url, timeout=120) as response,
             destination.open("xb") as output,
         ):
             while chunk := response.read(1024 * 1024):
