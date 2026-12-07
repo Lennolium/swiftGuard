@@ -272,7 +272,7 @@ class ThirdPartyTests(unittest.TestCase):
                 third_party._download(source, path)
             self.assertEqual(path.read_bytes(), b"existing")
 
-    def test_cipher_notices_retain_original_comments_without_code(
+    def test_source_notices_retain_original_comments_without_code(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -290,7 +290,7 @@ class ThirdPartyTests(unittest.TestCase):
                     }
                 )
             )
-            third_party._copy_cipher_notices(archive, root / "Notices")
+            third_party._copy_source_notices(archive, root / "Notices")
             notice = (
                 root / "Notices/cipher/src/component.c.notices.txt"
             ).read_bytes()

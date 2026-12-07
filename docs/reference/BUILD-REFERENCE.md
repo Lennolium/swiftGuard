@@ -523,7 +523,8 @@ determination**. The official PySide wheels lack the complete Qt notices and
 do not establish the exact source revisions, patches or configuration used
 to build their Qt/FFmpeg binaries. Before publishing, verify that provenance,
 identify any missing build materials and provide remaining applicable notices
-and sources. Python source license files and SQLite cipher license comments
+and sources. Python source license files and source-embedded copyright and
+license comments from Python, FFmpeg and SQLite cipher C code
 are retained alongside the Qt notices; installed runtime distributions'
 license metadata is copied verbatim as well. Cargo license and copyright
 files come from the locked macOS dependency graph, conservatively including

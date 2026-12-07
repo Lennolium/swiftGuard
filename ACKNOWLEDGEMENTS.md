@@ -26,6 +26,8 @@ The production builder copies this file and `LICENSE` into the app's
 attribution files are in `Contents/Resources/ThirdParty/Notices`.
 This includes installed Python distribution notices and the helper's locked
 macOS Cargo graph, conservatively including build/test dependencies.
+Copyright and license comments embedded in Python, FFmpeg and SQLite cipher
+C source are retained as separate notice files without implementation code.
 Versioned Qt, PySide, FFmpeg, Python and SQLite cipher source archives are
 provided separately as `swiftGuard-third-party-sources.tar.gz` on the
 [same release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0);

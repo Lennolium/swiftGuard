@@ -334,8 +334,8 @@ def _copy_rust_notices(helper: Path, destination: Path) -> None:
             shutil.copyfile(source, target_path)
 
 
-def _copy_cipher_notices(archive: Path, destination: Path) -> None:
-    """Retain licenses embedded in the cipher's C source headers."""
+def _copy_source_notices(archive: Path, destination: Path) -> None:
+    """Retain copyright and license comments embedded in C source."""
     with tarfile.open(archive, "r:*") as source:
         for member in source.getmembers():
             path = PurePosixPath(member.name)
@@ -346,15 +346,19 @@ def _copy_cipher_notices(archive: Path, destination: Path) -> None:
                 or ".." in path.parts
                 or member.size > 32 * 1024 * 1024
             ):
-                raise RuntimeError(f"Unsafe cipher source: {member.name}")
+                raise RuntimeError(f"Unsafe notice source: {member.name}")
             stream = source.extractfile(member)
             if stream is None:
-                raise RuntimeError(f"Missing cipher source: {member.name}")
+                raise RuntimeError(f"Missing notice source: {member.name}")
             with stream:
                 content = stream.read()
             comments = [
                 match.group()
-                for match in re.finditer(rb"/\*.*?\*/", content, re.DOTALL)
+                for match in re.finditer(
+                    rb"^[ \t]*/\*.*?\*/",
+                    content,
+                    re.DOTALL | re.MULTILINE,
+                )
                 if any(
                     marker in match.group().lower()
                     for marker in (
@@ -431,8 +435,10 @@ def prepare(bundle: Path, archives: Path, helper: Path) -> None:
         path = archives / source.name
         _download(source, path)
         _copy_notices(path, notices)
-        if source.name.startswith("SQLite3MultipleCiphers-"):
-            _copy_cipher_notices(path, notices)
+        if source.name.startswith(
+            ("SQLite3MultipleCiphers-", "ffmpeg-", "Python-")
+        ):
+            _copy_source_notices(path, notices)
     _copy_distribution_notices(notices)
     _copy_rust_notices(helper, notices)
     manifest = json.dumps(_manifest(), indent=2) + "\n"
