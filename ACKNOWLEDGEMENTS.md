@@ -21,9 +21,18 @@ installed distributions are distinguished from observed native payloads.
 Cargo versions come from `src/swiftguardhelper/Cargo.lock` at that commit.
 These are release snapshots, not immutable Python dependency pins.
 
-For a release, this file is intended to be shipped with the application and
-to be available from the same GitHub repository/release as the binaries. The
-components added by a later build require their own applicable notices.
+The production builder copies this file and `LICENSE` into the app's
+`Contents/Resources` before signing. Verbatim third-party license and
+attribution files are in `Contents/Resources/ThirdParty/Notices`.
+Versioned Qt, PySide, FFmpeg, Python and SQLite cipher source archives are
+provided separately as `swiftGuard-third-party-sources.tar.gz` on the
+[same release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0);
+they are not included in the app or installer. The source download includes
+upstream URLs, SHA-256 hashes, Qt provisioning recipes and per-architecture
+build information. This conservative collection does not assert that every
+listed component was built into the app or independently establish exact
+wheel source revisions and downstream patches. Components added by a later
+build require their own notices and applicable sources.
 If a build omits a component, its notice need not be shipped solely
 because that component exists in the development environment.
 
@@ -116,6 +125,12 @@ packages. Absence of a Python import is not evidence that a native dependency
 is absent. No QtWebEngine library or QtWebEngineProcess was found; this does
 not exclude Chromium-derived code within QtPdf.
 
+The current builder excludes the PDF image plugin specifically, while keeping
+the other image plugins, and rejects a bundle that still contains that plugin
+or QtPdf (including a bare library or framework). The inventory above
+describes the earlier draft packages;
+the exclusion must be verified against newly built artifacts.
+
 Qt's upstream notices for the shipped module groups are:
 
 | Module group | Upstream component notices |
@@ -127,10 +142,14 @@ Qt's upstream notices for the shipped module groups are:
 
 These module lists cover multiple platforms and build configurations; they
 are not proof that every listed upstream component is compiled into these
-macOS binaries. The corresponding Qt/QtPdf source and SBOM notices identify
-the applicable component copyrights and full license terms. Those notices
-must accompany the distributed components; links here do not replace
-license texts or notices that a component requires with binary distribution.
+macOS binaries. The separate source download includes the QtBase,
+QtImageFormats, QtMultimedia, QtSvg and PySide 6.12.1 source archives.
+The app retains their license and attribution files and the original files
+referenced by their attribution metadata.
+QtPdf is excluded from new builds, subject to artifact verification.
+These files are not proof that Qt's build configuration or patches exactly
+match the wheel binaries; verify that provenance and any additional applicable
+notices before publishing.
 
 Because this project distributes a GPL-3.0-only application, the project's
 `LICENSE` supplies the GPLv3 license for the project and for Qt components
@@ -211,11 +230,16 @@ That notice includes the full LGPL 2.1 text and identifies additional
 BSD, ISC, MIT and MPL-2.0 code within FFmpeg. Qt also lists separate
 Boost, libjpeg and zlib notices for its FFmpeg sources. Redistribution must
 retain the applicable notices and satisfy the source/relinking requirements
-of the selected license. FFmpeg's source is available as
-[FFmpeg 9.0.2](https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.gz), and Qt's
-[provisioning scripts](https://code.qt.io/cgit/qt/qt5.git/tree/coin/provisioning)
-describe its prebuilt FFmpeg configuration. These upstream links are not a
-claim that swiftGuard already provides corresponding source for every binary.
+of the selected license. The separate release source download includes the
+original
+[FFmpeg 9.0.2 source](https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.gz)
+and the versioned Qt supermodule archive containing
+[provisioning scripts](https://code.qt.io/cgit/qt/qt5.git/tree/coin/provisioning?h=v6.12.1).
+Qt's FFmpeg provisioning utility specifies the same source archive SHA-1
+(`40c70cddcdc2e32b1b0fad2c85915c9145532452`); its macOS recipe and
+configuration resemble the options embedded in the inspected draft binaries.
+This does not independently establish that those recipes, sources and patches
+are the complete corresponding source of the wheel binaries.
 
 ### Zstandard
 

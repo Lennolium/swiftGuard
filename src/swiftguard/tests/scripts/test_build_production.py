@@ -993,6 +993,9 @@ class ProductionBuildTests(unittest.TestCase):
                     :rtype: None
                     """
 
+                    checks["prepare_third_party"].assert_called_with(
+                        bundle, bundle.parent / "third-party-sources"
+                    )
                     (bundle / "Contents/Info.plist").write_bytes(
                         plistlib.dumps(
                             {
@@ -1025,6 +1028,7 @@ class ProductionBuildTests(unittest.TestCase):
                         build,
                         run_release_analysis=unittest.mock.DEFAULT,
                         stage_sources=unittest.mock.DEFAULT,
+                        prepare_third_party=unittest.mock.DEFAULT,
                         release_checksums=unittest.mock.DEFAULT,
                         trivy_scan=unittest.mock.DEFAULT,
                         embedded_info=unittest.mock.Mock(
@@ -1061,6 +1065,9 @@ class ProductionBuildTests(unittest.TestCase):
                     self.assertEqual(badges.call_count, 2 * len(expected))
                     self.assertEqual(
                         audits["inspect_release"].call_count, len(expected)
+                    )
+                    self.assertEqual(
+                        checks["prepare_third_party"].call_count, len(expected)
                     )
                     self.assertEqual(
                         audits["write_sboms"].call_count,
@@ -1454,6 +1461,40 @@ class ProductionBuildTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build.release_checksums(package, "short-key-id")
 
+    def test_release_checksums_include_separate_sources(self) -> None:
+        """Authenticate source bytes alongside the installer."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "swiftGuard-arm64.pkg"
+            package.write_bytes(b"installer")
+            sources = root / "third-party-sources"
+            sources.mkdir()
+            archive = sources / "fixture.tar.gz"
+            archive.write_bytes(b"original source archive")
+            with patch.object(build, "run"):
+                build.release_checksums(package, build.DEFAULT_GPG_KEY)
+            self.assertEqual(
+                (root / "SHA256SUMS").read_text().splitlines(),
+                [
+                    (
+                        f"{hashlib.sha256(package.read_bytes()).hexdigest()}"
+                        "  swiftGuard-arm64.pkg"
+                    ),
+                    (
+                        f"{hashlib.sha256(archive.read_bytes()).hexdigest()}"
+                        "  third-party-sources/fixture.tar.gz"
+                    ),
+                ],
+            )
+            archive.unlink()
+            archive.symlink_to(package)
+            with (
+                patch.object(build, "run") as run,
+                self.assertRaisesRegex(RuntimeError, "Non-regular"),
+            ):
+                build.release_checksums(package, build.DEFAULT_GPG_KEY)
+            run.assert_not_called()
+
     def test_intel_python_tools_keep_the_requested_architecture(self) -> None:
         """
         Preserve x86_64 execution when spawning a universal interpreter.
@@ -1560,6 +1601,10 @@ class ProductionBuildTests(unittest.TestCase):
                 "--python-flag=safe_path",
                 "--noinclude-dlls=libssl.dylib",
                 "--noinclude-dlls=libcrypto.dylib",
+                (
+                    "--noinclude-dlls=PySide6/qt-plugins/"
+                    "imageformats/libqpdf.dylib"
+                ),
                 "--include-module=core.platform._production_identity",
             ):
                 self.assertIn(flag, arguments)
@@ -1855,6 +1900,39 @@ class ProductionBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Missing library"):
                 release_audit._verify_library_constraint(bundle)
 
+    def test_source_preparation_failure_prevents_app_signing(self) -> None:
+        """Stop signing if third-party material is unavailable."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            work = root / "work"
+            output.mkdir()
+            work.mkdir()
+            (output / "swiftGuard.app").mkdir()
+            metadata = ReleaseMetadata("1.2.3", "2026.42", "2026-11-17")
+            with patch.multiple(
+                build,
+                build_signed_helper=Mock(
+                    return_value=(root / "helper", "a" * 40)
+                ),
+                stage_sources=Mock(),
+                run=Mock(),
+                deployment_spec=Mock(return_value=root / "spec"),
+                embedded_info=Mock(
+                    return_value=build.executable_info(
+                        build.IDENTIFIER, "swiftGuard", metadata
+                    )
+                ),
+                build_maintenance=Mock(),
+                prepare_third_party=Mock(side_effect=OSError("offline")),
+                prepare_bundle=unittest.mock.DEFAULT,
+            ) as mocks:
+                with self.assertRaisesRegex(OSError, "offline"):
+                    build._compile_release_bundle(
+                        "arm64", root, output, work, metadata, None
+                    )
+                mocks["prepare_bundle"].assert_not_called()
+
     def test_nested_signing_and_external_symlinks(self) -> None:
         """
         Finalize metadata, sign inside out and reject outside links.
@@ -1875,8 +1953,19 @@ class ProductionBuildTests(unittest.TestCase):
             executable = contents / "MacOS/fixture"
             executable.parent.mkdir()
             executable.write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
+
+            def sign_after_documents(*_args, **_kwargs) -> None:
+                for name in ("ACKNOWLEDGEMENTS.md", "LICENSE"):
+                    self.assertEqual(
+                        (resources / name).read_bytes(),
+                        (build.ROOT.parent.parent / name).read_bytes(),
+                    )
+
             with (
-                patch("scripts.build_production.sign") as sign,
+                patch(
+                    "scripts.build_production.sign",
+                    side_effect=sign_after_documents,
+                ) as sign,
                 patch("scripts.build_production.run") as run,
             ):
                 build.prepare_bundle(
@@ -1916,6 +2005,31 @@ class ProductionBuildTests(unittest.TestCase):
             (contents / "escape").symlink_to(external)
             with self.assertRaises(RuntimeError):
                 build.prepare_bundle(bundle)
+            (contents / "escape").unlink()
+            notice = resources / "ACKNOWLEDGEMENTS.md"
+            notice.unlink()
+            notice.symlink_to(external)
+            with self.assertRaisesRegex(RuntimeError, "document is a symlink"):
+                build.prepare_bundle(bundle)
+            self.assertEqual(external.read_text(), "not part of bundle")
+            notice.unlink()
+            for name in ("libqpdf.dylib", "QtPdf", "QtPdf.framework"):
+                unexpected = contents / name
+                unexpected.touch()
+                with (
+                    patch("scripts.build_production.sign") as sign,
+                    self.assertRaisesRegex(RuntimeError, "Qt PDF"),
+                ):
+                    build.prepare_bundle(bundle)
+                sign.assert_not_called()
+                unexpected.unlink()
+            with (
+                patch.object(build, "ROOT", Path(directory) / "missing/src"),
+                patch("scripts.build_production.sign") as sign,
+                self.assertRaises(FileNotFoundError),
+            ):
+                build.prepare_bundle(bundle)
+            sign.assert_not_called()
 
     def test_branding_renders_source_and_native_icon_sizes(self) -> None:
         """

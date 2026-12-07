@@ -291,6 +291,18 @@ class DownloadInstallerTests(unittest.TestCase):
                 self.assertNotIn("open ", log)
                 self.assertNotIn("xattr ", log)
 
+    def test_source_checksum_does_not_require_source_download(self) -> None:
+        """Install without downloading optional release sources."""
+        checksums = self.root / "SHA256SUMS"
+        with checksums.open("a") as stream:
+            stream.write(
+                f"{'a' * 64}  swiftGuard-third-party-sources.tar.gz\n"
+            )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = (self.root / "log").read_text()
+        self.assertNotIn("swiftGuard-third-party-sources.tar.gz", log)
+
     def test_bad_or_duplicate_checksum_is_rejected(self) -> None:
         """
         Reject corrupted packages and ambiguous manifest entries.
