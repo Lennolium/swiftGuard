@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.0] - 2026-12-04
+## [1.0.0] - 2026-12-07
 
 _Complete rewrite of the earlier USB-only application, with a new interface, broader monitoring and a separate privileged helper; see the [installation guide](https://github.com/Lennolium/swiftGuard/blob/main/INSTALL.md) and [security whitepaper](https://github.com/Lennolium/swiftGuard/blob/main/WHITEPAPER.md) before upgrading._
 
@@ -36,4 +36,34 @@ _Complete rewrite of the earlier USB-only application, with a new interface, bro
 - Allow startup when macOS denies native fault-handler registration and log the loss of native crash-stack capture ([#59](https://github.com/Lennolium/swiftGuard/pull/59))
 - Render Wi-Fi names as plain text to prevent crafted SSIDs from injecting rich-text markup ([#62](https://github.com/Lennolium/swiftGuard/pull/62))
 
+## [0.0.2] - 2023-10-09
+
+### Changed
+
+- Reduce the application size by removing unnecessary resource files and restructuring the project
+
+### Added
+
+- Add a setting to enable or disable automatic startup
+- Add notifications for new stable releases, checked on application startup and configurable through `check_updates`
+- Add automated code analysis for security and code quality
+- Add native Apple Silicon support through a separate ARM64 DMG, distributed as a later update to this release
+
+### Fixed
+
+- Fix bugs in the initial alpha that prevented the system from shutting down properly
+
+## [0.0.1-alpha] - 2023-09-26
+
+_Initial alpha release of the original USB-only application._
+
+### Added
+
+- Add USB device monitoring for macOS
+- Add an allowlist for authorized USB devices
+- Add configurable shutdown or hibernation responses with a countdown timer
+- Provide offline operation and publish the application as open source
+
 [1.0.0]: https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0
+[0.0.2]: https://github.com/Lennolium/swiftGuard/releases/tag/v0.0.2
+[0.0.1-alpha]: https://github.com/Lennolium/swiftGuard/releases/tag/v0.0.1-alpha
