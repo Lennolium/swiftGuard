@@ -1,88 +1,38 @@
 # Changelog
 
-Notable changes to the redesigned application are recorded here. The
-format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
-## Unreleased
-
 ## [1.0.0] - 2026-12-04
 
-Build `2026.40`.
-
-### Added
-
-- Redesigned macOS menu-bar app with USB, Bluetooth, Wi-Fi and power monitoring,
-  device approvals, dead-man switches and configurable incident responses.
-- Optional email notifications, webcam attachments and file shredding through
-  a separate privileged helper.
-- Encrypted event history using apsw-sqlite3mc. Configuration and history keys
-  are derived separately from one root key in the macOS Keychain.
-- Matched app/helper packages, installation verification, first-run permission
-  guidance and a maintenance tool. The app executable and maintenance
-  tool embed version, build and license metadata.
-- macOS CI, build progress reporting, dependency inventories and a manually
-  approved workflow that builds both architectures and creates a draft release
-  with signed checksums.
-- Accessibility guidance, light/dark screenshots and a security whitepaper
-  covering the trust boundaries and operational limits.
-- App startup diagnostics, Qt and Python warning capture, thread names and
-  private native-crash stack logs. Helper diagnostics include build identity,
-  service shutdown and panic locations without panic payloads.
-- Optional authentication for critical settings: incident responses, file
-  shredding and its selection, device approvals and dead-man switches. One
-  successful challenge grants access for up to two minutes; hiding the
-  window or switching to another application ends it earlier.
+_Complete rewrite of the earlier USB-only application, with a new interface, broader monitoring and a separate privileged helper; see the [installation guide](https://github.com/Lennolium/swiftGuard/blob/main/INSTALL.md) and [security whitepaper](https://github.com/Lennolium/swiftGuard/blob/main/WHITEPAPER.md) before upgrading._
 
 ### Changed
 
-- Require authentication for sensor deactivation, not activation, when the
-  corresponding protection setting is enabled.
-- Show dates on older event entries and on timelines spanning multiple days.
-- Group identical remembered devices in the UI and allow removal of
-  disconnected devices while retaining approvals and dead-man switches.
-- Use consistent back buttons across subwindows.
-- Shorten the complete email status to "Fields complete".
+- **Breaking:** Replace the legacy application with a Python/PySide6 interface and a Rust helper for privileged responses ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- **Breaking:** Replace DMG distribution with separate Apple Silicon and Intel PKG installers and require fresh setup instead of migrating legacy settings ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- **Breaking:** Support macOS 26 and newer, with unverified compatibility mode on macOS 14 and 15 ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Rebuild the menu-bar interface with dedicated device, sensor, response and event views, plus light and dark appearances ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Authenticate the app and helper mutually and validate installed code identities and native library loading before privileged actions ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776), [`30676b0`](https://github.com/Lennolium/swiftGuard/commit/30676b0))
+- Group identical remembered devices and allow clearing disconnected entries without deleting approvals or dead-man switches ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+
+### Added
+
+- Add Bluetooth, Wi-Fi and power monitoring alongside USB, with independently configurable sensors ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add dead-man switches for trusted USB and Bluetooth devices and Wi-Fi networks, triggering a response when the selected identity disconnects ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add optional SMTP incident notifications with webcam photo attachments ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add best-effort shredding of selected files and folders through the privileged helper, subject to path checks and execution limits ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add Touch ID authentication options for defusing, pausing, disabling sensors, opening and quitting the app ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776), [#62](https://github.com/Lennolium/swiftGuard/pull/62))
+- Add authenticated access to critical response and device settings, limited to two minutes and revoked when the window hides or another app gains focus ([#61](https://github.com/Lennolium/swiftGuard/pull/61))
+- Add encrypted configuration storage backed by the macOS Keychain, including protection for saved SMTP credentials ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add encrypted event history with expandable incident details and dated timelines, using a separate history key derived from a Keychain-held root key ([`7505862`](https://github.com/Lennolium/swiftGuard/commit/7505862))
+- Add configurable hotkeys and countdown sounds with volume control ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776), [#39](https://github.com/Lennolium/swiftGuard/pull/39))
+- Add optional update checks that notify about new releases without automatically downloading or installing them ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776))
+- Add a guided download script, signed release checksums, first-launch permission guidance and a native maintenance tool ([`99bf776`](https://github.com/Lennolium/swiftGuard/commit/99bf776), [`cb273b6`](https://github.com/Lennolium/swiftGuard/commit/cb273b6))
+- Document installation verification, accessibility and the security architecture, including self-signing, lack of notarization and shredding limitations ([`7505862`](https://github.com/Lennolium/swiftGuard/commit/7505862), [`94fbd7d`](https://github.com/Lennolium/swiftGuard/commit/94fbd7d))
 
 ### Fixed
 
-- Handle first-run storage initialization and history write/recovery failures
-  without silently reporting successful persistence.
-- Preserve the configured countdown deadline without displaying an extra
-  second due to floating-point rounding.
-- Enforce explicit types and validate scanner report fields in build and
-  installer tooling.
-- Continue startup when macOS denies native fault-handler registration
-  (`EPERM`). The normal app log records a warning; native crash stacks are
-  unavailable in that case. Other fault-log errors remain fatal.
+- Report storage initialization, write and recovery failures instead of silently treating event history as persisted ([`aaf9fdd`](https://github.com/Lennolium/swiftGuard/commit/aaf9fdd))
+- Preserve countdown deadlines without displaying an extra second due to floating-point rounding ([`fe5eaff`](https://github.com/Lennolium/swiftGuard/commit/fe5eaff))
+- Allow startup when macOS denies native fault-handler registration and log the loss of native crash-stack capture ([#59](https://github.com/Lennolium/swiftGuard/pull/59))
+- Render Wi-Fi names as plain text to prevent crafted SSIDs from injecting rich-text markup ([#62](https://github.com/Lennolium/swiftGuard/pull/62))
 
-### Security
-
-- Bind the running helper's kernel CDHash and runtime signing status to the
-  protected installed executable, in addition to the existing approved-build
-  pins and mutual app/helper authentication.
-- Constrain native library loading in the signed app and retain strict
-  ownership, path and signature checks at privileged boundaries.
-- Tighten history failure handling, pause authentication and configuration
-  integrity checks.
-- Keep shredding scoped to selected paths, with current directory contents
-  evaluated at execution time under the existing safety and resource limits.
-- Restrict existing rotated app logs to owner-only permissions at startup.
-- Display Wi-Fi network names in the devices view as plain text, so
-  crafted SSIDs cannot inject rich-text markup.
-- Keep sensor deactivation, defusal, pausing, opening and quitting on
-  separate fresh authentication; critical-settings access does not cover
-  them.
-
-### Known limitations
-
-- Packages are not Apple Developer ID signed or notarized. Follow
-  [INSTALL.md](INSTALL.md) to verify and install them.
-- macOS 26 or newer is supported. Installation on macOS 14 and 15 is allowed
-  as compatibility mode, but full operation there is unverified.
-- Shredding is best-effort: APFS snapshots, backups and SSD storage can retain
-  copies. See [WHITEPAPER.md](WHITEPAPER.md) for the full threat model.
-
-## Earlier releases
-
-The earlier DMG-based application has separate
-[release notes](https://github.com/Lennolium/swiftGuard/releases).
+[1.0.0]: https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0
