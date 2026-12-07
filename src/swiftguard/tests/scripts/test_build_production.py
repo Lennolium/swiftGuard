@@ -994,7 +994,9 @@ class ProductionBuildTests(unittest.TestCase):
                     """
 
                     checks["prepare_third_party"].assert_called_with(
-                        bundle, bundle.parent / "third-party-sources"
+                        bundle,
+                        bundle.parent / "third-party-sources",
+                        build.ROOT.parent / "swiftguardhelper",
                     )
                     (bundle / "Contents/Info.plist").write_bytes(
                         plistlib.dumps(

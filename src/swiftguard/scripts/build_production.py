@@ -1984,7 +1984,7 @@ def _compile_release_bundle(
     progress(
         machine, "Preparing separate source downloads and bundled notices"
     )
-    prepare_third_party(bundle, output / "third-party-sources")
+    prepare_third_party(bundle, output / "third-party-sources", helper_root)
     progress(
         machine,
         "WARNING: Third-party source provenance and remaining notices "

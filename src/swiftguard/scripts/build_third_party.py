@@ -185,7 +185,7 @@ def _download(source: Source, destination: Path) -> None:
 def _notice_file(path: PurePosixPath) -> bool:
     name = path.name.lower()
     return (
-        name == "qt_attribution.json"
+        name in {"qt_attribution.json", "unlicense"}
         or "LICENSES" in path.parts
         or name.startswith(
             ("license", "copying", "copyright", "notice", "authors")
@@ -279,6 +279,61 @@ def _copy_distribution_notices(destination: Path) -> None:
             shutil.copyfile(source, target)
 
 
+def _copy_rust_notices(helper: Path, destination: Path) -> None:
+    from scripts import build_common
+
+    target = {
+        "arm64": "aarch64-apple-darwin",
+        "x86_64": "x86_64-apple-darwin",
+    }[platform.machine()]
+    metadata = json.loads(
+        build_common.run(
+            [
+                "cargo",
+                "metadata",
+                "--offline",
+                "--locked",
+                "--format-version",
+                "1",
+                "--filter-platform",
+                target,
+            ],
+            helper,
+            root=helper,
+            quiet=True,
+        )
+    )
+    for package in metadata["packages"]:
+        if package["source"] is None:
+            continue
+        root = Path(package["manifest_path"]).parent
+        notices = [
+            path
+            for path in root.iterdir()
+            if _notice_file(PurePosixPath(path.name))
+        ]
+        license_file = package.get("license_file")
+        if license_file is not None:
+            notices.append(root / license_file)
+        if not notices:
+            raise RuntimeError(f"No crate notices: {package['name']}")
+        for source in set(notices):
+            if (
+                source.is_symlink()
+                or not source.is_file()
+                or not source.resolve().is_relative_to(root.resolve())
+            ):
+                raise RuntimeError(f"Unsafe crate notice: {source}")
+            target_path = (
+                destination
+                / "rust"
+                / f"{package['name']}-{package['version']}"
+                / source.relative_to(root)
+            )
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target_path)
+
+
 def _copy_cipher_notices(archive: Path, destination: Path) -> None:
     """Retain licenses embedded in the cipher's C source headers."""
     with tarfile.open(archive, "r:*") as source:
@@ -359,7 +414,7 @@ def _build_info(bundle: Path) -> dict[str, object]:
     }
 
 
-def prepare(bundle: Path, archives: Path) -> None:
+def prepare(bundle: Path, archives: Path, helper: Path) -> None:
     """Keep sources outside the app; add only notices before signing."""
     _check_versions(bundle)
     if archives.resolve().is_relative_to(bundle.resolve()):
@@ -379,6 +434,7 @@ def prepare(bundle: Path, archives: Path) -> None:
         if source.name.startswith("SQLite3MultipleCiphers-"):
             _copy_cipher_notices(path, notices)
     _copy_distribution_notices(notices)
+    _copy_rust_notices(helper, notices)
     manifest = json.dumps(_manifest(), indent=2) + "\n"
     (archives / "sources.json").write_text(manifest, encoding="utf-8")
     (root / "sources.json").write_text(manifest, encoding="utf-8")

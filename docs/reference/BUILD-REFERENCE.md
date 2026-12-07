@@ -525,7 +525,9 @@ to build their Qt/FFmpeg binaries. Before publishing, verify that provenance,
 identify any missing build materials and provide remaining applicable notices
 and sources. Python source license files and SQLite cipher license comments
 are retained alongside the Qt notices; installed runtime distributions'
-license metadata is copied verbatim as well.
+license metadata is copied verbatim as well. Cargo license and copyright
+files come from the locked macOS dependency graph, conservatively including
+build/test crates, and are kept under `ThirdParty/Notices/rust`.
 Verify source and build instructions permit recipients to rebuild,
 re-sign and install modified versions without distributing private keys.
 The builder warns about the outstanding review; it does not certify

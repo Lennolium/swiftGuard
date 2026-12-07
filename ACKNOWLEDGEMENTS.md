@@ -24,6 +24,8 @@ These are release snapshots, not immutable Python dependency pins.
 The production builder copies this file and `LICENSE` into the app's
 `Contents/Resources` before signing. Verbatim third-party license and
 attribution files are in `Contents/Resources/ThirdParty/Notices`.
+This includes installed Python distribution notices and the helper's locked
+macOS Cargo graph, conservatively including build/test dependencies.
 Versioned Qt, PySide, FFmpeg, Python and SQLite cipher source archives are
 provided separately as `swiftGuard-third-party-sources.tar.gz` on the
 [same release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0);

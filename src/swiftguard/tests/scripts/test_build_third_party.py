@@ -68,6 +68,7 @@ class ThirdPartyTests(unittest.TestCase):
             with (
                 patch.object(third_party, "_check_versions"),
                 patch.object(third_party, "_copy_distribution_notices"),
+                patch.object(third_party, "_copy_rust_notices"),
                 patch.object(
                     third_party,
                     "_build_info",
@@ -79,7 +80,7 @@ class ThirdPartyTests(unittest.TestCase):
                     "urllib.request.urlopen", return_value=io.BytesIO(payload)
                 ),
             ):
-                third_party.prepare(bundle, archives)
+                third_party.prepare(bundle, archives, Path(directory))
             root = bundle / "Contents/Resources/ThirdParty"
             self.assertEqual(
                 (archives / "fixture.tar.gz").read_bytes(), payload
@@ -121,7 +122,43 @@ class ThirdPartyTests(unittest.TestCase):
                 patch.object(third_party, "_check_versions"),
                 self.assertRaisesRegex(ValueError, "outside"),
             ):
-                third_party.prepare(bundle, bundle / "Sources")
+                third_party.prepare(
+                    bundle, bundle / "Sources", Path(directory)
+                )
+
+    def test_crate_notices_preserve_copyrights_and_unlicense(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            crate = root / "crate"
+            crate.mkdir()
+            (crate / "LICENSE-MIT").write_bytes(b"Copyright original owner\n")
+            (crate / "UNLICENSE").write_bytes(b"Original unlicense\n")
+            metadata = {
+                "packages": [
+                    {
+                        "name": "fixture",
+                        "version": "1.0.0",
+                        "source": "registry",
+                        "manifest_path": str(crate / "Cargo.toml"),
+                    }
+                ]
+            }
+            with (
+                patch(
+                    "scripts.build_common.run",
+                    return_value=json.dumps(metadata),
+                ),
+                patch("platform.machine", return_value="arm64"),
+            ):
+                third_party._copy_rust_notices(root, root / "Notices")
+            self.assertEqual(
+                (root / "Notices/rust/fixture-1.0.0/LICENSE-MIT").read_bytes(),
+                b"Copyright original owner\n",
+            )
+            self.assertEqual(
+                (root / "Notices/rust/fixture-1.0.0/UNLICENSE").read_bytes(),
+                b"Original unlicense\n",
+            )
 
     def test_assembly_deduplicates_sources_and_keeps_both_build_records(
         self,
