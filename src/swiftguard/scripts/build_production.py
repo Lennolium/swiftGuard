@@ -238,6 +238,7 @@ def deployment_spec(
                             "--noinclude-dlls=PySide6/qt-plugins/"
                             "imageformats/libqpdf.dylib"
                         ),
+                        "--noinclude-dlls=QtPdf",
                         "--macos-app-name=swiftGuard",
                         "--macos-signed-app-name=" + IDENTIFIER,
                         "--macos-app-mode=ui-element",
@@ -348,12 +349,15 @@ def prepare_bundle(
     """
 
     metadata = metadata or read_metadata(ROOT)
-    if any(
-        child.name in {"libqpdf.dylib", "QtPdf", "QtPdf.framework"}
+    pdf_payloads = sorted(
+        str(child.relative_to(bundle))
         for child in bundle.rglob("*")
-    ):
+        if child.name in {"libqpdf.dylib", "QtPdf", "QtPdf.framework"}
+    )
+    if pdf_payloads:
         raise RuntimeError(
-            "Unused Qt PDF plugin or framework in release bundle"
+            "Unused Qt PDF payload in release bundle: "
+            + ", ".join(pdf_payloads)
         )
     info_path = bundle / "Contents/Info.plist"
     from scripts.build_branding import build_icons
