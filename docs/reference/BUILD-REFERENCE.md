@@ -534,8 +534,10 @@ re-sign and install modified versions without distributing private keys.
 The builder warns about the outstanding review; it does not certify
 compliance. See `ACKNOWLEDGEMENTS.md` for the inspected draft inventory.
 
-The builder excludes the unused PDF image plugin by its Nuitka DLL destination
-path and rejects the plugin, bare QtPdf library or QtPdf framework in the
+The builder excludes both the unused PDF image plugin and its native QtPdf
+library by their Nuitka DLL destination paths. Excluding the plugin alone
+does not guarantee removal of its collected native dependencies.
+It rejects the plugin, bare QtPdf library or QtPdf framework in the
 bundle; verify this against each newly built artifact. The other image,
 multimedia and TLS plugins are retained.
 

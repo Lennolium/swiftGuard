@@ -1613,6 +1613,7 @@ class ProductionBuildTests(unittest.TestCase):
                     "--noinclude-dlls=PySide6/qt-plugins/"
                     "imageformats/libqpdf.dylib"
                 ),
+                "--noinclude-dlls=QtPdf",
                 "--include-module=core.platform._production_identity",
             ):
                 self.assertIn(flag, arguments)
