@@ -258,6 +258,11 @@ the original two-second polling is the visible fallback for detected native
 notification failures. Wi-Fi polling is every
 ten seconds with a twenty-second deadline. Acquisitions do not overlap within
 an adapter. Each sensor has its own lifecycle, baseline and failure state.
+Reactivation requires fresh inventory but retains the last observed connected
+dead-man identities for the first reconciliation. Their loss can trigger a
+response even before a new baseline is established. An identity already
+observed disconnected before activation does not become a new loss; a stale
+last-connected observation can therefore produce an alarm at reactivation.
 The polling interval does not guarantee a maximum detection delay.
 An acquisition already in progress prevents an overlapping scan; system
 scheduling and profiler execution add latency. More frequent
