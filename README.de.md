@@ -99,12 +99,14 @@ Einige Gründe, swiftGuard zu nutzen:
   [Beschlagnahmung des Silk-Road-Laptops](https://www.ccn.com/fbi-illegally-stole-ross-ulbrichts-laptop-brought-silk-road/)
   zeigt, warum ein entsperrter Computer an einem öffentlichen Ort verwundbar
   sein kann.
+- **Whistleblower:** Wer mit vertraulichen Dokumenten arbeitet, kann swiftGuard
+  so konfigurieren, dass es bei einer Polizeirazzia oder anderen Vorfällen
+  versucht, ausgewählte Dateien zu schreddern.
 - **Ein entfernbares Anwesenheitssignal:** Ein vertrauenswürdiges USB-Gerät lässt sich als
   Dead-Man-Switch einrichten. Bei seiner Trennung startet swiftGuard einen
   Countdown und führt die gewählte Reaktion aus.
 - **Verwaltete Umgebungen:** Die Überwachung kann bestehende physische
-  Sicherheitsmaßnahmen ergänzen, auch auf einem Mac als Server. Sie ersetzt
-  keine Zugriffskontrollen und stellt keine regulatorische Konformität her.
+  Sicherheitsmaßnahmen ergänzen, auch auf einem Mac als Server.
 
 > **Tipp:** Befestige ein USB-Gerät mit einem Kabel an dir und richte es als
 > Dead-Man-Switch ein. Wenn du ausgeraubt oder anderweitig von deinem Mac
@@ -245,10 +247,12 @@ Die App benötigt keine Internetverbindung, um zu funktionieren.
 **WLAN:** macOS verlangt die Berechtigung für Ortungsdienste, um den
 WLAN-Namen (SSID) zu lesen. swiftGuard fordert keine Koordinaten an und sendet
 keinen geografischen Standort. Ohne die Berechtigung ist die WLAN-Überwachung
-unvollständig.
+ausgeschaltet.
 
 **E-Mail und Kamera:** E-Mails sind optional und verwenden den von dir
-eingerichteten SMTP-Server. Wenn du auch ein Webcam-Foto aktivierst, kann es
+eingerichteten SMTP-Server. Für Gmail findest du eine
+[SMTP-Einrichtungsanleitung](INSTALL.md#gmail-smtp-setup).
+Wenn du auch ein Webcam-Foto aktivierst, kann es
 einer Benachrichtigung angehängt werden. Eine Release-Seite wird im Browser
 geöffnet. Der [Berechtigungsleitfaden](INSTALL.md#permissions-and-network-access)
 erklärt die einzelnen Berechtigungen und Netzwerkverbindungen.
@@ -276,17 +280,18 @@ Für einen lokalen Release-Build richte die Build-Voraussetzungen ein und führe
 Analyseumgebungen werden automatisch erstellt; Python 3.15 und die übrigen
 Systemvoraussetzungen müssen bereits installiert sein. Die
 [Build-Referenz](docs/reference/BUILD-REFERENCE.md) beschreibt Signierung und geänderte
-Dateien. Der Build installiert die App nicht.
+Dateien. Der Build installiert die App nicht, sondern erstellt ein
+`.pkg`-Installationspaket im Verzeichnis `dist/`.
 
 &nbsp;
 
 ## Roadmap
 
-| Jetzt | Als Nächstes | Langfristige Ziele |
+| **Jetzt** | **Als Nächstes** | **Später** |
 | --- | --- | --- |
 | Linux-Unterstützung hinzufügen | Weitere Übersetzungen hinzufügen | Unabhängige professionelle Sicherheitsprüfung |
 | Regressionstests und Fuzzing erweitern | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
-| Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Performance Benchmarks|
+| Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Leistungsbenchmarks |
 
 &nbsp;
 
@@ -315,6 +320,8 @@ Separate Entwicklungsprüfungen umfassen Ruff-Linting, mypy-Typprüfung sowie Ru
 `cargo fmt` und Clippy. Die [Entwicklungsreferenz](docs/reference/DEVELOPMENT-REFERENCE.md#checks-and-previews)
 und die [Helper-README](src/swiftguardhelper/README.md) enthalten die Befehle.
 Automatisierte Prüfungen ersetzen keine unabhängige Sicherheitsprüfung.
+Ich bin offen für eine Zusammenarbeit mit Sicherheitsforschenden und plane,
+in Zukunft eine professionelle Sicherheitsprüfung durchführen zu lassen.
 
 &nbsp;
 
@@ -330,6 +337,8 @@ findest du die [Unterstützungsmöglichkeiten](.github/FUNDING.yml).
 - **Community-Support:** Hilf anderen in [GitHub Discussions](https://github.com/Lennolium/swiftGuard/discussions).
 - **Sicherheitsmeldung:** Melde kritische Sicherheitsprobleme vertraulich gemäß der [Sicherheitsrichtlinie](.github/SECURITY.md).
 - **Pull Request:** Lies den [Beitragsleitfaden](.github/CONTRIBUTING.md), forke das Repository und reiche deine Änderungen als Pull Request ein.
+
+&nbsp;
 
 ### Mitwirkende
 

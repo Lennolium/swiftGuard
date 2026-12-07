@@ -78,7 +78,7 @@
 - **Mitigation:** Choose a countdown and power response like shut down or sleep, with optional email notification, webcam photo and file shredding.
 - **Customizable:** Configure biometric authentication (TouchID), hotkeys and countdown sounds.
 - **Lightweight:** Designed to consume minimal system resources for optimal performance and battery life.
-- **Discrete:** Operates in the macOS system tray, minimizing interruptions.
+- **Discreet:** Operates in the macOS system tray, minimizing interruptions.
 
 &nbsp;
 
@@ -96,13 +96,12 @@ A few reasons you might use swiftGuard:
   under constant observation. The [Silk Road laptop seizure](https://www.ccn.com/fbi-illegally-stole-ross-ulbrichts-laptop-brought-silk-road/)
   illustrates why an unlocked computer can be vulnerable in a public place.
 - **Whistleblowers:** People handling confidential documents can configure
-  swiftGuard to attempt to shred selected files during a police raid or other incident.
+  swiftGuard to attempt to shred selected files during a police raid or other incidents.
 - **A removable presence signal:** A trusted USB device can be configured as a
   dead-man switch. If it disconnects, swiftGuard starts a countdown and
   executes the selected response.
 - **Managed environments:** Monitoring may complement existing physical
-  security procedures, including on a Mac used as a server, but it does not
-  establish regulatory compliance or replace access controls.
+  security procedures, including on a Mac used as a server.
 
 > **Tip:** Attach a USB device via a cord to yourself and configure it as a dead-man
 > switch. If you are robbed or otherwise separated from your Mac, swiftGuard will issue the configured response.
@@ -228,7 +227,7 @@ The app does not require an internet connection to function.
 
 **Wi-Fi:** macOS requires Location Services permission to read the Wi-Fi
 network name (SSID). swiftGuard does not request coordinates or send your
-geographic location. Without permission, Wi-Fi monitoring is incomplete.
+geographic location. Without permission, Wi-Fi monitoring is disabled.
 
 **Email and camera:** Email is optional and uses the SMTP server you configure.
 For Gmail, see the [SMTP setup guide](INSTALL.md#gmail-smtp-setup).
@@ -335,9 +334,9 @@ the code and project!
 swiftGuard was heavily inspired by [usbkill](https://github.com/hephaest0s/usbkill) by Hephaestos
 and [BusKill](https://github.com/BusKill/buskill-app) by Michael Altfield.
 I want to thank both and all the other great contributors of usbkill and
-Buskill for their great work, inspiration and feedback. I firmly believe in the
+BusKill for their great work, inspiration and feedback. I firmly believe in the
 principles of the open source community, which call for the sharing and
-enhancement of one another work. See [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS.md) for third-party software and
+enhancement of one another's work. See [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS.md) for third-party software and
 license notices.
 
 &nbsp;
