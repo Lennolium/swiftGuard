@@ -1626,6 +1626,13 @@ class ProductionBuildTests(unittest.TestCase):
             )
             config = configparser.ConfigParser(interpolation=None)
             config.read(spec)
+            self.assertEqual(config["python"]["packages"], "Nuitka==4.4.2")
+            self.assertIn(
+                config["python"]["packages"],
+                (build.ROOT / "requirements-build.txt")
+                .read_text()
+                .splitlines(),
+            )
             icon = Path(config["app"]["icon"])
             self.assertEqual(icon.name, "swiftGuard.icns")
             self.assertTrue(icon.read_bytes().startswith(b"icns"))

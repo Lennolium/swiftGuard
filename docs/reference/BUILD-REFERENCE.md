@@ -615,8 +615,10 @@ Run as a regular user with Xcode Command Line Tools and Cargo available.
 The sibling `../swiftguardhelper` checkout and its locked dependencies are
 required. The builder never runs `sudo`, installs a daemon, accesses settings
 or starts normal monitoring. Build dependencies are explicit; deployment uses
-`--no-install`. Python 3.15 support in the pinned Nuitka version is experimental;
-the build is not a claim of production qualification of that toolchain.
+`--no-install`. Both the build requirements and generated deploy configuration
+pin Nuitka to 4.4.2. Nuitka 4.4 introduced official Python 3.15 support;
+successful builds do not replace validation of the compiled app on ARM and
+Intel hardware.
 
 Each build creates a fresh `../../build/<id>/source` staging tree and
 `../../dist/<id>/swiftGuard.app`, signed `swiftguardhelper`, compilation report,

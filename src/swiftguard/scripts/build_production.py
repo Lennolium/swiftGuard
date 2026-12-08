@@ -212,7 +212,7 @@ def deployment_spec(
                 "project_file": "",
                 "icon": str(app_icon),
             },
-            "python": {"packages": "Nuitka==4.3.5"},
+            "python": {"packages": "Nuitka==4.4.2"},
             "qt": {
                 "qml_files": "",
                 "excluded_qml_plugins": "",
