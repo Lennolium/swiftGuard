@@ -766,6 +766,52 @@ class PreferenceInterfaceTests(unittest.TestCase):
         port.undo()
         self.assertEqual(port.text(), "587")
 
+    def test_smtp_completion_rejects_pending_model_auth(self) -> None:
+        """
+        Do not replay mail edits during an unrelated native challenge.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences,
+                require_auth=True,
+                require_critical_auth=True,
+                sensors=dict.fromkeys(self.store.preferences.sensors, True),
+                armed=True,
+                setup_completed=True,
+            )
+        )
+        window = self.window()
+        QTest.keyClicks(window.smtp_port, "1")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        port = window.smtp_port
+        port.selectAll()
+        port.insert("25")
+        port.undo()
+        self.assertTrue(port.isRedoAvailable())
+        window.preferences.revoke_critical_access()
+        window.smtp_security.setCurrentIndex(
+            window.smtp_security.findData("TLS")
+        )
+        critical_token = self.authentication_request.call_args.args[0]
+        window.sensor_controls["USB"].click()
+        model_token = self.authentication_request.call_args.args[0]
+        self.assertTrue(window.model.incidents.authentication_pending)
+        window.preferences.authentication.completed.emit(critical_token, True)
+        self.assertEqual(window.smtp_security.currentData(), "STARTTLS")
+        self.assertEqual(port.text(), "587")
+        window.model.authentication.completed.emit(model_token, False)
+        QTest.keyClicks(port, "1")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(port.isRedoAvailable())
+        port.redo()
+        self.assertEqual(port.text(), "25")
+
     def test_smtp_changes_require_current_authorization(self) -> None:
         """
         Guard every SMTP field and restore denied or stale edits.

@@ -928,6 +928,7 @@ class PreferencesController(QObject):
                 success
                 and self._critical_state() == self._critical_snapshot
                 and not self._critical_incident_blocks_edits()
+                and not model.incidents.authentication_pending
                 and not model.configuration_error
                 and not model._closed
             ):
