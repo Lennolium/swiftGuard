@@ -512,6 +512,10 @@ def _apply_event_trust(
         window.expanded_event is not event
         or device not in window.model.devices
         or (device in window.model.trusted) != trusted
+        or not any(
+            window.model.events[index] is event
+            for index in window.matching_rows()
+        )
     ):
         logging.getLogger(__name__).warning(
             "Event approval edit no longer applies to the selected device"

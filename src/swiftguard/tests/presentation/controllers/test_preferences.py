@@ -449,6 +449,55 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window.preferences.authentication.completed.emit(token, True)
         self.assertNotIn(device.name, window.model.trusted)
 
+        window.preferences.revoke_critical_access()
+        window.expanded_event = event
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.search.setText("unmatched history search")
+        with self.assertLogs("presentation.views.history", "WARNING"):
+            window.preferences.authentication.completed.emit(token, True)
+        self.assertNotIn(device.name, window.model.trusted)
+
+        window.search.clear()
+        window.preferences.revoke_critical_access()
+        window.expanded_event = event
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.model.events.remove(event)
+        with self.assertLogs("presentation.views.history", "WARNING"):
+            window.preferences.authentication.completed.emit(token, True)
+        self.assertNotIn(device.name, window.model.trusted)
+
+    def test_smtp_authorization_preserves_insertion_position(self) -> None:
+        """
+        Continue typing at the authorized edit's original cursor.
+
+        :return: None.
+        :rtype: None
+        """
+
+        smtp = dict(self.store.preferences.smtp)
+        smtp["smtp_host"] = "abcd"
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True, smtp=smtp
+            )
+        )
+        window = self.window()
+        field = window.smtp_host
+        field.setCursorPosition(2)
+        QTest.keyClicks(field, "X")
+        self.assertEqual(field.text(), "abcd")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(field.text(), "abXcd")
+        self.assertEqual(field.cursorPosition(), 3)
+        QTest.keyClicks(field, "Y")
+        self.assertEqual(field.text(), "abXYcd")
+        self.assertEqual(
+            window.preferences.writer.preferences.smtp["smtp_host"], "abXYcd"
+        )
+
     def test_smtp_changes_require_current_authorization(self) -> None:
         """
         Guard every SMTP field and restore denied or stale edits.

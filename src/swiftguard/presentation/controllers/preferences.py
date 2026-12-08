@@ -22,7 +22,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from core.platform.authentication import AuthenticationService
 from core.platform.clock import continuous_monotonic
@@ -251,8 +251,16 @@ class PreferencesController(QObject):
         requested = email_fields(self.window)
         if requested == self.writer.preferences.smtp:
             return
+        sender = self.sender()
+        field = sender if isinstance(sender, QLineEdit) else None
+        cursor = field.cursorPosition() if field is not None else 0
+        selection = (
+            (field.selectionStart(), field.selectionLength())
+            if field is not None
+            else (-1, 0)
+        )
         self.request_critical_change(
-            lambda: self._apply_smtp(requested),
+            lambda: self._apply_smtp(requested, field, cursor, selection),
             lambda: self._restore_smtp(self.writer.preferences.smtp),
         )
 
@@ -276,12 +284,24 @@ class PreferencesController(QObject):
             )
         window.refresh_email_configuration()
 
-    def _apply_smtp(self, values: dict[str, str]) -> None:
+    def _apply_smtp(
+        self,
+        values: dict[str, str],
+        field: QLineEdit | None,
+        cursor: int,
+        selection: tuple[int, int],
+    ) -> None:
         """
         Apply an authorized SMTP snapshot and synchronize its controls.
 
         :param values: Authorized SMTP values.
         :type values: dict[str, str]
+        :param field: Text control that initiated the edit, if any.
+        :type field: QLineEdit or None
+        :param cursor: Cursor position after the requested edit.
+        :type cursor: int
+        :param selection: Selection start and length after the edit.
+        :type selection: tuple[int, int]
         :return: None.
         :rtype: None
         """
@@ -289,6 +309,15 @@ class PreferencesController(QObject):
         self.writer.edit(smtp=values)
         if email_fields(self.window) != self.writer.preferences.smtp:
             self._restore_smtp(self.writer.preferences.smtp)
+            if field is not None:
+                start, length = selection
+                if start >= 0:
+                    if cursor == start:
+                        field.setSelection(start + length, -length)
+                    else:
+                        field.setSelection(start, length)
+                else:
+                    field.setCursorPosition(cursor)
 
     def countdown_volume_changed(self, _index: int) -> None:
         """
