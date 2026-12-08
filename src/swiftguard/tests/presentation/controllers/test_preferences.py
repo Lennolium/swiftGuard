@@ -637,7 +637,7 @@ class PreferenceInterfaceTests(unittest.TestCase):
         )
         window = self.window()
         fields = smtp_text_fields(window)
-        for field in fields.values():
+        for name, field in fields.items():
             self.authentication_request.reset_mock()
             QApplication.sendEvent(
                 field,
@@ -645,8 +645,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
                     QEvent.Type.FocusIn, Qt.FocusReason.TabFocusReason
                 ),
             )
+            self.authentication_request.assert_not_called()
+            QTest.keyClicks(field, "1")
             token = self.authentication_request.call_args.args[0]
             self.assertTrue(field.isReadOnly())
+            self.assertEqual(field.text(), self.store.preferences.smtp[name])
             window.preferences.authentication.completed.emit(token, False)
             self.assertTrue(field.isReadOnly())
 

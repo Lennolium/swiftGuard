@@ -22,7 +22,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
-from PySide6.QtGui import QFocusEvent, QKeyEvent, QKeySequence
+from PySide6.QtGui import QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QApplication, QLineEdit
 
 from core.platform.authentication import AuthenticationService
@@ -210,49 +210,47 @@ class PreferencesController(QObject):
             self._sync_smtp_access()
         if not watched.isReadOnly():
             return super().eventFilter(watched, event)
-        focus = (
-            isinstance(event, QFocusEvent)
-            and kind == QEvent.Type.FocusIn
-            and event.reason()
-            in (
-                Qt.FocusReason.MouseFocusReason,
-                Qt.FocusReason.TabFocusReason,
-                Qt.FocusReason.BacktabFocusReason,
-                Qt.FocusReason.ShortcutFocusReason,
-            )
-        )
-        editing_key = (
-            isinstance(event, QKeyEvent)
-            and kind == QEvent.Type.KeyPress
-            and (
-                bool(event.text() and event.text().isprintable())
-                or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
-                or any(
-                    event.matches(shortcut)
-                    for shortcut in (
-                        QKeySequence.StandardKey.Cut,
-                        QKeySequence.StandardKey.Paste,
-                        QKeySequence.StandardKey.Undo,
-                        QKeySequence.StandardKey.Redo,
-                    )
-                )
-            )
-        )
-        editing_event = kind in (
+        editing_event = self._smtp_editing_event(event)
+        if editing_event or kind == QEvent.Type.MouseButtonPress:
+            self.request_critical_change(lambda: None, lambda: None)
+        if editing_event:
+            return True
+        return super().eventFilter(watched, event)
+
+    @staticmethod
+    def _smtp_editing_event(event: QEvent) -> bool:
+        """
+        Identify input that can change an SMTP text field.
+
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the input could modify text.
+        :rtype: bool
+        """
+
+        if event.type() in (
             QEvent.Type.InputMethod,
             QEvent.Type.Drop,
             QEvent.Type.ContextMenu,
-        )
-        if (
-            focus
-            or editing_key
-            or editing_event
-            or kind == QEvent.Type.MouseButtonPress
         ):
-            self.request_critical_change(lambda: None, lambda: None)
-        if editing_key or editing_event:
             return True
-        return super().eventFilter(watched, event)
+        if event.type() != QEvent.Type.KeyPress or not isinstance(
+            event, QKeyEvent
+        ):
+            return False
+        return (
+            bool(event.text() and event.text().isprintable())
+            or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+            or any(
+                event.matches(shortcut)
+                for shortcut in (
+                    QKeySequence.StandardKey.Cut,
+                    QKeySequence.StandardKey.Paste,
+                    QKeySequence.StandardKey.Undo,
+                    QKeySequence.StandardKey.Redo,
+                )
+            )
+        )
 
     def _sync_smtp_access(self) -> None:
         """
