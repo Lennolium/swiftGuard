@@ -20,6 +20,7 @@ import json
 import platform
 import shutil
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from scripts import build_common
 from scripts.archive_notices import _notice_file
@@ -59,31 +60,46 @@ def _copy_rust_notices(helper: Path, destination: Path) -> None:
         )
     )
     for package in metadata["packages"]:
-        if package["source"] is None:
-            continue
-        root = Path(package["manifest_path"]).parent
-        notices = [
-            path
-            for path in root.iterdir()
-            if _notice_file(PurePosixPath(path.name))
-        ]
-        license_file = package.get("license_file")
-        if license_file is not None:
-            notices.append(root / license_file)
-        if not notices:
-            raise RuntimeError(f"No crate notices: {package['name']}")
-        for source in set(notices):
-            if (
-                source.is_symlink()
-                or not source.is_file()
-                or not source.resolve().is_relative_to(root.resolve())
-            ):
-                raise RuntimeError(f"Unsafe crate notice: {source}")
-            target_path = (
-                destination
-                / "rust"
-                / f"{package['name']}-{package['version']}"
-                / source.relative_to(root)
-            )
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target_path)
+        _copy_crate_notices(package, destination)
+
+
+def _copy_crate_notices(package: dict[str, Any], destination: Path) -> None:
+    """
+    Copy the verified notice files for one registry crate.
+
+    :param package: Cargo package metadata.
+    :type package: dict[str, typing.Any]
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    if package["source"] is None:
+        return
+    root = Path(package["manifest_path"]).parent
+    notices = [
+        path
+        for path in root.iterdir()
+        if _notice_file(PurePosixPath(path.name))
+    ]
+    license_file = package.get("license_file")
+    if license_file is not None:
+        notices.append(root / license_file)
+    if not notices:
+        raise RuntimeError(f"No crate notices: {package['name']}")
+    for source in set(notices):
+        if (
+            source.is_symlink()
+            or not source.is_file()
+            or not source.resolve().is_relative_to(root.resolve())
+        ):
+            raise RuntimeError(f"Unsafe crate notice: {source}")
+        target_path = (
+            destination
+            / "rust"
+            / f"{package['name']}-{package['version']}"
+            / source.relative_to(root)
+        )
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target_path)

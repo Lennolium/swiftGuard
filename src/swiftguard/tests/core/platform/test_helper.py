@@ -1787,7 +1787,9 @@ class HelperTests(unittest.TestCase):
         while not self.client.entered.is_set() and monotonic() < deadline:
             QTest.qWait(5)
         self.assertTrue(self.client.entered.is_set())
-        QTest.qWait(20)
+        deadline = monotonic() + 1
+        while not ticks and monotonic() < deadline:
+            QTest.qWait(5)
         self.assertTrue(ticks)
         self.service.close()
         self.client.release.set()

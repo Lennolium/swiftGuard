@@ -94,7 +94,28 @@ def verify_package(directory: Path, architecture: str) -> None:
         "third-party-sources/THIRD-PARTY-SOURCES.txt",
         f"third-party-sources/build-info-{architecture}.json",
     }
-    lines = (directory / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+    paths = _checksum_paths(
+        (directory / "SHA256SUMS").read_text(encoding="ascii").splitlines(),
+        expected,
+    )
+    for name in paths:
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Non-regular release file: {name}")
+
+
+def _checksum_paths(lines: list[str], expected: set[str]) -> list[str]:
+    """
+    Validate checksum entries and return listed relative paths.
+
+    :param lines: Lines from the signed checksum manifest.
+    :type lines: list[str]
+    :param expected: Exact set of permitted release paths.
+    :type expected: set[str]
+    :return: Validated paths in manifest order.
+    :rtype: list[str]
+    """
+
     paths: list[str] = []
     for line in lines:
         digest, separator, name = line.partition("  ")
@@ -108,10 +129,7 @@ def verify_package(directory: Path, architecture: str) -> None:
         paths.append(name)
     if len(paths) != len(expected) or set(paths) != expected:
         raise ValueError("Incomplete or duplicate release checksums")
-    for name in paths:
-        path = directory / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"Non-regular release file: {name}")
+    return paths
 
 
 def assemble(packages: Path, release: Path) -> None:
@@ -127,37 +145,75 @@ def assemble(packages: Path, release: Path) -> None:
     """
 
     with tarfile.open(release / SOURCE_ASSET, "x:gz") as archive:
-        common = [source.name for source in SOURCES] + [
-            "sources.json",
-            "THIRD-PARTY-SOURCES.txt",
-        ]
         arm = packages / "package-arm64/third-party-sources"
         intel = packages / "package-x86_64/third-party-sources"
-        for name in common:
-            first, second = arm / name, intel / name
-            with first.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            with second.open("rb") as stream:
-                other = hashlib.file_digest(stream, "sha256").hexdigest()
-            if digest != other:
-                raise RuntimeError(f"Architecture source mismatch: {name}")
-            pinned = next(
-                (source.sha256 for source in SOURCES if source.name == name),
-                None,
-            )
-            if pinned is not None and digest != pinned:
-                raise RuntimeError(f"Source checksum mismatch: {name}")
-            if (
-                name == "sources.json"
-                and json.loads(first.read_text()) != _manifest()
-            ):
-                raise RuntimeError("Unexpected source manifest")
-            archive.add(first, arcname=name, recursive=False)
+        _add_matching_sources(archive, arm, intel)
         for architecture, root in (("arm64", arm), ("x86_64", intel)):
-            path = root / f"build-info-{architecture}.json"
-            if json.loads(path.read_text())["architecture"] != architecture:
-                raise RuntimeError("Source build architecture mismatch")
-            archive.add(path, arcname=path.name, recursive=False)
+            _add_build_info(archive, root, architecture)
+
+
+def _add_matching_sources(
+    archive: tarfile.TarFile, arm: Path, intel: Path
+) -> None:
+    """
+    Verify common source inventories before adding each file once.
+
+    :param archive: Source archive being assembled.
+    :type archive: tarfile.TarFile
+    :param arm: ARM64 third-party source directory.
+    :type arm: pathlib.Path
+    :param intel: x86_64 third-party source directory.
+    :type intel: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    common = [source.name for source in SOURCES] + [
+        "sources.json",
+        "THIRD-PARTY-SOURCES.txt",
+    ]
+    for name in common:
+        first, second = arm / name, intel / name
+        with first.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        with second.open("rb") as stream:
+            other = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != other:
+            raise RuntimeError(f"Architecture source mismatch: {name}")
+        pinned = next(
+            (source.sha256 for source in SOURCES if source.name == name),
+            None,
+        )
+        if pinned is not None and digest != pinned:
+            raise RuntimeError(f"Source checksum mismatch: {name}")
+        if (
+            name == "sources.json"
+            and json.loads(first.read_text()) != _manifest()
+        ):
+            raise RuntimeError("Unexpected source manifest")
+        archive.add(first, arcname=name, recursive=False)
+
+
+def _add_build_info(
+    archive: tarfile.TarFile, root: Path, architecture: str
+) -> None:
+    """
+    Verify and add build provenance for one architecture.
+
+    :param archive: Source archive being assembled.
+    :type archive: tarfile.TarFile
+    :param root: Architecture-specific source directory.
+    :type root: pathlib.Path
+    :param architecture: Expected package architecture.
+    :type architecture: str
+    :return: None.
+    :rtype: None
+    """
+
+    path = root / f"build-info-{architecture}.json"
+    if json.loads(path.read_text())["architecture"] != architecture:
+        raise RuntimeError("Source build architecture mismatch")
+    archive.add(path, arcname=path.name, recursive=False)
 
 
 def prepare(bundle: Path, archives: Path, helper: Path) -> None:
@@ -251,6 +307,18 @@ def _check_versions(bundle: Path) -> None:
     :rtype: None
     """
 
+    _check_runtime_versions()
+    _check_ffmpeg_libraries(bundle)
+
+
+def _check_runtime_versions() -> None:
+    """
+    Require supported interpreter, package, and Qt versions.
+
+    :return: None.
+    :rtype: None
+    """
+
     from PySide6.QtCore import qVersion
 
     if sys.version_info[:3] != (3, 15, 2):
@@ -268,6 +336,18 @@ def _check_versions(bundle: Path) -> None:
             raise RuntimeError(f"Uncovered {package} version: {version}")
     if qVersion() != "6.12.1":
         raise RuntimeError(f"Uncovered Qt version: {qVersion()}")
+
+
+def _check_ffmpeg_libraries(bundle: Path) -> None:
+    """
+    Require the expected FFmpeg libraries, license, and version.
+
+    :param bundle: Compiled application.
+    :type bundle: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
     binaries = bundle / "Contents/MacOS"
     for name in _FFMPEG_LIBRARIES:
         path = binaries / name

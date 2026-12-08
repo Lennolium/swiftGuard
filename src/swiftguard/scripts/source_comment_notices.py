@@ -49,25 +49,38 @@ def _copy_source_notices(archive: Path, destination: Path) -> None:
                 raise RuntimeError(f"Missing notice source: {member.name}")
             with stream:
                 content = stream.read()
-            comments = [
-                match.group()
-                for match in re.finditer(
-                    rb"^[ \t]*/\*.*?\*/",
-                    content,
-                    re.DOTALL | re.MULTILINE,
-                )
-                if any(
-                    marker in match.group().lower()
-                    for marker in (
-                        b"copyright",
-                        b"permission is hereby granted",
-                        b"redistribution and use",
-                    )
-                )
-            ]
+            comments = _license_comments(content)
             if comments:
                 target = destination.joinpath(*path.parts).with_suffix(
                     path.suffix + ".notices.txt"
                 )
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(b"\n\n".join(comments) + b"\n")
+
+
+def _license_comments(content: bytes) -> list[bytes]:
+    """
+    Return C block comments containing copyright or license terms.
+
+    :param content: Source file bytes.
+    :type content: bytes
+    :return: Copyright and license comment blocks.
+    :rtype: list[bytes]
+    """
+
+    return [
+        match.group()
+        for match in re.finditer(
+            rb"^[ \t]*/\*.*?\*/",
+            content,
+            re.DOTALL | re.MULTILINE,
+        )
+        if any(
+            marker in match.group().lower()
+            for marker in (
+                b"copyright",
+                b"permission is hereby granted",
+                b"redistribution and use",
+            )
+        )
+    ]
