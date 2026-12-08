@@ -321,14 +321,21 @@ class PreferencesController(QObject):
         """
 
         model = self.window.model
-        locked = self.critical_authentication_required() and (
-            self._critical_grant
-            != (model._touch_id_allowed(), model.incidents.current)
-            or continuous_monotonic() >= self._critical_deadline
-            or self._critical_incident_blocks_edits()
+        locked = (
+            self._critical_edit is not None
+            or self._authentication_edit is not None
             or model.incidents.authentication_pending
             or bool(model.configuration_error)
             or model._closed
+            or (
+                self.critical_authentication_required()
+                and (
+                    self._critical_grant
+                    != (model._touch_id_allowed(), model.incidents.current)
+                    or continuous_monotonic() >= self._critical_deadline
+                    or self._critical_incident_blocks_edits()
+                )
+            )
         )
         for field in smtp_text_fields(self.window).values():
             field.setReadOnly(locked)
@@ -603,6 +610,7 @@ class PreferencesController(QObject):
         self._authentication_serial += 1
         self._critical_snapshot = self._critical_state()
         self._critical_edit = apply
+        self._sync_smtp_access()
         self.authentication.request(
             self._authentication_serial,
             model._touch_id_allowed(),
@@ -687,6 +695,7 @@ class PreferencesController(QObject):
             self._critical_edit = None
             self._critical_snapshot = None
             self.authentication.cancel()
+            self._sync_smtp_access()
         if self.critical_authentication_required():
             self.window.boxes["shredding"].hide()
             self.window.sync_open_buttons()
@@ -859,6 +868,7 @@ class PreferencesController(QObject):
             self._authentication_serial += 1
             self._authentication_incident = window.model.incidents.current
             self._authentication_edit = (previous, requested)
+            self._sync_smtp_access()
             self.authentication.request(
                 self._authentication_serial,
                 previous[2],
@@ -935,6 +945,7 @@ class PreferencesController(QObject):
                 logging.getLogger(__name__).warning(
                     "Critical settings edit denied or no longer applicable"
                 )
+                self._sync_smtp_access()
             self._critical_snapshot = None
             return
         if (
@@ -944,6 +955,7 @@ class PreferencesController(QObject):
             return
         previous, requested = self._authentication_edit
         self._authentication_edit = None
+        self._sync_smtp_access()
         model = self.window.model
         current = (
             model._authentication_required(False),

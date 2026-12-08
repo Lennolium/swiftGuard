@@ -623,6 +623,38 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(window.preferences.writer.preferences.smtp, smtp)
         self.assertFalse(window.preferences.writer.pending)
 
+    def test_smtp_is_locked_during_policy_authentication(self) -> None:
+        """
+        Preserve redo while another policy challenge is pending.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        host = window.smtp_host
+        QTest.keyClicks(host, "a")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        QTest.keyClicks(host, "a")
+        host.undo()
+        self.assertTrue(host.isRedoAvailable())
+        window.require_critical_auth.click()
+        token = self.authentication_request.call_args.args[0]
+        self.assertTrue(host.isReadOnly())
+        QTest.keyClicks(host, "b")
+        self.assertEqual(host.text(), "")
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertFalse(host.isReadOnly())
+        self.assertTrue(host.isRedoAvailable())
+        host.redo()
+        self.assertEqual(host.text(), "a")
+
     def test_smtp_pre_edit_access_expiry_and_input_method(self) -> None:
         """
         Lock mail fields before input and reject stale access results.
