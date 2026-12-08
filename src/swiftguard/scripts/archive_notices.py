@@ -20,6 +20,7 @@ import json
 import posixpath
 import shutil
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 
@@ -70,34 +71,50 @@ def _attribution_references(
             continue
         if not member.isfile() or member.size > 4 * 1024 * 1024:
             raise RuntimeError(f"Unsafe attribution: {member.name}")
-        stream = source.extractfile(member)
-        if stream is None:
-            raise RuntimeError(f"Missing attribution: {member.name}")
-        with stream:
-            data = json.loads(stream.read(), strict=False)
-        for entry in data if isinstance(data, list) else [data]:
-            paths = entry.get("LicenseFiles", [])
-            if not isinstance(paths, list):
-                raise TypeError(f"Invalid attribution: {member.name}")
-            reference = entry.get("LicenseFile")
-            if reference is not None:
-                paths = [*paths, reference]
-            for reference in paths:
-                if not isinstance(reference, str) or not reference:
-                    raise RuntimeError(f"Invalid attribution: {member.name}")
-                name = posixpath.normpath(
-                    posixpath.join(posixpath.dirname(member.name), reference)
-                )
-                if (
-                    name not in names
-                    or PurePosixPath(name).parts[0]
-                    != PurePosixPath(member.name).parts[0]
-                ):
-                    raise RuntimeError(
-                        f"Missing attribution license: {reference}"
-                    )
-                references.add(name)
+        for reference in _attribution_paths(source, member):
+            name = posixpath.normpath(
+                posixpath.join(posixpath.dirname(member.name), reference)
+            )
+            if (
+                name not in names
+                or PurePosixPath(name).parts[0]
+                != PurePosixPath(member.name).parts[0]
+            ):
+                raise RuntimeError(f"Missing attribution license: {reference}")
+            references.add(name)
     return references
+
+
+def _attribution_paths(
+    source: tarfile.TarFile, member: tarfile.TarInfo
+) -> Iterator[str]:
+    """
+    Read license path fields from a verified attribution member.
+
+    :param source: Open source archive.
+    :type source: tarfile.TarFile
+    :param member: Regular attribution file within the size limit.
+    :type member: tarfile.TarInfo
+    :return: Validated license path strings in metadata order.
+    :rtype: collections.abc.Iterator[str]
+    """
+
+    stream = source.extractfile(member)
+    if stream is None:
+        raise RuntimeError(f"Missing attribution: {member.name}")
+    with stream:
+        data = json.loads(stream.read(), strict=False)
+    for entry in data if isinstance(data, list) else [data]:
+        paths = entry.get("LicenseFiles", [])
+        if not isinstance(paths, list):
+            raise TypeError(f"Invalid attribution: {member.name}")
+        reference = entry.get("LicenseFile")
+        if reference is not None:
+            paths = [*paths, reference]
+        for reference in paths:
+            if not isinstance(reference, str) or not reference:
+                raise RuntimeError(f"Invalid attribution: {member.name}")
+            yield reference
 
 
 def _copy_notice_members(

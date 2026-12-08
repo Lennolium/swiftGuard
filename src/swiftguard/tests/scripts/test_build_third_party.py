@@ -572,6 +572,9 @@ class ThirdPartyTests(unittest.TestCase):
                 "outside/LICENSE": b"outside",
             },
             {"fixture/qt_attribution.json": b'{"LicenseFiles": "not a list"}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFile": ""}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFiles": [17]}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFiles": [null]}'},
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
