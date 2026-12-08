@@ -483,6 +483,19 @@ def toggle_event_trust(window: SwiftGuardWindow) -> None:
     device = event.device
     if device is None or device not in window.model.devices:
         return
+    for row, index in enumerate(window.rows):
+        if (
+            0 <= index < len(window.model.events)
+            and window.model.events[index] is event
+        ):
+            window.event_list.setCurrentRow(row)
+            window.select_row(row)
+            break
+    else:
+        logging.getLogger(__name__).warning(
+            "Event approval edit no longer applies to the selected device"
+        )
+        return
     trusted = device in window.model.trusted
     window.preferences.request_critical_change(
         lambda: _apply_event_trust(window, event, device, trusted),

@@ -420,7 +420,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window.model.add_event("Fixture", "", "USB", device=device.name)
         event = window.model.events[-1]
         window.expanded_event = event
+        window.model.add_event("Another", "", "System")
+        window.selected = window.model.events.index(window.model.events[-1])
+        window.refresh_events()
         window.toggle_event_trust()
+        self.assertIs(window.model.events[window.selected], event)
         self.assertNotIn(device.name, window.model.trusted)
         self.assertIn(device.name, window.model.dead_man_switches)
         token = self.authentication_request.call_args.args[0]
@@ -438,6 +442,20 @@ class PreferenceInterfaceTests(unittest.TestCase):
         window.toggle_event_trust()
         token = self.authentication_request.call_args.args[0]
         window.expanded_event = None
+        with self.assertLogs("presentation.views.history", "WARNING"):
+            window.preferences.authentication.completed.emit(token, True)
+        self.assertIn(device.name, window.model.trusted)
+
+        window.preferences.revoke_critical_access()
+        window.expanded_event = event
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        other_index = next(
+            index
+            for index in window.rows
+            if window.model.events[index] is not event
+        )
+        window.select_row(window.rows.index(other_index))
         with self.assertLogs("presentation.views.history", "WARNING"):
             window.preferences.authentication.completed.emit(token, True)
         self.assertIn(device.name, window.model.trusted)
@@ -565,6 +583,27 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(
             window.preferences.writer.preferences.smtp["email_sender"], "x"
         )
+
+    def test_smtp_initial_restore_does_not_create_undo_edits(self) -> None:
+        """
+        Loading stored mail fields cannot be undone into a deletion.
+
+        :return: None.
+        :rtype: None
+        """
+
+        smtp = dict(self.store.preferences.smtp)
+        smtp["smtp_host"] = "smtp.example.com"
+        smtp["email_recipients"] = "recipient@example.com"
+        self.store.update(
+            preferences=replace(self.store.preferences, smtp=smtp)
+        )
+        window = self.window()
+        for field in (window.smtp_host, window.email_recipients):
+            self.assertFalse(field.isUndoAvailable())
+            field.undo()
+        self.assertEqual(window.preferences.writer.preferences.smtp, smtp)
+        self.assertFalse(window.preferences.writer.pending)
 
     def test_smtp_changes_require_current_authorization(self) -> None:
         """
