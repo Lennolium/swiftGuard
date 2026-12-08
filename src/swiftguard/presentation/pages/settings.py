@@ -861,7 +861,7 @@ def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
 
 def smtp_security_changed(window: SwiftGuardWindow, _: int) -> None:
     """
-    Choose the conventional SMTP port for the selected encryption.
+    Refresh validation for the selected SMTP encryption.
 
     :param window: Controller holding the SMTP controls.
     :type window: SwiftGuardWindow
@@ -871,14 +871,6 @@ def smtp_security_changed(window: SwiftGuardWindow, _: int) -> None:
     :rtype: None
     """
 
-    if window.smtp_port.text() in ("587", "465", "25"):
-        window.smtp_port.setText(
-            {
-                "TLS": "465",
-                "STARTTLS": "587",
-                QT_TRANSLATE_NOOP("swiftGuard", "No encryption"): "25",
-            }[window.smtp_security.currentData()]
-        )
     window.refresh_email_configuration()
 
 

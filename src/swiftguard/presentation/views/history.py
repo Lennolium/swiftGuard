@@ -19,6 +19,7 @@ __status__ = "Development"
 
 # Imports.
 
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -476,15 +477,71 @@ def toggle_event_trust(window: SwiftGuardWindow) -> None:
     :rtype: None
     """
 
-    if window.expanded_event is None:
+    event = window.expanded_event
+    if event is None:
         return
-    device = window.expanded_event.device
+    device = event.device
     if device is None or device not in window.model.devices:
+        return
+    for row, index in enumerate(window.rows):
+        if (
+            0 <= index < len(window.model.events)
+            and window.model.events[index] is event
+        ):
+            window.event_list.setCurrentRow(row)
+            window.select_row(row)
+            break
+    else:
+        logging.getLogger(__name__).warning(
+            "Event approval edit no longer applies to the selected device"
+        )
+        return
+    trusted = device in window.model.trusted
+    window.preferences.request_critical_change(
+        lambda: _apply_event_trust(window, event, device, trusted),
+        window.update_selection,
+    )
+
+
+def _apply_event_trust(
+    window: SwiftGuardWindow, event: Event, device: str, trusted: bool
+) -> None:
+    """
+    Apply an authorized approval only to the original event and device.
+
+    :param window: Window providing event and device state.
+    :type window: SwiftGuardWindow
+    :param event: Event selected when the change was requested.
+    :type event: Event
+    :param device: Device key selected for the approval change.
+    :type device: str
+    :param trusted: Approval state when the change was requested.
+    :type trusted: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if (
+        window.expanded_event is not event
+        or device not in window.model.devices
+        or (device in window.model.trusted) != trusted
+        or window.selected not in window.rows
+        or not 0 <= window.selected < len(window.model.events)
+        or window.model.events[window.selected] is not event
+        or not any(
+            window.model.events[index] is event
+            for index in window.matching_rows()
+        )
+    ):
+        logging.getLogger(__name__).warning(
+            "Event approval edit no longer applies to the selected device"
+        )
+        window.update_selection()
         return
     window.changing_event_trust = True
     scroll = window.event_list.verticalScrollBar().value()
     try:
-        window.model.set_trusted(device, device not in window.model.trusted)
+        window.model.set_trusted(device, not trusted)
     finally:
         window.changing_event_trust = False
     window.event_list.verticalScrollBar().setValue(scroll)

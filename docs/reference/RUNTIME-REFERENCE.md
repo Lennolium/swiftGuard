@@ -465,10 +465,21 @@ Cancellation, repeated failures, missing bindings, unavailable authentication
 and native errors deny the operation. Requests use fresh contexts without
 biometric reuse and are bound to one incident identity; expiry, shutdown and
 the next incident invalidate earlier callbacks. Device approvals, event actions
-and window dismissal do not defuse an active incident. Disabling an existing
-authentication opt-in, or enabling Touch ID under an existing password-only
-policy, requires native authentication under the previous policy. Controls
-retain their prior values until authorization succeeds; cancellation, failure,
+and window dismissal do not defuse an active incident. The optional
+critical-settings authentication policy protects SMTP edits and device
+approval changes from both the device list and event history. With this
+policy enabled, edits are blocked during an active alarm, an unacknowledged
+critical outcome or a committed response. SMTP text fields remain read-only
+until authorization succeeds, preserving their undo and redo history. If access
+expires while a field remains focused, the input that triggers authentication
+must be repeated after authorization. Other pending changes are restored while
+authentication is in progress and discarded if authorization is denied or
+the relevant state changes.
+
+Disabling an existing authentication opt-in, or enabling Touch ID under an
+existing password-only policy, requires native authentication under the
+previous policy. Controls retain their prior values until authorization
+succeeds; cancellation, failure,
 a changed policy or an intervening incident rejects the edit. Such relaxations
 are blocked during an active alarm, an unacknowledged critical outcome or a
 committed response; pausing cannot bypass that restriction. Shutdown invalidates

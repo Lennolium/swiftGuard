@@ -21,8 +21,14 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QSignalBlocker, Qt, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+)
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from core.platform.authentication import AuthenticationService
 from core.platform.clock import continuous_monotonic
@@ -130,7 +136,9 @@ class PreferencesController(QObject):
             self.restore(appearance=False)
         for field in smtp_text_fields(window).values():
             field.textChanged.connect(self.smtp_changed)
+            field.installEventFilter(self)
         window.smtp_security.currentIndexChanged.connect(self.smtp_changed)
+        self._sync_smtp_access()
         window.require_defuse_auth.toggled.connect(self.authentication_changed)
         window.require_access_auth.toggled.connect(self.authentication_changed)
         window.require_critical_auth.toggled.connect(
@@ -181,6 +189,157 @@ class PreferencesController(QObject):
         window.session.hotkeys.changed.connect(self.refresh_hotkeys)
         self.refresh_hotkeys()
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """
+        Request access before editing a protected SMTP text field.
+
+        :param watched: Object receiving the event.
+        :type watched: QObject
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the event was consumed.
+        :rtype: bool
+        """
+
+        if not isinstance(watched, QLineEdit) or self.loading:
+            return super().eventFilter(watched, event)
+        kind = event.type()
+        if kind in (
+            QEvent.Type.FocusIn,
+            QEvent.Type.KeyPress,
+            QEvent.Type.InputMethod,
+            QEvent.Type.Drop,
+            QEvent.Type.ContextMenu,
+            QEvent.Type.MouseButtonPress,
+        ):
+            self._sync_smtp_access()
+        if not watched.isReadOnly():
+            return super().eventFilter(watched, event)
+        if self._handle_locked_smtp_event(watched, event):
+            return True
+        return super().eventFilter(watched, event)
+
+    def _handle_locked_smtp_event(
+        self, field: QLineEdit, event: QEvent
+    ) -> bool:
+        """
+        Handle editing attempts without changing a locked field.
+
+        :param field: SMTP text field.
+        :type field: QLineEdit
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the event was consumed.
+        :rtype: bool
+        """
+
+        if event.type() == QEvent.Type.ContextMenu and isinstance(
+            event, QContextMenuEvent
+        ):
+            self._smtp_context_menu(field, event)
+            return True
+        editing_event = self._smtp_editing_event(event)
+        middle_click = (
+            event.type() == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.MiddleButton
+        )
+        if editing_event or middle_click:
+            self.request_critical_change(lambda: None, lambda: None)
+        return editing_event or middle_click
+
+    def _smtp_context_menu(
+        self, field: QLineEdit, event: QContextMenuEvent
+    ) -> None:
+        """
+        Offer read-only actions and an explicit authorization action.
+
+        :param field: SMTP text field.
+        :type field: QLineEdit
+        :param event: Context menu event.
+        :type event: QContextMenuEvent
+        :return: None.
+        :rtype: None
+        """
+
+        menu = field.createStandardContextMenu()
+        menu.addSeparator()
+        unlock = menu.addAction(
+            translate(
+                "swiftGuard", "Authenticate to change security settings."
+            )
+        )
+        selected = menu.exec(event.globalPos())
+        menu.deleteLater()
+        if selected is unlock:
+            self.request_critical_change(lambda: None, lambda: None)
+
+    @staticmethod
+    def _smtp_editing_event(event: QEvent) -> bool:
+        """
+        Identify input that can change an SMTP text field.
+
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the input could modify text.
+        :rtype: bool
+        """
+
+        if event.type() in (
+            QEvent.Type.InputMethod,
+            QEvent.Type.Drop,
+        ):
+            return True
+        if event.type() != QEvent.Type.KeyPress or not isinstance(
+            event, QKeyEvent
+        ):
+            return False
+        if event.matches(QKeySequence.StandardKey.Copy) or event.matches(
+            QKeySequence.StandardKey.SelectAll
+        ):
+            return False
+        return (
+            bool(event.text() and event.text().isprintable())
+            or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+            or any(
+                event.matches(shortcut)
+                for shortcut in (
+                    QKeySequence.StandardKey.Cut,
+                    QKeySequence.StandardKey.Paste,
+                    QKeySequence.StandardKey.Undo,
+                    QKeySequence.StandardKey.Redo,
+                )
+            )
+        )
+
+    def _sync_smtp_access(self) -> None:
+        """
+        Lock SMTP text controls unless critical edits are authorized.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.window.model
+        locked = (
+            self._critical_edit is not None
+            or self._authentication_edit is not None
+            or model.incidents.authentication_pending
+            or bool(model.configuration_error)
+            or model._closed
+            or (
+                self.critical_authentication_required()
+                and (
+                    self._critical_grant
+                    != (model._touch_id_allowed(), model.incidents.current)
+                    or continuous_monotonic() >= self._critical_deadline
+                    or self._critical_incident_blocks_edits()
+                )
+            )
+        )
+        for field in smtp_text_fields(self.window).values():
+            field.setReadOnly(locked)
+
     def restore(self, *, appearance: bool = True) -> None:
         """
         Restore verified settings without generating edits or prompts.
@@ -217,15 +376,7 @@ class PreferencesController(QObject):
                         -1 if volume is None else volume
                     )
                 )
-            for name, field in smtp_text_fields(window).items():
-                with QSignalBlocker(field):
-                    field.setText(preferences.smtp[name])
-            with QSignalBlocker(window.smtp_security):
-                window.smtp_security.setCurrentIndex(
-                    window.smtp_security.findData(
-                        preferences.smtp["smtp_security"]
-                    )
-                )
+            self._restore_smtp(preferences.smtp)
             if appearance:
                 mode = normalize_appearance(preferences.appearance)
                 index = window.appearance.findData(mode)
@@ -246,7 +397,7 @@ class PreferencesController(QObject):
 
     def smtp_changed(self, *_: object) -> None:
         """
-        Snapshot related SMTP controls without exposing their contents.
+        Authorize SMTP edits without exposing their contents.
 
         :param _: Ignored Qt change signal arguments.
         :type _: tuple[object, ...]
@@ -256,7 +407,91 @@ class PreferencesController(QObject):
 
         if self.loading:
             return
-        self.writer.edit(smtp=email_fields(self.window))
+        requested = email_fields(self.window)
+        sender = self.sender()
+        if sender is self.window.smtp_security and requested["smtp_port"] in (
+            "587",
+            "465",
+            "25",
+        ):
+            requested["smtp_port"] = {
+                "TLS": "465",
+                "STARTTLS": "587",
+                "No encryption": "25",
+            }[requested["smtp_security"]]
+        if requested == self.writer.preferences.smtp:
+            return
+        field = sender if isinstance(sender, QLineEdit) else None
+        cursor = field.cursorPosition() if field is not None else 0
+        selection = (
+            (field.selectionStart(), field.selectionLength())
+            if field is not None
+            else (-1, 0)
+        )
+        self.request_critical_change(
+            lambda: self._apply_smtp(requested, field, cursor, selection),
+            lambda: self._restore_smtp(self.writer.preferences.smtp),
+        )
+
+    def _restore_smtp(self, values: dict[str, str]) -> None:
+        """
+        Restore SMTP controls without emitting edits.
+
+        :param values: Accepted SMTP values.
+        :type values: dict[str, str]
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window
+        for name, field in smtp_text_fields(window).items():
+            if field.text() != values[name]:
+                with QSignalBlocker(field):
+                    if self.loading or field.isReadOnly():
+                        field.setText(values[name])
+                    else:
+                        field.selectAll()
+                        field.insert(values[name])
+        with QSignalBlocker(window.smtp_security):
+            window.smtp_security.setCurrentIndex(
+                window.smtp_security.findData(values["smtp_security"])
+            )
+        window.refresh_email_configuration()
+
+    def _apply_smtp(
+        self,
+        values: dict[str, str],
+        field: QLineEdit | None,
+        cursor: int,
+        selection: tuple[int, int],
+    ) -> None:
+        """
+        Apply an authorized SMTP snapshot and synchronize its controls.
+
+        :param values: Authorized SMTP values.
+        :type values: dict[str, str]
+        :param field: Text control that initiated the edit, if any.
+        :type field: QLineEdit or None
+        :param cursor: Cursor position after the requested edit.
+        :type cursor: int
+        :param selection: Selection start and length after the edit.
+        :type selection: tuple[int, int]
+        :return: None.
+        :rtype: None
+        """
+
+        self.writer.edit(smtp=values)
+        if email_fields(self.window) != self.writer.preferences.smtp:
+            self._restore_smtp(self.writer.preferences.smtp)
+            if field is not None:
+                start, length = selection
+                if start >= 0:
+                    if cursor == start:
+                        field.setSelection(start + length, -length)
+                    else:
+                        field.setSelection(start, length)
+                else:
+                    field.setCursorPosition(cursor)
 
     def countdown_volume_changed(self, _index: int) -> None:
         """
@@ -375,6 +610,7 @@ class PreferencesController(QObject):
         self._authentication_serial += 1
         self._critical_snapshot = self._critical_state()
         self._critical_edit = apply
+        self._sync_smtp_access()
         self.authentication.request(
             self._authentication_serial,
             model._touch_id_allowed(),
@@ -436,6 +672,7 @@ class PreferencesController(QObject):
 
         if self._critical_grant is not None:
             self.critical_changes_allowed()
+        self._sync_smtp_access()
 
     def revoke_critical_access(self, *, cancel_pending: bool = False) -> None:
         """
@@ -452,11 +689,13 @@ class PreferencesController(QObject):
         self._critical_deadline = 0.0
         self._critical_grant = None
         self._critical_timer.stop()
+        self._sync_smtp_access()
         if cancel_pending and self._critical_edit is not None:
             self._authentication_serial += 1
             self._critical_edit = None
             self._critical_snapshot = None
             self.authentication.cancel()
+            self._sync_smtp_access()
         if self.critical_authentication_required():
             self.window.boxes["shredding"].hide()
             self.window.sync_open_buttons()
@@ -629,6 +868,7 @@ class PreferencesController(QObject):
             self._authentication_serial += 1
             self._authentication_incident = window.model.incidents.current
             self._authentication_edit = (previous, requested)
+            self._sync_smtp_access()
             self.authentication.request(
                 self._authentication_serial,
                 previous[2],
@@ -688,6 +928,7 @@ class PreferencesController(QObject):
                 success
                 and self._critical_state() == self._critical_snapshot
                 and not self._critical_incident_blocks_edits()
+                and not model.incidents.authentication_pending
                 and not model.configuration_error
                 and not model._closed
             ):
@@ -699,11 +940,13 @@ class PreferencesController(QObject):
                     continuous_monotonic() + self.CRITICAL_ACCESS_SECONDS
                 )
                 self._critical_timer.start(self.CRITICAL_ACCESS_SECONDS * 1000)
+                self._sync_smtp_access()
                 apply()
             else:
                 logging.getLogger(__name__).warning(
                     "Critical settings edit denied or no longer applicable"
                 )
+                self._sync_smtp_access()
             self._critical_snapshot = None
             return
         if (
@@ -713,6 +956,7 @@ class PreferencesController(QObject):
             return
         previous, requested = self._authentication_edit
         self._authentication_edit = None
+        self._sync_smtp_access()
         model = self.window.model
         current = (
             model._authentication_required(False),
