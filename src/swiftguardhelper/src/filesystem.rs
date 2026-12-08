@@ -788,7 +788,7 @@ fn overwrite(
     Ok(expected)
 }
 
-/// Preserve the established one-pass threshold for large files.
+/// Use one overwrite pass from 100 MiB upward, three below.
 fn overwrite_pass_count(size: u64) -> usize {
     if size >= 100 * 1024 * 1024 { 1 } else { 3 }
 }
@@ -1223,7 +1223,7 @@ fn terminate_batch_holders(
     Ok(())
 }
 
-/// Append the target outcome and retain the established sanitized failure category.
+/// Record each target's outcome with a sanitized failure category.
 fn record_shred_target(report: &mut ShredReport, index: usize, result: Result<()>) {
     match result {
         Ok(()) => report.completed_indices.push(index),

@@ -1,7 +1,7 @@
 # Installing swiftGuard
 
-This guide covers the current macOS app and its privileged helper. It does not
-apply to the older DMG-based version.
+This guide covers the macOS PKG installation of the app and its privileged
+helper.
 
 ## Contents
 
@@ -34,8 +34,7 @@ apply to the older DMG-based version.
 ## Download the release
 
 1. Open [swiftGuard Releases](https://github.com/Lennolium/swiftGuard/releases).
-2. Select a release that explicitly provides the current app as a PKG. Expand
-   **Assets** if necessary. Do not select the old `v0.0.2` DMG for this app.
+2. Select a release that provides the app as a PKG. Expand **Assets** if necessary.
 3. Check your Mac's processor in **Apple menu → About This Mac**. An Apple
    chip uses `arm64`; an Intel processor uses `x86_64`. Alternatively,
    `uname -m` in Terminal prints the architecture.
@@ -263,8 +262,9 @@ Keychain dialogs for swiftGuard. Expect access associated with these three
 items or purposes; the exact number, labels and timing depend on macOS and
 previous access approvals:
 
-- **`swiftGuard-key`:** The encryption key for your saved configuration,
-  including sensitive settings such as SMTP credentials.
+- **`swiftGuard-key`:** The storage root from which separate encryption keys
+  for configuration and event history are derived, including protection for
+  sensitive settings such as SMTP credentials.
 - **`swiftGuard-hash`:** The reference digest used to detect changes to the
   encrypted configuration.
 - **`swiftGuard Helper Request Signing`:** A separate private signing key
@@ -289,11 +289,12 @@ again after an update or a signing identity change.
 
 ### Wi-Fi and Location Services
 
-Wi-Fi monitoring is enabled by default and may cause a Location Services
-prompt. To use it, allow swiftGuard access when asked, or enable it later in
-**System Settings → Privacy & Security → Location Services**. If you do not
-want this permission, disable the Wi-Fi sensor in swiftGuard; the other sensors
-do not need it.
+Only USB monitoring is enabled on a fresh setup. Enabling Wi-Fi monitoring
+requests Location Services access if permission is undecided; restoring an
+enabled Wi-Fi sensor at launch also checks access. Allow swiftGuard when asked,
+or enable access later in **System Settings → Privacy & Security → Location
+Services**. Leaving Wi-Fi disabled avoids this request; the other sensors do
+not need it.
 
 macOS requires this authorization to read the Wi-Fi network name (SSID).
 swiftGuard does not request coordinate updates, record geographic coordinates
@@ -374,8 +375,8 @@ Review the installer screens and release notes before proceeding.
 
 ## Troubleshooting
 
-- **No current PKG or signed checksums:** Do not substitute the old DMG or
-  bypass verification. Wait for a current release or follow the
+- **No PKG or signed checksums:** Do not bypass verification. Wait for a
+  complete release or follow the
   [source-development instructions](src/swiftguard/README.md#develop-from-source).
 - **GPG command not found:** Install or use a trusted GnuPG application and
   authenticate the signing key independently. Do not skip verification.

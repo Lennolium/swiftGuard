@@ -23,6 +23,12 @@ from core.platform.core_audio import (
     CoreAudioError,
     _fourcc,
 )
+from core.platform.core_audio_controls import (
+    CoreAudioControls as ControlsModuleClass,
+)
+from core.platform.core_audio_controls import (
+    CoreAudioError as ControlsModuleError,
+)
 
 
 class CoreAudioTests(unittest.TestCase):
@@ -39,6 +45,18 @@ class CoreAudioTests(unittest.TestCase):
         """
 
         self.audio = CoreAudio.__new__(CoreAudio)
+
+    def test_controls_and_error_are_reexported_by_core_audio(self) -> None:
+        """
+        Verify the original module exports the extracted class and
+        error.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertIs(CoreAudioControls, ControlsModuleClass)
+        self.assertIs(CoreAudioError, ControlsModuleError)
 
     def test_only_built_in_speaker_sources_are_selected(self) -> None:
         """
@@ -101,3 +119,17 @@ class CoreAudioTests(unittest.TestCase):
                 output.read("volume")
             with self.assertRaises(CoreAudioError):
                 output.write("mute", 0)
+
+    def test_controls_factory_pins_the_current_device_uid(self) -> None:
+        """
+        Verify controls retain the UID resolved when they are created.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with patch.object(self.audio, "uid", return_value="speaker"):
+            controls = self.audio.controls(7)
+        self.assertIsInstance(controls, CoreAudioControls)
+        self.assertIs(controls.audio, self.audio)
+        self.assertEqual((controls.device, controls.uid), (7, "speaker"))

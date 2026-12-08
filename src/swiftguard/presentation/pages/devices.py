@@ -66,43 +66,6 @@ if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
 
 
-def animate_width(button: QPushButton, width: int) -> None:
-    """
-    Animate width without restarting unchanged refreshes.
-
-    :param button: Device action whose width changes.
-    :type button: QPushButton
-    :param width: Final logical width.
-    :type width: int
-    :return: None.
-    :rtype: None
-    """
-
-    animation = button.findChild(QVariantAnimation, "deviceActionWidth")
-    if animation is None:
-        animation = QVariantAnimation(button)
-        animation.setObjectName("deviceActionWidth")
-        animation.setDuration(180)
-        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        animation.valueChanged.connect(
-            lambda value: button.setFixedWidth(round(value))
-        )
-        animation.setEndValue(width)
-        button.setFixedWidth(width)
-        return
-    if not button.isVisible() or not motion_enabled():
-        animation.stop()
-        animation.setEndValue(width)
-        button.setFixedWidth(width)
-        return
-    if animation.endValue() == width:
-        return
-    animation.stop()
-    animation.setStartValue(button.width())
-    animation.setEndValue(width)
-    animation.start()
-
-
 def build_devices(window: SwiftGuardWindow) -> None:
     """
     Construct searchable connected/disconnected device approval rows.
@@ -231,6 +194,77 @@ def build_devices(window: SwiftGuardWindow) -> None:
     box.body.addWidget(window.devices_empty)
 
 
+def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
+    """
+    Apply device search and connection filters and refresh approvals.
+
+    :param window: Controller holding the device controls and model.
+    :type window: SwiftGuardWindow
+    :param _: Optional Qt signal arguments, which are ignored.
+    :type _: tuple[object, ...]
+    :return: None.
+    :rtype: None
+    """
+
+    query = window.device_search.text().strip().casefold()
+    messages = [
+        f"{display(sensor)}: {interface_text(message)}"
+        for sensor, message in window.model.observation_messages.items()
+        if message
+        not in (
+            "USB observation only",
+            "Observation only",
+            "Bluetooth observation only",
+        )
+    ]
+    window.observation_status.setText("\n".join(messages))
+    reveal_notice(window.observation_status, bool(messages))
+    counts = {True: 0, False: 0}
+    changed_rows = []
+    devices = device_representatives(window)
+    restore_remembered_devices(window)
+    _sync_inventory_controls(window, devices)
+    for name, device in devices.items():
+        visible, fade = _refresh_device_row(window, name, device, query)
+        if fade:
+            changed_rows.append(window.device_rows[name])
+        counts[device.connected] += visible
+        _refresh_device_controls(window, name, device)
+    for connected, (
+        section,
+        heading,
+        _section_layout,
+    ) in window.device_sections.items():
+        heading.setText(
+            translate("swiftGuard", "{connection}  ·  {count}").format(
+                connection=display(
+                    translate("swiftGuard", "Connected now")
+                    if connected
+                    else translate("swiftGuard", "Disconnected · remembered")
+                ),
+                count=counts[connected],
+            )
+        )
+        section.setVisible(counts[connected] > 0)
+    window.devices_empty.setVisible(not any(counts.values()))
+    for row in changed_rows:
+        fade_device_row(row)
+    connected_count = sum(device.connected for device in devices.values())
+    with QSignalBlocker(window.device_scope):
+        window.device_scope.setItemText(
+            1,
+            translate("swiftGuard", "Connected · {count}").format(
+                count=connected_count
+            ),
+        )
+        window.device_scope.setItemText(
+            2,
+            translate("swiftGuard", "Disconnected · {count}").format(
+                count=len(devices) - connected_count
+            ),
+        )
+
+
 def forget_disconnected(window: SwiftGuardWindow) -> None:
     """
     Forget unprotected disconnected rows without changing sensor state.
@@ -252,6 +286,58 @@ def forget_disconnected(window: SwiftGuardWindow) -> None:
     )
     writer.edit(forgotten_device_rows=tuple(sorted(forgotten)))
     window.refresh_devices()
+
+
+def device_representatives(window: SwiftGuardWindow) -> dict[str, Device]:
+    """
+    Select one row per display identity and distinguish policy states.
+
+    :param window: Controller with authoritative observed inventory.
+    :type window: SwiftGuardWindow
+    :return: Display rows keyed by the original observation names.
+    :rtype: dict[str, Device]
+    """
+
+    groups: dict[tuple[DeviceIdentity | str, bool, bool], Device] = {}
+    forgotten = set(
+        window.session.preferences.preferences.forgotten_device_rows
+    )
+    for name, device in window.model.devices.items():
+        trusted = name in window.model.trusted
+        switch = name in window.model.dead_man_switches
+        if name in forgotten and not (device.connected or trusted or switch):
+            continue
+        key = (display_identity(device), trusted, switch)
+        previous = groups.get(key)
+        if previous is None or (
+            device.connected,
+            name in window.device_rows,
+        ) > (previous.connected, previous.name in window.device_rows):
+            groups[key] = device
+    return {device.name: device for device in groups.values()}
+
+
+def restore_remembered_devices(window: SwiftGuardWindow) -> None:
+    """
+    Restore reconnected or protected rows after display selection.
+
+    :param window: Current inventory and preference owner.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
+    writer = window.session.preferences
+    saved = set(writer.preferences.forgotten_device_rows)
+    forgotten = saved.difference(
+        name
+        for name, device in window.model.devices.items()
+        if device.connected
+        or name in window.model.trusted
+        or name in window.model.dead_man_switches
+    )
+    if forgotten != saved:
+        writer.edit(forgotten_device_rows=tuple(sorted(forgotten)))
 
 
 def display_identity(device: Device) -> DeviceIdentity | str:
@@ -282,37 +368,79 @@ def display_identity(device: Device) -> DeviceIdentity | str:
     )
 
 
-def device_representatives(window: SwiftGuardWindow) -> dict[str, Device]:
+def _sync_inventory_controls(
+    window: SwiftGuardWindow, devices: dict[str, Device]
+) -> None:
     """
-    Select one row per display identity and distinguish policy states.
+    Remove obsolete rows and offer cleanup only for eligible devices.
 
-    :param window: Controller with authoritative observed inventory.
+    :param window: Window owning the device rows and cleanup button.
+    :param devices: Current device representatives by inventory key.
+    :return: None.
+    :rtype: None
+    """
+
+    for name in window.device_rows.keys() - devices.keys():
+        row = window.device_rows.pop(name)
+        window.trust_controls.pop(name)
+        window.dead_man_controls.pop(name)
+        if row.parentWidget() is not None:
+            window.device_sections[bool(row.property("connectionState"))][
+                2
+            ].removeWidget(row)
+        row.hide()
+        row.deleteLater()
+    window.forget_devices.setVisible(
+        any(
+            not device.connected
+            and name not in window.model.trusted
+            and name not in window.model.dead_man_switches
+            for name, device in devices.items()
+        )
+    )
+
+
+def _refresh_device_row(
+    window: SwiftGuardWindow, name: str, device: Device, query: str
+) -> tuple[bool, bool]:
+    """
+    Create, place and filter a device row without changing its policy.
+
+    :param window: Controller holding the device rows.
     :type window: SwiftGuardWindow
-    :return: Display rows keyed by the original observation names.
-    :rtype: dict[str, Device]
+    :param name: Device inventory key.
+    :type name: str
+    :param device: Current representative device.
+    :type device: Device
+    :param query: Normalized search query.
+    :type query: str
+    :return: Visibility and whether the visible row should fade in.
+    :rtype: tuple[bool, bool]
     """
 
-    groups: dict[tuple[DeviceIdentity | str, bool, bool], Device] = {}
-    writer = window.session.preferences
-    saved = writer.preferences.forgotten_device_rows
-    forgotten = set(saved)
-    for name, device in window.model.devices.items():
-        trusted = name in window.model.trusted
-        switch = name in window.model.dead_man_switches
-        if device.connected or trusted or switch:
-            forgotten.discard(name)
-        if name in forgotten:
-            continue
-        key = (display_identity(device), trusted, switch)
-        previous = groups.get(key)
-        if previous is None or (
-            device.connected,
-            name in window.device_rows,
-        ) > (previous.connected, previous.name in window.device_rows):
-            groups[key] = device
-    if forgotten != set(saved):
-        writer.edit(forgotten_device_rows=tuple(sorted(forgotten)))
-    return {device.name: device for device in groups.values()}
+    new_row = name not in window.device_rows
+    if new_row:
+        add_device_row(window, name, device)
+    row = window.device_rows[name]
+    changed = row.property("connectionState") != device.connected
+    row.setProperty("connectionState", device.connected)
+    section, _heading, layout = window.device_sections[device.connected]
+    if row.parentWidget() is not section:
+        previous = row.parentWidget()
+        if previous is not None and row.isVisible() and motion_enabled():
+            snapshot = FadingSnapshot(previous, row.grab())
+            snapshot.move(row.pos())
+        layout.addWidget(row)
+    visible = (
+        query
+        in interface_text(
+            f"{name} · {device.sensor} · {device.description}"
+        ).casefold()
+    )
+    scope = window.device_scope.currentIndex()
+    visible = visible and (scope == 0 or device.connected == (scope == 1))
+    row.setVisible(visible)
+    return visible, visible and (new_row or changed)
 
 
 def add_device_row(
@@ -516,146 +644,38 @@ def _refresh_approval(
     control.setToolTip(control.accessibleDescription())
 
 
-def _refresh_device_row(
-    window: SwiftGuardWindow, name: str, device: Device, query: str
-) -> tuple[bool, bool]:
+def animate_width(button: QPushButton, width: int) -> None:
     """
-    Create, place and filter a device row without changing its policy.
+    Animate width without restarting unchanged refreshes.
 
-    :param window: Controller holding the device rows.
-    :type window: SwiftGuardWindow
-    :param name: Device inventory key.
-    :type name: str
-    :param device: Current representative device.
-    :type device: Device
-    :param query: Normalized search query.
-    :type query: str
-    :return: Visibility and whether the visible row should fade in.
-    :rtype: tuple[bool, bool]
-    """
-
-    new_row = name not in window.device_rows
-    if new_row:
-        add_device_row(window, name, device)
-    row = window.device_rows[name]
-    changed = row.property("connectionState") != device.connected
-    row.setProperty("connectionState", device.connected)
-    section, _heading, layout = window.device_sections[device.connected]
-    if row.parentWidget() is not section:
-        previous = row.parentWidget()
-        if previous is not None and row.isVisible() and motion_enabled():
-            snapshot = FadingSnapshot(previous, row.grab())
-            snapshot.move(row.pos())
-        layout.addWidget(row)
-    visible = (
-        query
-        in interface_text(
-            f"{name} · {device.sensor} · {device.description}"
-        ).casefold()
-    )
-    scope = window.device_scope.currentIndex()
-    visible = visible and (scope == 0 or device.connected == (scope == 1))
-    row.setVisible(visible)
-    return visible, visible and (new_row or changed)
-
-
-def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
-    """
-    Apply device search and connection filters and refresh approvals.
-
-    :param window: Controller holding the device controls and model.
-    :type window: SwiftGuardWindow
-    :param _: Optional Qt signal arguments, which are ignored.
-    :type _: tuple[object, ...]
+    :param button: Device action whose width changes.
+    :type button: QPushButton
+    :param width: Final logical width.
+    :type width: int
     :return: None.
     :rtype: None
     """
 
-    query = window.device_search.text().strip().casefold()
-    messages = [
-        f"{display(sensor)}: {interface_text(message)}"
-        for sensor, message in window.model.observation_messages.items()
-        if message
-        not in (
-            "USB observation only",
-            "Observation only",
-            "Bluetooth observation only",
+    animation = button.findChild(QVariantAnimation, "deviceActionWidth")
+    if animation is None:
+        animation = QVariantAnimation(button)
+        animation.setObjectName("deviceActionWidth")
+        animation.setDuration(180)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        animation.valueChanged.connect(
+            lambda value: button.setFixedWidth(round(value))
         )
-    ]
-    window.observation_status.setText("\n".join(messages))
-    reveal_notice(window.observation_status, bool(messages))
-    counts = {True: 0, False: 0}
-    changed_rows = []
-    devices = device_representatives(window)
-    _sync_inventory_controls(window, devices)
-    for name, device in devices.items():
-        visible, fade = _refresh_device_row(window, name, device, query)
-        if fade:
-            changed_rows.append(window.device_rows[name])
-        counts[device.connected] += visible
-        _refresh_device_controls(window, name, device)
-    for connected, (
-        section,
-        heading,
-        _section_layout,
-    ) in window.device_sections.items():
-        heading.setText(
-            translate("swiftGuard", "{connection}  ·  {count}").format(
-                connection=display(
-                    translate("swiftGuard", "Connected now")
-                    if connected
-                    else translate("swiftGuard", "Disconnected · remembered")
-                ),
-                count=counts[connected],
-            )
-        )
-        section.setVisible(counts[connected] > 0)
-    window.devices_empty.setVisible(not any(counts.values()))
-    for row in changed_rows:
-        fade_device_row(row)
-    connected_count = sum(device.connected for device in devices.values())
-    with QSignalBlocker(window.device_scope):
-        window.device_scope.setItemText(
-            1,
-            translate("swiftGuard", "Connected · {count}").format(
-                count=connected_count
-            ),
-        )
-        window.device_scope.setItemText(
-            2,
-            translate("swiftGuard", "Disconnected · {count}").format(
-                count=len(devices) - connected_count
-            ),
-        )
-
-
-def _sync_inventory_controls(
-    window: SwiftGuardWindow, devices: dict[str, Device]
-) -> None:
-    """
-    Remove obsolete rows and offer cleanup only for eligible devices.
-
-    :param window: Window owning the device rows and cleanup button.
-    :param devices: Current device representatives by inventory key.
-    :return: None.
-    :rtype: None
-    """
-
-    for name in window.device_rows.keys() - devices.keys():
-        row = window.device_rows.pop(name)
-        window.trust_controls.pop(name)
-        window.dead_man_controls.pop(name)
-        if row.parentWidget() is not None:
-            window.device_sections[bool(row.property("connectionState"))][
-                2
-            ].removeWidget(row)
-        row.hide()
-        row.deleteLater()
-    window.forget_devices.setVisible(
-        any(
-            not device.connected
-            and name not in window.model.trusted
-            and name not in window.model.dead_man_switches
-            for name, device in devices.items()
-        )
-    )
+        animation.setEndValue(width)
+        button.setFixedWidth(width)
+        return
+    if not button.isVisible() or not motion_enabled():
+        animation.stop()
+        animation.setEndValue(width)
+        button.setFixedWidth(width)
+        return
+    if animation.endValue() == width:
+        return
+    animation.stop()
+    animation.setStartValue(button.width())
+    animation.setEndValue(width)
+    animation.start()

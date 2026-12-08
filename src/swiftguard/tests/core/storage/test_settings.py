@@ -9,7 +9,6 @@ real Keychain or production configuration.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -18,7 +17,6 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 import base64
 import hashlib
 import json
@@ -38,6 +36,9 @@ from core.exceptions import (
 )
 from core.protection.model import Device, DeviceIdentity, ProtectionModel, Rule
 from core.protection.monitor import usb_devices
+from core.storage import device_approvals, preference_values
+from core.storage import preferences as preference_module
+from core.storage import settings as settings_module
 from core.storage.keys import configuration_fernet_key
 from core.storage.preferences import (
     Preferences,
@@ -117,6 +118,71 @@ class ConfigurationStoreTests(unittest.TestCase):
     """
     Exercise current settings persistence and fail-closed behavior.
     """
+
+    def test_preference_public_import_identities(self) -> None:
+        """
+        Preserve the compatibility exports and record module identity.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for name in (
+            "Preferences",
+            "approval_record",
+            "approved_device",
+            "decode_preferences",
+            "encode_preferences",
+            "same_approval",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(
+                    getattr(preference_module, name),
+                    getattr(settings_module, name),
+                )
+        self.assertEqual(Preferences.__module__, "core.storage.preferences")
+        for module, names in (
+            (
+                device_approvals,
+                ("approval_record", "approved_device", "same_approval"),
+            ),
+            (
+                preference_values,
+                (
+                    "object_map",
+                    "string",
+                    "boolean",
+                    "countdown_volume",
+                    "hotkey",
+                ),
+            ),
+        ):
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertIs(
+                        getattr(preference_module, name), getattr(module, name)
+                    )
+
+    def test_switch_record_error_precedes_approval_record_error(self) -> None:
+        """
+        Preserve actual record validation precedence and error messages.
+
+        :return: None.
+        :rtype: None
+        """
+
+        encoded = encode_preferences(Preferences())
+        encoded["approvals"] = [{"sensor": 7, "attributes": {}}]
+        encoded["dead_man_switches"] = [None]
+        with self.assertRaisesRegex(
+            ValueError, "^Settings section must be a JSON object$"
+        ):
+            decode_preferences({"Redesign": encoded})
+        encoded["dead_man_switches"] = []
+        with self.assertRaisesRegex(
+            TypeError, "^Settings field must be a string$"
+        ):
+            decode_preferences({"Redesign": encoded})
 
     def test_decoding_validation_order_and_plaintext_smtp(self) -> None:
         """

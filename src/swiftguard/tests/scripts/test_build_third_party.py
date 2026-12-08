@@ -24,9 +24,25 @@ import urllib.error
 import urllib.response
 from email.message import Message
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
-from scripts import build_third_party as third_party
+from scripts import (
+    archive_notices,
+    crate_notices,
+    distribution_notices,
+    source_comment_notices,
+    source_downloads,
+    upstream_sources,
+)
+from scripts import (
+    build_third_party as third_party,
+)
+from scripts.build_third_party import (
+    SOURCES,
+    Source,
+    _download,
+    _source_opener,
+)
 
 
 def archive_bytes(files: dict[str, bytes]) -> bytes:
@@ -52,6 +68,47 @@ class ThirdPartyTests(unittest.TestCase):
     """
     Exercise packaging and failure boundaries.
     """
+
+    def test_source_imports_remain_available(self) -> None:
+        """
+        Preserve the source catalog and download import surface.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertIs(SOURCES, third_party.SOURCES)
+        self.assertIs(Source, third_party.Source)
+        self.assertIs(_download, third_party._download)
+        self.assertIs(_source_opener, third_party._source_opener)
+        self.assertIs(SOURCES, upstream_sources.SOURCES)
+        self.assertIs(Source, upstream_sources.Source)
+        self.assertIs(_download, source_downloads._download)
+        self.assertIs(_source_opener, source_downloads._source_opener)
+        self.assertEqual(len(SOURCES), 10)
+
+    def test_notice_helpers_remain_patchable_import_aliases(self) -> None:
+        """
+        Preserve notice helper patch seams as direct module aliases.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertIs(third_party._notice_file, archive_notices._notice_file)
+        self.assertIs(third_party._copy_notices, archive_notices._copy_notices)
+        self.assertIs(
+            third_party._copy_distribution_notices,
+            distribution_notices._copy_distribution_notices,
+        )
+        self.assertIs(
+            third_party._copy_rust_notices,
+            crate_notices._copy_rust_notices,
+        )
+        self.assertIs(
+            third_party._copy_source_notices,
+            source_comment_notices._copy_source_notices,
+        )
 
     def test_source_opener_rejects_non_https_sources(self) -> None:
         """
@@ -149,7 +206,7 @@ class ThirdPartyTests(unittest.TestCase):
                     {
                         "Copyright": "original owner",
                         "LicenseFile": "../terms.txt",
-                        "LicenseFiles": ["extra.txt"],
+                        "LicenseFiles": ["extra.txt", "../terms.txt"],
                     }
                 ).encode(),
                 "fixture/src/terms.txt": b"component terms\n",
@@ -168,8 +225,12 @@ class ThirdPartyTests(unittest.TestCase):
             (bundle / "Contents/Resources").mkdir(parents=True)
             with (
                 patch.object(third_party, "_check_versions"),
-                patch.object(third_party, "_copy_distribution_notices"),
-                patch.object(third_party, "_copy_rust_notices"),
+                patch.object(
+                    third_party, "_copy_distribution_notices"
+                ) as distribution_notices,
+                patch.object(
+                    third_party, "_copy_rust_notices"
+                ) as crate_notices,
                 patch.object(
                     third_party,
                     "_build_info",
@@ -183,6 +244,8 @@ class ThirdPartyTests(unittest.TestCase):
                 ),
             ):
                 third_party.prepare(bundle, archives, Path(directory))
+            distribution_notices.assert_called_once()
+            crate_notices.assert_called_once()
             root = bundle / "Contents/Resources/ThirdParty"
             self.assertEqual(
                 (archives / "fixture.tar.gz").read_bytes(), payload
@@ -198,6 +261,19 @@ class ThirdPartyTests(unittest.TestCase):
                     root / "Notices/fixture/src/component/extra.txt"
                 ).read_bytes(),
                 b"extra terms\n",
+            )
+            self.assertEqual(
+                {
+                    path.relative_to(root / "Notices").as_posix()
+                    for path in (root / "Notices").rglob("*")
+                    if path.is_file()
+                },
+                {
+                    "fixture/LICENSES/MIT.txt",
+                    "fixture/src/component/qt_attribution.json",
+                    "fixture/src/component/extra.txt",
+                    "fixture/src/terms.txt",
+                },
             )
             self.assertEqual(
                 (root / "Notices/fixture/LICENSES/MIT.txt").read_bytes(),
@@ -411,6 +487,34 @@ class ThirdPartyTests(unittest.TestCase):
                 third_party._download(source, path)
             self.assertEqual(path.read_bytes(), b"existing")
 
+    def test_download_rejects_oversized_source(self) -> None:
+        """
+        Enforce the archive limit without writing the excess chunk.
+
+        :return: None.
+        :rtype: None
+        """
+
+        source = third_party.Source(
+            "fixture.tar.gz", "https://example.invalid/source", "0" * 64
+        )
+        chunk = b"x" * (1024 * 1024)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / source.name
+            output = mock_open()
+            with (
+                patch("pathlib.Path.open", output),
+                patch("urllib.request.OpenerDirector.open") as opener,
+                self.assertRaisesRegex(RuntimeError, "archive too large"),
+            ):
+                opener.return_value.__enter__.return_value.read.side_effect = [
+                    chunk
+                ] * 201
+                third_party._download(source, path)
+            opener.assert_called_once_with(source.url, timeout=120)
+            self.assertEqual(output().write.call_count, 200)
+            self.assertFalse(path.exists())
+
     def test_source_notices_retain_original_comments_without_code(
         self,
     ) -> None:
@@ -468,6 +572,9 @@ class ThirdPartyTests(unittest.TestCase):
                 "outside/LICENSE": b"outside",
             },
             {"fixture/qt_attribution.json": b'{"LicenseFiles": "not a list"}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFile": ""}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFiles": [17]}'},
+            {"fixture/qt_attribution.json": b'{"LicenseFiles": [null]}'},
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

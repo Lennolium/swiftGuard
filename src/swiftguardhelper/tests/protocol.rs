@@ -69,6 +69,35 @@ fn strict_schema_and_supported_commands() {
     }
 }
 
+/// Decoding errors take precedence over request validation and follow field order.
+#[test]
+fn wire_field_errors_precede_request_validation() {
+    for (body, expected) in [
+        (
+            r#"{"protocol":1,"id":"bad","extra":0,"command":{"name":"BOGUS"}}"#,
+            "unknown field `extra`",
+        ),
+        (
+            r#"{"protocol":1,"id":"bad","command":{"name":"BOGUS"},"extra":0}"#,
+            "unknown variant `BOGUS`",
+        ),
+        (
+            r#"{"protocol":1,"protocol":2,"id":"bad","command":{"name":"BOGUS"}}"#,
+            "duplicate field `protocol`",
+        ),
+    ] {
+        let error = serde_json::from_str::<Request>(body).unwrap_err();
+        assert!(error.to_string().starts_with(expected), "{error}");
+    }
+
+    let request: Request =
+        serde_json::from_str(r#"{"protocol":1,"id":"bad","command":{"name":"LOGIN"}}"#).unwrap();
+    assert!(matches!(
+        request.validate(),
+        Err(swiftguardhelper::Error::Invalid)
+    ));
+}
+
 /// Older clients retain a regular login unless they request the restricted mode.
 #[test]
 fn health_only_is_an_explicit_login_restriction_with_legacy_default() {

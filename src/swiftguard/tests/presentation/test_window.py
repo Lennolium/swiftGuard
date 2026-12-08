@@ -74,13 +74,14 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from core.platform.helper import HelperService
-from core.protection.model import Rule
+from core.protection.model import Device, Rule
 from presentation.components.controls import (
     DesignComboBox,
     FeedbackButton,
     event_tone,
 )
 from presentation.i18n import LanguageManager, retranslate_widget, translate
+from presentation.pages.devices import device_representatives
 from presentation.styling.icons import icon, icon_pixmap
 from presentation.styling.styles import STYLES, style, stylesheet, template
 from resources import read_text
@@ -127,6 +128,30 @@ class SwiftGuardWindowTests(unittest.TestCase):
 
     app: ClassVar[QApplication]
     controller: SwiftGuardWindow
+
+    def test_device_row_selection_does_not_edit_preferences(self) -> None:
+        """
+        Persist restored rows during refresh, never during calculation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.controller
+        window.model.devices = {"fixture": Device("fixture", "USB", "", True)}
+        writer = window.session.preferences
+        writer.edit(forgotten_device_rows=("fixture", "still-forgotten"))
+        with patch.object(writer, "edit", wraps=writer.edit) as edit:
+            self.assertEqual(set(device_representatives(window)), {"fixture"})
+            edit.assert_not_called()
+            self.assertEqual(
+                writer.preferences.forgotten_device_rows,
+                ("fixture", "still-forgotten"),
+            )
+            window.refresh_devices()
+            edit.assert_called_once_with(
+                forgotten_device_rows=("still-forgotten",)
+            )
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -987,6 +1012,37 @@ class SwiftGuardWindowTests(unittest.TestCase):
                     self.assertNotEqual(button.property("symbol"), "close")
         QTest.mouseClick(s.open_buttons["sensors"], Qt.MouseButton.LeftButton)
         self.assertFalse(s.open_buttons["sensors"].hasFocus())
+
+    def test_button_exports_preserve_class_identity(self) -> None:
+        """
+        Keep legacy and extracted imports identical to live widgets.
+
+        :return: None.
+        :rtype: None
+        """
+
+        import ui
+        from presentation.components import buttons
+        from presentation.components.collapse_button import CollapseButton
+        from presentation.components.navigation_tile import NavigationTile
+        from presentation.components.sensor_tile import SensorTile
+
+        window = self.controller
+        for cls, instance in (
+            (NavigationTile, window.open_buttons["sensors"]),
+            (CollapseButton, window.boxes["events"].collapse_button),
+            (SensorTile, window.sensor_controls["USB"]),
+        ):
+            with self.subTest(widget=cls.__name__):
+                self.assertIs(getattr(buttons, cls.__name__), cls)
+                self.assertIs(getattr(ui, cls.__name__), cls)
+                self.assertIs(type(instance), cls)
+                self.assertEqual(
+                    cls.__module__, "presentation.components.buttons"
+                )
+                self.assertEqual(
+                    instance.metaObject().className(), cls.__name__
+                )
 
     def test_about_links_open_browser_and_support_email(self) -> None:
         """

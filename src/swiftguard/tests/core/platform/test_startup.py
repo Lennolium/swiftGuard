@@ -20,6 +20,8 @@ __status__ = "Development"
 
 # Imports.
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -348,6 +350,101 @@ class StartupTests(unittest.TestCase):
             check = FileVaultCheck()
         results = QSignalSpy(check.completed)
         return check, process, results
+
+    def test_filevault_import_identity_in_both_import_orders(self) -> None:
+        """
+        Share the exported class regardless of the first import.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for first in ("startup", "filevault"):
+            with self.subTest(first=first):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        (
+                            "import importlib; "
+                            "importlib.import_module("
+                            f"'core.platform.{first}'); "
+                            "from core.platform import filevault, startup; "
+                            "assert startup.FileVaultCheck is "
+                            "filevault.FileVaultCheck"
+                        ),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_filevault_process_exceptions_propagate(self) -> None:
+        """
+        Do not hide unexpected process construction or start failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            patch(
+                "core.platform.startup.QProcess",
+                side_effect=RuntimeError("constructor failed"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "constructor failed"),
+        ):
+            FileVaultCheck()
+
+        check, process, _ = self.make_check()
+        with (
+            patch.object(
+                process, "start", side_effect=RuntimeError("start failed")
+            ),
+            self.assertRaisesRegex(RuntimeError, "start failed"),
+        ):
+            check.start()
+        check.stop()
+
+    def test_filevault_lazy_import_error_propagates(self) -> None:
+        """
+        Do not turn a failed startup dependency import into a status.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            self.assertRaisesRegex(ImportError, "startup unavailable"),
+            patch(
+                "builtins.__import__",
+                side_effect=ImportError("startup unavailable"),
+            ),
+        ):
+            FileVaultCheck()
+
+    def test_filevault_startup_patch_seams_remain_live(self) -> None:
+        """
+        Resolve startup configuration and retirement at their use sites.
+
+        :return: None.
+        :rtype: None
+        """
+
+        process = FakeProcess()
+        with (
+            patch("core.platform.startup.QProcess", return_value=process),
+            patch("core.platform.startup.FILEVAULT_TIMEOUT_MS", 42),
+        ):
+            check = FileVaultCheck()
+        self.assertEqual(check.timer.interval(), 42)
+        with patch("core.platform.startup.FILEVAULT_EXECUTABLE", "fixture"):
+            check.start()
+        self.assertEqual(process.started_with, ("fixture", ["isactive"]))
+        with patch("core.platform.startup.retire_process") as retire:
+            check.timeout()
+            retire.assert_called_once_with(process)
 
     def test_filevault_uses_read_only_command_and_parses_status(
         self,

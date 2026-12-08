@@ -186,3 +186,40 @@ THEMES["high_contrast_dark"] = replace(
     selected="#172d40",
     dark=True,
 )
+
+
+def normalize_appearance(mode: str) -> str:
+    """
+    Normalize stored Classic palette names to their adaptive mode.
+
+    :param mode: Stored or explicitly requested appearance.
+    :type mode: str
+    :return: Canonical appearance mode.
+    :rtype: str
+    """
+
+    return "classic" if mode in ("classic_light", "classic_dark") else mode
+
+
+def resolve_theme(mode: str, *, dark: bool) -> str:
+    """
+    Resolve an adaptive appearance without changing fixed palettes.
+
+    :param mode: Canonical appearance mode or fixed palette key.
+    :type mode: str
+    :param dark: Whether the operating system requests dark colors.
+    :type dark: bool
+    :return: Palette key for the requested appearance.
+    :rtype: str
+    """
+
+    family = {
+        "system": "default",
+        "classic": "classic",
+        "high_contrast": "high_contrast",
+    }.get(mode)
+    if family is None:
+        return mode
+    if dark:
+        return f"{family}_dark"
+    return "high_contrast" if family == "high_contrast" else f"{family}_light"

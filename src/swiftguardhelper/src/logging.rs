@@ -36,10 +36,8 @@ pub fn debug(message: &str) {
     system_event(message, libc::LOG_DEBUG);
 }
 
-/// Record where a thread panicked; launchd discards the helper's stderr.
-///
-/// The payload is omitted because panic messages can contain paths or
-/// error details. The previous hook still runs afterwards.
+/// Log panic locations to syslog because launchd discards stderr; omit sensitive payloads.
+/// Still invoke the previous hook.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

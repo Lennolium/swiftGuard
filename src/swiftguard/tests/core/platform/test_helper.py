@@ -1587,6 +1587,7 @@ class HelperTests(unittest.TestCase):
             },
             {"completed_indices": [True], "failed_indices": [1]},
             {"completed_indices": [0, 0], "failed_indices": [1]},
+            {"completed_indices": [], "failed_indices": [0, 0]},
             {"completed_indices": [0], "failed_indices": [0]},
             {"completed_indices": [2], "failed_indices": [0]},
             {"completed_indices": [0], "failed_indices": []},
@@ -1786,7 +1787,9 @@ class HelperTests(unittest.TestCase):
         while not self.client.entered.is_set() and monotonic() < deadline:
             QTest.qWait(5)
         self.assertTrue(self.client.entered.is_set())
-        QTest.qWait(20)
+        deadline = monotonic() + 1
+        while not ticks and monotonic() < deadline:
+            QTest.qWait(5)
         self.assertTrue(ticks)
         self.service.close()
         self.client.release.set()

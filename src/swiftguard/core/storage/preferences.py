@@ -10,7 +10,6 @@ structured attributes, never by displayed labels or event-history rows.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -19,16 +18,36 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 from dataclasses import dataclass, field, replace
 
-from core.platform.shortcut import shortcut_parts
+from core.platform.shortcut import (
+    shortcut_parts as shortcut_parts,  # noqa: PLC0414 -- Compatibility.
+)
 from core.protection.model import (
     Device,
-    DeviceIdentity,
     Rule,
     current_response_action,
     default_sensors,
+)
+from core.protection.model import (
+    DeviceIdentity as DeviceIdentity,  # noqa: PLC0414 -- Compatibility.
+)
+from core.storage.device_approvals import (
+    approval_record,
+    approved_device,
+    same_approval,
+)
+from core.storage.preference_sections import (
+    _decode_forgotten,
+    _decode_shred,
+    _decode_state,
+)
+from core.storage.preference_values import (
+    boolean,
+    countdown_volume,
+    hotkey,
+    object_map,
+    string,
 )
 
 SMTP_FIELDS = (
@@ -40,33 +59,6 @@ SMTP_FIELDS = (
     "email_sender",
     "email_recipients",
 )
-
-
-def same_approval(
-    first: DeviceIdentity | None, second: DeviceIdentity | None
-) -> bool:
-    """
-    Match device policies independently of USB ports and labels.
-
-    :param first: First structured identity.
-    :type first: DeviceIdentity or None
-    :param second: Second structured identity.
-    :type second: DeviceIdentity or None
-    :return: Whether both identities select the same device policy.
-    :rtype: bool
-    """
-
-    if first is None or second is None or first.sensor != second.sensor:
-        return False
-    if first.sensor != "USB":
-        return first == second
-    left = dict(first.attributes)
-    right = dict(second.attributes)
-    fields = ("vendor_id", "product_id", "serial_num")
-    return bool(left.get("vendor_id") and left.get("product_id")) and all(
-        key in left and key in right and left[key] == right[key]
-        for key in fields
-    )
 
 
 @dataclass(frozen=True)
@@ -161,211 +153,6 @@ class Preferences:
     )
 
 
-def object_map(value: object) -> dict[str, object]:
-    """
-    Validate a JSON object without accepting nonstring keys.
-
-    :param value: Decoded JSON value.
-    :type value: object
-    :return: Validated mapping.
-    :rtype: dict[str, object]
-    :raises ValueError: If the value is not a string-keyed mapping.
-    """
-
-    if not isinstance(value, dict) or any(
-        not isinstance(key, str) for key in value
-    ):
-        raise ValueError("Settings section must be a JSON object")
-    return dict(value)
-
-
-def string(value: object) -> str:
-    """
-    Require a string setting, keeping empty strings distinct.
-
-    :param value: Decoded value.
-    :type value: object
-    :return: Validated string.
-    :rtype: str
-    :raises ValueError: If the value is not a string.
-    """
-
-    if not isinstance(value, str):
-        raise TypeError("Settings field must be a string")
-    return value
-
-
-def boolean(value: object) -> bool:
-    """
-    Require an actual boolean, not a truthy string or integer.
-
-    :param value: Decoded value.
-    :type value: object
-    :return: Validated boolean.
-    :rtype: bool
-    :raises ValueError: If the value is not a boolean.
-    """
-
-    if type(value) is not bool:
-        raise ValueError("Settings field must be a boolean")
-    return value
-
-
-def countdown_volume(value: object) -> int | None:
-    """
-    Validate an optional countdown output volume percentage.
-
-    :param value: Decoded setting.
-    :return: Percentage from zero to 100, or None to keep system volume.
-    :rtype: int or None
-    :raises ValueError: If the value is invalid.
-    """
-
-    if value is None:
-        return None
-    if (
-        not isinstance(value, int)
-        or isinstance(value, bool)
-        or not 0 <= value <= 100
-    ):
-        raise ValueError("Invalid countdown volume")
-    return value
-
-
-def hotkey(value: object) -> str:
-    """
-    Validate an optional canonical physical shortcut.
-
-    :param value: Decoded shortcut value.
-    :type value: object
-    :return: Validated shortcut, or an empty string when disabled.
-    :rtype: str
-    :raises ValueError: If the shortcut is not supported.
-    """
-
-    shortcut = string(value)
-    if shortcut:
-        shortcut_parts(shortcut)
-    return shortcut
-
-
-def approval_record(device: Device) -> dict[str, object]:
-    """
-    Serialize an authorization independently of connection state.
-
-    :param device: Approved real device.
-    :type device: Device
-    :return: Structured JSON record.
-    :rtype: dict[str, object]
-    :raises ValueError: If no real identifying attributes exist.
-    """
-
-    if device.identity is None or device.identity.sensor != device.sensor:
-        raise ValueError("Synthetic or unidentified devices cannot be saved")
-    return {
-        "name": device.name,
-        "sensor": device.sensor,
-        "description": device.description,
-        "attributes": dict(device.identity.attributes),
-    }
-
-
-def approved_device(value: object) -> Device:
-    """
-    Decode one remembered authorization with exact identity attributes.
-
-    :param value: Serialized approval record.
-    :type value: object
-    :return: Disconnected device with structured identity.
-    :rtype: Device
-    :raises ValueError: If the record lacks supported attributes.
-    """
-
-    record = object_map(value)
-    sensor = string(record["sensor"])
-    attributes = object_map(record["attributes"])
-    expected = {
-        "USB": {
-            "name",
-            "vendor_id",
-            "product_id",
-            "serial_num",
-            "manufacturer",
-            "location",
-        },
-        "Bluetooth": {
-            "name",
-            "address",
-            "vendor_id",
-            "product_id",
-            "serial_num",
-            "type",
-        },
-        "Wi-Fi": {"name"},
-    }
-    keys = set(attributes)
-    if sensor == "USB":
-        keys.discard("bcd_device")
-    if sensor not in expected or keys != expected[sensor]:
-        raise ValueError("Unsupported device identity attributes")
-    identity = DeviceIdentity(
-        sensor,
-        tuple((key, string(value)) for key, value in attributes.items()),
-    )
-    if not dict(identity.attributes)["name"]:
-        raise ValueError("Device identity name is missing")
-    return Device(
-        string(record["name"]),
-        sensor,
-        string(record["description"]),
-        False,
-        identity,
-    )
-
-
-def _decode_shred(
-    extension: dict[str, object],
-) -> tuple[dict[str, object], tuple[str, ...], bool, bool]:
-    """
-    Decode shredding fields used before the remaining preferences.
-
-    :param extension: Current preferences section.
-    :type extension: dict[str, object]
-    :return: Raw section, paths, enabled flag and force flag.
-    :rtype: tuple[dict[str, object], tuple[str, ...], bool, bool]
-    """
-
-    shred = object_map(extension.get("shred", {}))
-    paths = shred.get("shred_paths", [])
-    if not isinstance(paths, list):
-        raise TypeError("Shredding paths must be a list")
-    shred_paths = tuple(string(path) for path in paths)
-    if any(not path or "\x00" in path for path in shred_paths):
-        raise ValueError("Invalid shredding path")
-    shred_enabled = boolean(shred.get("shred_enabled", False))
-    shred_force = boolean(shred.get("shred_force", False))
-    return shred, shred_paths, shred_enabled, shred_force
-
-
-def _decode_forgotten(new: dict[str, object]) -> tuple[str, ...]:
-    """
-    Validate and normalize forgotten presentation rows.
-
-    :param new: Current preferences section.
-    :type new: dict[str, object]
-    :return: Sorted unique row names.
-    :rtype: tuple[str, ...]
-    """
-
-    forgotten = new.get("forgotten_device_rows", [])
-    if not isinstance(forgotten, list):
-        raise TypeError("Forgotten device rows must be a list")
-    forgotten_rows = tuple(sorted({string(name) for name in forgotten}))
-    if any(not name or "\x00" in name for name in forgotten_rows):
-        raise ValueError("Invalid forgotten device row")
-    return forgotten_rows
-
-
 def _decode_sections(
     new: dict[str, object], defaults: Preferences
 ) -> tuple[dict[str, object], dict[str, object], int, dict[str, object]]:
@@ -429,31 +216,6 @@ def _decode_approvals(
     ):
         raise ValueError("Dead-man switch and approval are exclusive")
     return selected_approvals, selected_switches
-
-
-def _decode_state(
-    new: dict[str, object],
-) -> tuple[int, bool, bool, int | None]:
-    """
-    Validate update time, setup consent, arming and countdown volume.
-
-    :param new: Current preferences section.
-    :type new: dict[str, object]
-    :return: Update time, setup state, armed state and volume.
-    :rtype: tuple[int, bool, bool, int or None]
-    """
-
-    last_update_check = new.get("last_update_check", 0)
-    if type(last_update_check) is not int or last_update_check < 0:
-        raise ValueError("Invalid update check time")
-    setup_completed = boolean(new.get("setup_completed", True))
-    armed = boolean(new.get("armed", True))
-    if armed and not setup_completed:
-        raise ValueError("Protection cannot be enabled before setup")
-    volume = countdown_volume(new.get("countdown_volume"))
-    if volume is not None and (volume == 0 or volume % 10):
-        volume = None
-    return last_update_check, setup_completed, armed, volume
 
 
 def decode_preferences(document: dict[str, object]) -> Preferences:

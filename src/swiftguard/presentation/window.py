@@ -113,7 +113,11 @@ from presentation.pages import (
 from presentation.styling.graphics import banner_pixmap, normal_tray_icon
 from presentation.styling.icons import icon
 from presentation.styling.styles import style, stylesheet
-from presentation.styling.themes import THEMES
+from presentation.styling.themes import (
+    THEMES,
+    normalize_appearance,
+    resolve_theme,
+)
 from presentation.views import history, status
 from presentation.views.integrity_alert import IntegrityAlert
 from presentation.views.status_item import create_status_item
@@ -125,6 +129,7 @@ if TYPE_CHECKING:
         ShortcutRecorder,
         ShortcutRemoveButton,
     )
+    from presentation.controllers.shredding import ShreddingSelection
     from presentation.views.status_item import MacStatusItem
 
 LOGGER = logging.getLogger(__name__)
@@ -248,10 +253,7 @@ class SwiftGuardWindow(Box):
     shred_summary: QLabel
     shred_estimate_summary: QLabel
     shred_estimates: shredding.EstimateService
-    shred_enabled: bool
-    shred_paths: tuple[str, ...]
-    shred_selection_revision: int
-    shred_check_revision: int | None
+    shredding_selection: ShreddingSelection
     shred_access_prompt: shredding.FullDiskAccessDialog | None
     shred_access_checking: bool
     shred_check_note: QLabel
@@ -271,6 +273,102 @@ class SwiftGuardWindow(Box):
     shred_list: QListWidget
     shred_empty: QLabel
     shred_error: QLabel
+
+    @property
+    def shred_enabled(self) -> bool:
+        """
+        Read the selection controller's current response switch.
+
+        :return: Whether shredding is selected.
+        :rtype: bool
+        """
+
+        return self.shredding_selection.enabled
+
+    @shred_enabled.setter
+    def shred_enabled(self, enabled: bool) -> None:
+        """
+        Retain the existing window attribute without duplicating state.
+
+        :param enabled: Selected response switch.
+        :type enabled: bool
+        :return: None.
+        :rtype: None
+        """
+
+        self.shredding_selection.enabled = enabled
+
+    @property
+    def shred_paths(self) -> tuple[str, ...]:
+        """
+        Read the selection controller's ordered target paths.
+
+        :return: Current selection without filesystem access.
+        :rtype: tuple[str, ...]
+        """
+
+        return self.shredding_selection.paths
+
+    @shred_paths.setter
+    def shred_paths(self, paths: tuple[str, ...]) -> None:
+        """
+        Retain direct window-state assignment for existing consumers.
+
+        :param paths: Ordered selection.
+        :type paths: tuple[str, ...]
+        :return: None.
+        :rtype: None
+        """
+
+        self.shredding_selection.paths = paths
+
+    @property
+    def shred_selection_revision(self) -> int:
+        """
+        Read the revision used to reject stale permission results.
+
+        :return: Current selection revision.
+        :rtype: int
+        """
+
+        return self.shredding_selection.revision
+
+    @shred_selection_revision.setter
+    def shred_selection_revision(self, revision: int) -> None:
+        """
+        Forward the existing revision attribute to its sole owner.
+
+        :param revision: Selection revision.
+        :type revision: int
+        :return: None.
+        :rtype: None
+        """
+
+        self.shredding_selection.revision = revision
+
+    @property
+    def shred_check_revision(self) -> int | None:
+        """
+        Read the selection revision captured for a pending check.
+
+        :return: Captured revision, or None without a pending check.
+        :rtype: int or None
+        """
+
+        return self.shredding_selection.check_revision
+
+    @shred_check_revision.setter
+    def shred_check_revision(self, revision: int | None) -> None:
+        """
+        Forward pending-check state without retaining a second copy.
+
+        :param revision: Captured revision, or None to retire the check.
+        :type revision: int or None
+        :return: None.
+        :rtype: None
+        """
+
+        self.shredding_selection.check_revision = revision
 
     def __init__(
         self,
@@ -322,8 +420,7 @@ class SwiftGuardWindow(Box):
             theme = preferences.appearance
         if first_contrast:
             theme = "high_contrast"
-        if theme in ("classic_light", "classic_dark"):
-            theme = "classic"
+        theme = normalize_appearance(theme)
         if theme not in ("system", "classic") and theme not in THEMES:
             raise ValueError("Unsupported configured appearance")
         self.languages = LanguageManager()
@@ -333,23 +430,10 @@ class SwiftGuardWindow(Box):
         if theme == "high_contrast_dark":
             theme = "high_contrast"
         self.theme = (
-            (
-                (
-                    "classic_dark"
-                    if theme == "classic"
-                    else "high_contrast_dark"
-                    if theme == "high_contrast"
-                    else "default_dark"
-                )
-                if QApplication.styleHints().colorScheme()
-                == Qt.ColorScheme.Dark
-                else (
-                    "classic_light"
-                    if theme == "classic"
-                    else "high_contrast"
-                    if theme == "high_contrast"
-                    else "default_light"
-                )
+            resolve_theme(
+                theme,
+                dark=QApplication.styleHints().colorScheme()
+                == Qt.ColorScheme.Dark,
             )
             if theme in ("system", "classic", "high_contrast")
             else theme

@@ -95,9 +95,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.directory.cleanup()
             self.workspace.cleanup()
             raise
-        # macOS socket paths cannot fit this workspace's absolute path.
-        # Keep the security checks, then use an equivalent relative path
-        # only for the fixture connection.
+        # Use a relative fixture socket path to fit macOS's limit;
+        # client security checks still use the full path.
         open_connection = asyncio.open_unix_connection
 
         async def open_fixture(

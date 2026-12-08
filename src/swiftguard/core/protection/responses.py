@@ -6,7 +6,6 @@ protection/responses.py: Gate asynchronous local response execution.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -15,48 +14,30 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Literal as Literal  # noqa: PLC0414
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from core.protection.incident import Incident, ResponseRequest
+from core.protection.response_preview import (
+    PreviewResponseAdapter as PreviewResponseAdapter,  # noqa: PLC0414
+)
+from core.protection.response_records import (
+    Reason as Reason,  # noqa: PLC0414
+)
+from core.protection.response_records import (
+    ResponseAdapter as ResponseAdapter,  # noqa: PLC0414
+)
+from core.protection.response_records import (
+    ResponseResult as ResponseResult,  # noqa: PLC0414
+)
+from core.protection.response_records import (
+    Status as Status,  # noqa: PLC0414
+)
 
 LOGGER = logging.getLogger(__name__)
-Status = Literal[
-    "requested",
-    "executed",
-    "failed",
-    "unavailable",
-    "simulated",
-    "submitted",
-    "unknown",
-    "skipped",
-]
-Reason = Literal[
-    "pending",
-    "confirmed",
-    "not_connected",
-    "simulation",
-    "timeout",
-    "adapter_error",
-    "superseded",
-    "invalid_result",
-    "accepted",
-    "uncertain",
-    "denied",
-    "unsupported",
-    "log_only",
-    "empty_selection",
-    "missing_targets",
-    "io_error",
-    "busy",
-    "capacity",
-]
 _TERMINAL_REPLIES: dict[tuple[str, str], tuple[Status, Reason]] = {
     ("unavailable", "not_connected"): ("unavailable", "not_connected"),
     ("failed", "adapter_error"): ("failed", "adapter_error"),
@@ -69,132 +50,6 @@ _TERMINAL_REPLIES: dict[tuple[str, str], tuple[Status, Reason]] = {
     ("unavailable", "unsupported"): ("unavailable", "unsupported"),
     ("skipped", "log_only"): ("skipped", "log_only"),
 }
-
-
-@dataclass(frozen=True)
-class ResponseResult:
-    """
-    Separate the immutable requested action from its execution evidence.
-
-    :param request: Original incident and selected response snapshot.
-    :type request: ResponseRequest
-    :param status: Explicit requested or terminal execution status.
-    :type status: Status
-    :param reason: Sanitized outcome category, never native error text.
-    :type reason: Reason
-    :param component: Primary response or separately tracked shredding.
-    :type component: Literal["primary", "shred"]
-    :param deleted_paths: Confirmed targets, never history text.
-    :type deleted_paths: tuple[str, ...]
-    """
-
-    request: ResponseRequest
-    status: Status
-    reason: Reason
-    component: Literal["primary", "shred"] = "primary"
-    deleted_paths: tuple[str, ...] = ()
-
-
-class ResponseAdapter(Protocol):
-    """
-    Define a nonblocking, cancellable local execution boundary.
-    """
-
-    def start(
-        self,
-        request: ResponseRequest,
-        completed: Callable[[Status, Reason], None],
-    ) -> None:
-        """
-        Start asynchronously; success requires execution confirmation.
-
-        :param request: Immutable action context.
-        :type request: ResponseRequest
-        :param completed: One-shot callback, callable from any thread.
-        :type completed: Callable[[Status, Reason], None]
-        :return: None.
-        :rtype: None
-        """
-
-    def cancel(self) -> None:
-        """
-        Retire pending work without waiting or claiming it was undone.
-
-        :return: None.
-        :rtype: None
-        """
-
-
-class PreviewResponseAdapter(QObject):
-    """
-    Report simulations or an unconnected backend without OS actions.
-    """
-
-    def __init__(self, parent: QObject | None = None) -> None:
-        """
-        Own a cancellable zero-delay callback.
-
-        :param parent: Optional lifetime owner.
-        :type parent: QObject or None
-        :return: None.
-        :rtype: None
-        """
-
-        super().__init__(parent)
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self._finish)
-        self._pending: (
-            tuple[ResponseRequest, Callable[[Status, Reason], None]] | None
-        ) = None
-
-    def start(
-        self,
-        request: ResponseRequest,
-        completed: Callable[[Status, Reason], None],
-    ) -> None:
-        """
-        Schedule an explicit non-execution result.
-
-        :param request: Immutable action context.
-        :type request: ResponseRequest
-        :param completed: Callback receiving the placeholder outcome.
-        :type completed: Callable[[Status, Reason], None]
-        :return: None.
-        :rtype: None
-        """
-
-        self._pending = request, completed
-        self.timer.start(0)
-
-    def _finish(self) -> None:
-        """
-        Deliver simulation or unavailable, never executed.
-
-        :return: None.
-        :rtype: None
-        """
-
-        pending, self._pending = self._pending, None
-        if pending is not None:
-            request, completed = pending
-            completed(
-                "simulated" if request.incident.simulation else "unavailable",
-                "simulation"
-                if request.incident.simulation
-                else "not_connected",
-            )
-
-    def cancel(self) -> None:
-        """
-        Drop the callback without a nested event loop or process wait.
-
-        :return: None.
-        :rtype: None
-        """
-
-        self.timer.stop()
-        self._pending = None
 
 
 class ResponseCoordinator(QObject):

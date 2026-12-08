@@ -21,7 +21,6 @@ __status__ = "Development"
 # Imports.
 import logging
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 from threading import Event, Thread
 from time import perf_counter
@@ -75,7 +74,6 @@ from PySide6.QtWidgets import (
 
 from core.protection.responses import ResponseResult
 from core.protection.shred_estimate import Estimate, scan
-from core.storage.settings import SettingsTransferError
 from presentation.components.controls import EventList
 from presentation.components.motion import InlineReveal, reveal_notice
 from presentation.components.widgets import (
@@ -87,6 +85,7 @@ from presentation.components.widgets import (
     horizontal,
     vertical,
 )
+from presentation.controllers.shredding import ShreddingSelection
 from presentation.i18n import QT_TRANSLATE_NOOP, bind, translate
 from presentation.styling.icons import icon
 from presentation.styling.styles import style, stylesheet
@@ -1276,11 +1275,11 @@ def build_shredding(window: SwiftGuardWindow) -> None:
     :rtype: None
     """
 
-    preferences = window.session.preferences.preferences
-    window.shred_enabled = preferences.shred_enabled
-    window.shred_paths = preferences.shred_paths
-    window.shred_selection_revision = 0
-    window.shred_check_revision = None
+    window.shredding_selection = ShreddingSelection(
+        window.model,
+        window.session.preferences,
+        lambda: window.preferences.critical_changes_allowed(),
+    )
     window.shred_access_prompt = None
     window.shred_access_checking = False
     window.shred_estimates = EstimateService(
@@ -1518,56 +1517,22 @@ def save_selection(
     :rtype: bool
     """
 
-    if window.model.configuration_error:
-        refresh_shredding(window)
-        return False
-    if (
-        not completed_response
-        and not window.preferences.critical_changes_allowed()
-    ):
-        logging.getLogger(__name__).warning(
-            "Shredding selection edit denied: settings access expired"
-        )
-        refresh_shredding(window)
-        return False
-    store = window.model.configuration_store
-    selected_force = (
-        window.session.preferences.preferences.shred_force
-        if force is None
-        else force
+    outcome = window.shredding_selection.save(
+        enabled=enabled,
+        paths=paths,
+        force=force,
+        completed_response=completed_response,
     )
-    if store is not None:
-        try:
-            store.update(
-                preferences=replace(
-                    store.preferences,
-                    shred_enabled=enabled,
-                    shred_paths=paths,
-                    shred_force=selected_force,
-                )
-            )
-        except (SettingsTransferError, OSError):
-            logging.getLogger(__name__).error(
-                "Shredding selection could not be saved"
-            )
-            refresh_shredding(window)
+    if outcome != "saved":
+        refresh_shredding(window)
+        if outcome == "failed":
             window.configuration_failed(
                 QT_TRANSLATE_NOOP(
                     "swiftGuard",
                     "Configuration could not be saved. Restart to verify it.",
                 )
             )
-            return False
-    else:
-        window.session.preferences.edit(
-            shred_enabled=enabled,
-            shred_paths=paths,
-            shred_force=selected_force,
-        )
-    window.shred_enabled = enabled
-    if window.shred_paths != paths:
-        window.shred_selection_revision += 1
-    window.shred_paths = paths
+        return False
     reveal_notice(window.shred_error, False)
     refresh_shredding(window)
     return True
@@ -1585,20 +1550,8 @@ def remove_completed(window: SwiftGuardWindow, result: ResponseResult) -> None:
     :rtype: None
     """
 
-    if (
-        result.component != "shred"
-        or result.status not in ("executed", "unknown")
-        or (
-            result.request.incident.simulation and not result.request.live_test
-        )
-    ):
-        return
-    completed = set(result.deleted_paths)
-    if result.status == "executed" and not completed:
-        completed = set(result.request.shred_paths)
-    completed.intersection_update(result.request.shred_paths)
-    paths = tuple(path for path in window.shred_paths if path not in completed)
-    if paths != window.shred_paths:
+    paths = window.shredding_selection.remaining_paths(result)
+    if paths is not None and paths != window.shred_paths:
         save_selection(
             window,
             enabled=window.shred_enabled,
@@ -1707,20 +1660,18 @@ def permissions_received(
     :rtype: None
     """
 
-    revision = window.shred_check_revision
-    if revision is None or getattr(window, "_resources_closed", False):
+    if getattr(window, "_resources_closed", False):
         return
-    window.shred_check_revision = None
+    outcome = window.shredding_selection.finish_check(existing)
+    if outcome == "inactive":
+        return
     reveal_notice(window.shred_check_note, False)
     editable = not window.model.configuration_error
     window.shred_add_files.setEnabled(editable)
     window.shred_add_folder.setEnabled(editable)
     if not editable:
         return
-    if (
-        revision != window.shred_selection_revision
-        or existing != window.shred_paths
-    ):
+    if outcome == "stale":
         window.shred_error.setText(
             translate(
                 "swiftGuard",

@@ -17,22 +17,30 @@ __status__ = "Development"
 
 # Imports.
 import io
+import logging
 import os
 import signal
 import subprocess
 import sys
 import threading
 import unittest
+import weakref
 from argparse import Namespace
 from contextlib import redirect_stderr
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import qWarning
+from PySide6.QtCore import QMessageLogContext, QtMsgType, qWarning
 from PySide6.QtWidgets import QApplication
 
+from presentation.app import diagnostics
+from presentation.app import runtime as runtime_module
 from presentation.app.application import run_application, show_filevault_status
-from presentation.app.runtime import RuntimeLifecycle
+from presentation.app.runtime import (
+    RecentLog,
+    RuntimeLifecycle,
+    log_qt_message,
+)
 from presentation.window import SwiftGuardWindow
 from tests import PROJECT_ROOT
 from tests.support.timing import advance_countdown
@@ -402,6 +410,161 @@ with (
             self.assertNoLogs("qt"),
         ):
             qWarning("fixture qt warning after restore")
+
+    def test_qt_severity_and_category_formatting(self) -> None:
+        """
+        Preserve severity mapping and default-category formatting.
+
+        :return: None.
+        :rtype: None
+        """
+
+        context = QMessageLogContext()
+        with self.assertLogs("qt", "DEBUG") as logs:
+            for kind in (
+                QtMsgType.QtDebugMsg,
+                QtMsgType.QtInfoMsg,
+                QtMsgType.QtWarningMsg,
+                QtMsgType.QtCriticalMsg,
+                QtMsgType.QtFatalMsg,
+            ):
+                log_qt_message(kind, context, "message")
+            context.category = "fixture"
+            log_qt_message(QtMsgType.QtWarningMsg, context, "message")
+        self.assertEqual(
+            logs.output,
+            [
+                "DEBUG:qt:default: message",
+                "INFO:qt:default: message",
+                "WARNING:qt:default: message",
+                "ERROR:qt:default: message",
+                "CRITICAL:qt:default: message",
+                "WARNING:qt:fixture: message",
+            ],
+        )
+
+    def test_recent_log_handler_filters_bounds_and_ignores_formatter(
+        self,
+    ) -> None:
+        """
+        Keep bounded, formatted messages without exception payloads.
+
+        :return: None.
+        :rtype: None
+        """
+
+        handler = RecentLog()
+        handler.setFormatter(logging.Formatter("%(message)s %(exc_text)s"))
+        try:
+            handler.handle(
+                logging.LogRecord(
+                    "unrelated", logging.INFO, "", 0, "ignored", (), None
+                )
+            )
+            for index in range(41):
+                handler.handle(
+                    logging.LogRecord(
+                        "core.fixture",
+                        logging.INFO,
+                        "",
+                        0,
+                        "%s",
+                        (f"{index} " + "x" * 300,),
+                        None,
+                    )
+                )
+            lines = handler.snapshot().splitlines()
+            self.assertEqual(len(lines), 40)
+            self.assertTrue(lines[0].startswith("INFO core.fixture: 1 "))
+            self.assertEqual(len(lines[-1].split(": ", 1)[1]), 300)
+            self.assertNotIn("None", lines[-1])
+            try:
+                raise ValueError("private exception")
+            except ValueError:
+                handler.handle(
+                    logging.LogRecord(
+                        "presentation.fixture",
+                        logging.ERROR,
+                        "",
+                        0,
+                        "safe message",
+                        (),
+                        sys.exc_info(),
+                    )
+                )
+            self.assertTrue(
+                handler.snapshot().endswith(
+                    "ERROR presentation.fixture: safe message"
+                )
+            )
+            self.assertNotIn("private exception", handler.snapshot())
+        finally:
+            handler.close()
+
+    def test_diagnostics_exports_and_handler_failure_contract(self) -> None:
+        """
+        Preserve export identity and propagate message-format failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertIs(runtime_module.RecentLog, diagnostics.RecentLog)
+        self.assertIs(
+            runtime_module.log_qt_message, diagnostics.log_qt_message
+        )
+        self.assertIs(runtime_module.QT_LEVELS, diagnostics.QT_LEVELS)
+        self.assertIs(runtime_module.QT_LOGGER, diagnostics.QT_LOGGER)
+        handler = RecentLog()
+        reference = weakref.ref(handler)
+        record = logging.LogRecord(
+            "core.fixture", logging.INFO, "", 0, "%d", ("not a number",), None
+        )
+        try:
+            with self.assertRaises(TypeError):
+                handler.handle(record)
+            self.assertEqual(handler.snapshot(), "")
+        finally:
+            handler.close()
+        del handler
+        self.assertIsNone(reference())
+
+    def test_hook_install_and_restore_order(self) -> None:
+        """
+        Keep log-handler ownership and previous Qt hook ordering.
+
+        :return: None.
+        :rtype: None
+        """
+
+        root = logging.getLogger()
+        calls = Mock()
+        with (
+            patch("presentation.app.runtime.signal.signal"),
+            patch.object(root, "addHandler", wraps=root.addHandler) as add,
+            patch.object(
+                root, "removeHandler", wraps=root.removeHandler
+            ) as remove,
+            patch(
+                "presentation.app.runtime.qInstallMessageHandler",
+                return_value=log_qt_message,
+            ) as install,
+        ):
+            calls.attach_mock(add, "add")
+            calls.attach_mock(remove, "remove")
+            calls.attach_mock(install, "install")
+            runtime = RuntimeLifecycle(self.app, Mock())
+            runtime.restore()
+            self.assertEqual(
+                calls.mock_calls,
+                [
+                    unittest.mock.call.add(runtime.recent_log),
+                    unittest.mock.call.install(log_qt_message),
+                    unittest.mock.call.install(log_qt_message),
+                    unittest.mock.call.remove(runtime.recent_log),
+                ],
+            )
+            self.assertTrue(runtime.recent_log._closed)
 
     def test_real_qt_callback_failure_shows_report_then_exits(self) -> None:
         """

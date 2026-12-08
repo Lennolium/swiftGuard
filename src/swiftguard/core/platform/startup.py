@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 
 """
-platform/startup.py: Startup lock and bounded FileVault status
-query.
+platform/startup.py: Startup version policy and private process lock.
 
-Keep a private app data lock. Read FileVault with fdesetup only; never
-request elevated privileges.
+Re-export the bounded FileVault status query for existing callers.
 """
 
 from __future__ import annotations
@@ -27,14 +25,17 @@ import re
 import stat
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile, QObject, QProcess, QTimer, Signal
+from PySide6.QtCore import QLockFile, QObject, QProcess, QTimer, Signal  # noqa: F401
 
-from core.platform.processes import retire_process
+from core.platform.filevault import (  # noqa: F401
+    FILEVAULT_EXECUTABLE,
+    FILEVAULT_TIMEOUT_MS,
+    FileVaultCheck,
+)
+from core.platform.processes import retire_process  # noqa: F401
 
 LOGGER = logging.getLogger(__name__)
 LOCK_FILE_NAME = "swiftguard.lock"
-FILEVAULT_EXECUTABLE = "/usr/bin/fdesetup"
-FILEVAULT_TIMEOUT_MS = 3000
 MINIMUM_MACOS_MAJOR = 14
 SUPPORTED_MACOS_MAJOR = 26
 
@@ -169,163 +170,3 @@ class SingleInstance:
             self._lock.unlock()
         self._held = False
         self._lock = None
-
-
-class FileVaultCheck(QObject):
-    """
-    Inspect FileVault and report enabled, disabled or unknown.
-    """
-
-    completed = Signal(str)
-
-    def __init__(self, parent: QObject | None = None) -> None:
-        """
-        Prepare a read-only process and a bounded deadline timer.
-
-        :param parent: Optional Qt owner for the process and timer.
-        :type parent: QObject or None
-        :return: None.
-        :rtype: None
-        """
-
-        super().__init__(parent)
-        self.process = QProcess(self)
-        self.process.finished.connect(self.finished)
-        self.process.errorOccurred.connect(self.process_error)
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.setInterval(FILEVAULT_TIMEOUT_MS)
-        self.timer.timeout.connect(self.timeout)
-        self.started = False
-        self.completed_once = False
-        self.closed = False
-        process = self.process
-        self.destroyed.connect(lambda: retire_process(process))
-
-    def start(self) -> None:
-        """
-        Start the bounded, non-interactive FileVault status query once.
-
-        :return: None.
-        :rtype: None
-        """
-
-        if self.started or self.closed:
-            return
-        self.started = True
-        self.timer.start()
-        self.process.start(FILEVAULT_EXECUTABLE, ["isactive"])
-
-    def finished(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
-    ) -> None:
-        """
-        Validate exact fdesetup output and its documented exit status.
-
-        :param exit_code: Process return code.
-        :type exit_code: int
-        :param exit_status: Whether the process exited normally.
-        :type exit_status: QProcess.ExitStatus
-        :return: None.
-        :rtype: None
-        """
-
-        if self.completed_once:
-            return
-        if exit_status != QProcess.ExitStatus.NormalExit:
-            self._complete("unknown", "abnormal process exit")
-            return
-        try:
-            output = (
-                bytes(self.process.readAllStandardOutput().data())
-                .decode("utf-8")
-                .strip()
-            )
-        except (UnicodeDecodeError, TypeError):
-            self._complete("unknown", "invalid process output")
-            return
-        if output == "true" and exit_code == 0:
-            self._complete("enabled")
-        elif output == "false" and exit_code == 1:
-            self._complete("disabled")
-        else:
-            self._complete("unknown", "invalid process output or exit status")
-
-    def process_error(self, error: QProcess.ProcessError) -> None:
-        """
-        Report a sanitized unknown result when the helper process fails.
-
-        :param error: Qt process error category.
-        :type error: QProcess.ProcessError
-        :return: None.
-        :rtype: None
-        """
-
-        del error
-        self._complete("unknown", "process error", terminate=True)
-
-    def timeout(self) -> None:
-        """
-        Stop a process that exceeds the fixed three-second deadline.
-
-        :return: None.
-        :rtype: None
-        """
-
-        self._complete("unknown", "query timed out", terminate=True)
-
-    def stop(self) -> None:
-        """
-        Cancel an active query and retire its child asynchronously.
-
-        :return: None.
-        :rtype: None
-        """
-
-        self.closed = True
-        self.timer.stop()
-        if self.started and not self.completed_once:
-            self._complete("unknown", "query cancelled", terminate=True)
-
-    def _complete(
-        self,
-        result: str,
-        reason: str | None = None,
-        *,
-        terminate: bool = False,
-    ) -> None:
-        """
-        Emit exactly one result and optionally stop the child process.
-
-        :param result: Public status value.
-        :type result: str
-        :param reason: Sanitized reason logged for an unknown result.
-        :type reason: str or None
-        :param terminate: Whether to retire a running child.
-        :type terminate: bool
-        :return: None.
-        :rtype: None
-        """
-
-        if self.completed_once:
-            return
-        self.completed_once = True
-        self.timer.stop()
-        if terminate:
-            self._terminate_process()
-        if result == "unknown":
-            LOGGER.warning("FileVault status unknown: %s", reason)
-        else:
-            LOGGER.info("FileVault status: %s", result)
-        self.completed.emit(result)
-
-    def _terminate_process(self) -> None:
-        """
-        Retire a running child without blocking the Qt event loop.
-
-        :return: None.
-        :rtype: None
-        """
-
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            retire_process(self.process)

@@ -21,6 +21,16 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
+from scripts.release_headers import (
+    metadata_sources as _metadata_sources,
+)
+from scripts.release_headers import (
+    replace_headers as _replace_headers,
+)
+from scripts.release_headers import (
+    verify_header as _verify_header,
+)
+
 VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 BUILD_PATTERN = r"[1-9][0-9]{3}\.[1-9][0-9]*"
 
@@ -190,52 +200,6 @@ def _allocate_metadata(
     return metadata
 
 
-def _metadata_sources(root: Path) -> list[Path]:
-    """
-    Collect app and helper sources, excluding generated build trees.
-
-    :param root: Application source root beside swiftguardhelper.
-    :type root: pathlib.Path
-    :return: Validated first-party Python source paths.
-    :rtype: list[pathlib.Path]
-    """
-
-    sources: list[Path] = []
-    for source_root, directories in (
-        (
-            root,
-            (
-                "core",
-                "presentation",
-                "development",
-                "resources",
-                "scripts",
-                "tests",
-            ),
-        ),
-        (root.parent / "swiftguardhelper", ("scripts", "tests")),
-    ):
-        if source_root.is_symlink():
-            raise ValueError(f"Symlink in metadata source tree: {source_root}")
-        files = list(source_root.glob("*.py"))
-        for name in directories:
-            directory = source_root / name
-            if directory.is_symlink():
-                raise ValueError(
-                    f"Symlink in metadata source tree: {directory}"
-                )
-            files.extend(directory.rglob("*.py"))
-        for path in sorted(files):
-            if path.name == "resources_rc.py":
-                continue
-            if path.is_symlink() or not path.resolve().is_relative_to(
-                source_root.resolve()
-            ):
-                raise ValueError(f"Symlink in metadata source tree: {path}")
-            sources.append(path)
-    return sources
-
-
 def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
     """
     Validate all first-party headers before writing their replacements.
@@ -263,34 +227,6 @@ def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def _replace_headers(original: str, replacements: dict[str, str]) -> str:
-    """
-    Replace only single-line literal metadata assignments.
-
-    :param original: Python source text.
-    :type original: str
-    :param replacements: First-party metadata fields and values.
-    :type replacements: dict[str, str]
-    :return: Source with eligible assignments replaced.
-    :rtype: str
-    """
-
-    lines = original.splitlines(keepends=True)
-    for node in ast.parse(original).body:
-        if (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id in replacements
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-            and node.lineno == node.end_lineno
-        ):
-            field = node.targets[0].id
-            lines[node.lineno - 1] = f'{field} = "{replacements[field]}"\n'
-    return "".join(lines)
-
-
 def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
     """
     Reject source headers inconsistent with the committed release.
@@ -311,33 +247,3 @@ def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
     for path in _metadata_sources(root):
         for node in ast.parse(path.read_text("utf-8")).body:
             _verify_header(node, expected, path)
-
-
-def _verify_header(
-    node: ast.stmt, expected: dict[str, str], path: Path
-) -> None:
-    """
-    Reject a first-party metadata assignment with an unexpected value.
-
-    :param node: Top-level Python source statement.
-    :type node: ast.stmt
-    :param expected: Required release header values.
-    :type expected: dict[str, str]
-    :param path: Source path for the failure diagnostic.
-    :type path: pathlib.Path
-    :return: None.
-    :rtype: None
-    """
-
-    if (
-        isinstance(node, ast.Assign)
-        and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id in expected
-        and (
-            not isinstance(node.value, ast.Constant)
-            or not isinstance(node.value.value, str)
-            or node.value.value != expected[node.targets[0].id]
-        )
-    ):
-        raise ValueError(f"Inconsistent release metadata: {path}")

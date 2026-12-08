@@ -5,6 +5,7 @@ mod support;
 use std::fs;
 use std::os::unix::fs::symlink;
 use swiftguardhelper::filesystem::{permissions, shred};
+use swiftguardhelper::policy::Identity;
 
 /// Invalid resource limits block both probes and shredding without modifying data.
 #[test]
@@ -20,7 +21,6 @@ fn invalid_policy_cannot_be_validated_or_execute_filesystem_operations() {
     assert!(permissions(&policy, &paths).is_err());
     assert_eq!(std::fs::read(target).unwrap(), b"synthetic");
 }
-use swiftguardhelper::policy::Identity;
 
 /// Byte, entry and depth thresholds report distinct failures without mutation.
 #[test]

@@ -26,6 +26,36 @@ enum CliCommand {
     },
 }
 
+/// Report sanitized failures and return a nonzero process exit status.
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            logging::error(&format!(
+                "{} phase={} {}",
+                error.code(),
+                error.phase().unwrap_or("unspecified"),
+                error.diagnostic()
+            ));
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Parse process arguments and dispatch the requested helper mode.
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let Some(command) = parse_args(&args) else {
+        eprintln!(
+            "Usage: swiftguardhelper --version | --serve | --verify-production-install APP CDHASH | --verify-production-helper HELPER CDHASH | --test-server POLICY EXISTING_PRIVATE_DIRECTORY"
+        );
+        #[cfg(feature = "development-service")]
+        eprintln!("Development build additionally accepts --serve-development");
+        return Err(Error::Invalid);
+    };
+    run_command(command)
+}
+
 /// Match only complete, unambiguous command-line argument shapes.
 fn parse_args(args: &[OsString]) -> Option<CliCommand> {
     match args {
@@ -116,16 +146,6 @@ fn run_development_service() -> Result<()> {
     server::serve_development()
 }
 
-/// Require a root-owned immutable running helper before any installation verification.
-fn require_root_helper_installation() -> Result<()> {
-    if rustix::process::geteuid().as_raw() != 0 {
-        return Err(Error::Denied);
-    }
-    swiftguardhelper::identity::validate_running_helper(
-        &swiftguardhelper::filesystem::running_executable()?,
-    )
-}
-
 /// Verify an app installation after validating the current privileged helper.
 fn verify_production_install(path: OsString, hash: OsString) -> Result<()> {
     require_root_helper_installation()?;
@@ -144,6 +164,16 @@ fn verify_production_helper(path: OsString, hash: OsString) -> Result<()> {
     )
 }
 
+/// Require a root-owned immutable running helper before any installation verification.
+fn require_root_helper_installation() -> Result<()> {
+    if rustix::process::geteuid().as_raw() != 0 {
+        return Err(Error::Denied);
+    }
+    swiftguardhelper::identity::validate_running_helper(
+        &swiftguardhelper::filesystem::running_executable()?,
+    )
+}
+
 /// Run an unprivileged simulation only after rejecting root execution.
 fn run_test_server(policy_path: OsString, directory: OsString) -> Result<()> {
     if rustix::process::geteuid().as_raw() == 0 {
@@ -153,36 +183,6 @@ fn run_test_server(policy_path: OsString, directory: OsString) -> Result<()> {
         Policy::load_simulation(Path::new(&policy_path))?,
         Path::new(&directory),
     )
-}
-
-/// Parse process arguments and dispatch the requested helper mode.
-fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let Some(command) = parse_args(&args) else {
-        eprintln!(
-            "Usage: swiftguardhelper --version | --serve | --verify-production-install APP CDHASH | --verify-production-helper HELPER CDHASH | --test-server POLICY EXISTING_PRIVATE_DIRECTORY"
-        );
-        #[cfg(feature = "development-service")]
-        eprintln!("Development build additionally accepts --serve-development");
-        return Err(Error::Invalid);
-    };
-    run_command(command)
-}
-
-/// Report sanitized failures and return a nonzero process exit status.
-fn main() -> std::process::ExitCode {
-    match run() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(error) => {
-            logging::error(&format!(
-                "{} phase={} {}",
-                error.code(),
-                error.phase().unwrap_or("unspecified"),
-                error.diagnostic()
-            ));
-            std::process::ExitCode::FAILURE
-        }
-    }
 }
 
 #[cfg(test)]

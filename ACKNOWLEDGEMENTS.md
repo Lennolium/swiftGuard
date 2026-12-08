@@ -46,8 +46,8 @@ licenses stated below and does not replace the license terms of any component.
 
 ## Application resources
 
-The resource collection in `src/swiftguard/resources.qrc` embeds swiftGuard's SVG
-icons, branding templates, grain image, stylesheets, translations and mail
+The resource collection in `src/swiftguard/resources/resources.qrc` embeds
+swiftGuard's SVG icons, branding templates, grain image, stylesheets, translations and mail
 templates. No separate third-party artwork or font files were found in the
 resource tree; there are no bundled `.ttf`, `.otf` or web-font files. These
 project resources are part of swiftGuard and are covered by the project

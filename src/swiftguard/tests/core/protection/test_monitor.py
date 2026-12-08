@@ -7,7 +7,6 @@ observation.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -16,7 +15,7 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
+import pickle
 import plistlib
 import unittest
 from typing import ClassVar
@@ -514,6 +513,52 @@ class USBMonitorTests(unittest.TestCase):
         self.assertEqual(first[0].sensor, "USB")
         self.assertNotEqual(first[0].name, second[0].name)
         self.assertEqual(first, usb_devices(snapshot()))
+
+    def test_inventory_types_keep_monitor_import_and_pickle_identity(
+        self,
+    ) -> None:
+        """
+        Preserve legacy classes when pure inventory code is extracted.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.protection.bluetooth_inventory import BluetoothSnapshot
+        from core.protection.devices import Device, DeviceIdentity
+        from core.protection.monitor import (
+            BluetoothSnapshot as PublicBluetoothSnapshot,
+        )
+        from core.protection.monitor import (
+            Device as PublicDevice,
+        )
+        from core.protection.monitor import (
+            DeviceIdentity as PublicDeviceIdentity,
+        )
+        from core.protection.monitor import (
+            PowerSnapshot as PublicPowerSnapshot,
+        )
+        from core.protection.monitor import WiFiInterface
+        from core.protection.power_inventory import PowerSnapshot
+        from core.protection.wifi_inventory import (
+            WiFiInterface as InventoryWiFiInterface,
+        )
+
+        self.assertIs(PublicBluetoothSnapshot, BluetoothSnapshot)
+        self.assertIs(PublicDevice, Device)
+        self.assertIs(PublicDeviceIdentity, DeviceIdentity)
+        self.assertIs(PublicPowerSnapshot, PowerSnapshot)
+        self.assertIs(WiFiInterface, InventoryWiFiInterface)
+        for value_type, value in (
+            (BluetoothSnapshot, BluetoothSnapshot(True, ())),
+            (PowerSnapshot, PowerSnapshot("AC Power", 80, "charging")),
+            (WiFiInterface, WiFiInterface("en7", True, True, "Fixture")),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    value_type.__module__, "core.protection.monitor"
+                )
+                self.assertEqual(pickle.loads(pickle.dumps(value)), value)
 
     def test_bluetooth_inventory_and_sensor_isolation(self) -> None:
         """
