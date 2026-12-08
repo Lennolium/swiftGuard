@@ -22,7 +22,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
-from PySide6.QtGui import QKeyEvent, QKeySequence
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+)
 from PySide6.QtWidgets import QApplication, QLineEdit
 
 from core.platform.authentication import AuthenticationService
@@ -210,12 +215,48 @@ class PreferencesController(QObject):
             self._sync_smtp_access()
         if not watched.isReadOnly():
             return super().eventFilter(watched, event)
+        if kind == QEvent.Type.ContextMenu and isinstance(
+            event, QContextMenuEvent
+        ):
+            self._smtp_context_menu(watched, event)
+            return True
         editing_event = self._smtp_editing_event(event)
-        if editing_event or kind == QEvent.Type.MouseButtonPress:
+        middle_click = (
+            kind == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.MiddleButton
+        )
+        if editing_event or middle_click:
             self.request_critical_change(lambda: None, lambda: None)
-        if editing_event:
+        if editing_event or middle_click:
             return True
         return super().eventFilter(watched, event)
+
+    def _smtp_context_menu(
+        self, field: QLineEdit, event: QContextMenuEvent
+    ) -> None:
+        """
+        Offer read-only actions and an explicit authorization action.
+
+        :param field: SMTP text field.
+        :type field: QLineEdit
+        :param event: Context menu event.
+        :type event: QContextMenuEvent
+        :return: None.
+        :rtype: None
+        """
+
+        menu = field.createStandardContextMenu()
+        menu.addSeparator()
+        unlock = menu.addAction(
+            translate(
+                "swiftGuard", "Authenticate to change security settings."
+            )
+        )
+        selected = menu.exec(event.globalPos())
+        menu.deleteLater()
+        if selected is unlock:
+            self.request_critical_change(lambda: None, lambda: None)
 
     @staticmethod
     def _smtp_editing_event(event: QEvent) -> bool:
@@ -231,11 +272,14 @@ class PreferencesController(QObject):
         if event.type() in (
             QEvent.Type.InputMethod,
             QEvent.Type.Drop,
-            QEvent.Type.ContextMenu,
         ):
             return True
         if event.type() != QEvent.Type.KeyPress or not isinstance(
             event, QKeyEvent
+        ):
+            return False
+        if event.matches(QKeySequence.StandardKey.Copy) or event.matches(
+            QKeySequence.StandardKey.SelectAll
         ):
             return False
         return (

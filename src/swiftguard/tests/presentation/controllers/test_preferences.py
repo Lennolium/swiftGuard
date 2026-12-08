@@ -26,6 +26,7 @@ from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSignalBlocker, Qt
 from PySide6.QtGui import (
+    QContextMenuEvent,
     QFocusEvent,
     QHideEvent,
     QInputMethodEvent,
@@ -654,6 +655,22 @@ class PreferenceInterfaceTests(unittest.TestCase):
             self.assertTrue(field.isReadOnly())
 
         host = window.smtp_host
+        self.authentication_request.reset_mock()
+        QTest.mouseClick(host, Qt.MouseButton.LeftButton)
+        self.authentication_request.assert_not_called()
+        menu = host.createStandardContextMenu()
+        with (
+            patch.object(host, "createStandardContextMenu", return_value=menu),
+            patch.object(
+                menu, "exec", side_effect=lambda _: menu.actions()[-1]
+            ),
+        ):
+            QApplication.sendEvent(
+                host,
+                QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint()),
+            )
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
         with patch(
             "presentation.controllers.preferences.continuous_monotonic",
             return_value=1000.0,
