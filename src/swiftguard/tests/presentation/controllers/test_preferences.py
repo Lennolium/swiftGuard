@@ -19,7 +19,7 @@ __status__ = "Development"
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock, patch
@@ -459,8 +459,33 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertNotIn(device.name, window.model.trusted)
 
         window.search.clear()
+        window.model.events.extend(
+            replace(
+                event,
+                title=f"Other event {index}",
+                time=event.time + timedelta(seconds=index + 1),
+            )
+            for index in range(101)
+        )
+        window.search.setText("Fixture")
+        window.expanded_event = event
+        window.selected = window.model.events.index(event)
+        window.refresh_events()
+        self.assertIn(window.selected, window.rows)
+        window.preferences.revoke_critical_access()
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.search.clear()
+        self.assertNotIn(window.model.events.index(event), window.rows)
+        with self.assertLogs("presentation.views.history", "WARNING"):
+            window.preferences.authentication.completed.emit(token, True)
+        self.assertNotIn(device.name, window.model.trusted)
+
+        window.search.setText("Fixture")
         window.preferences.revoke_critical_access()
         window.expanded_event = event
+        window.selected = window.model.events.index(event)
+        window.refresh_events()
         window.toggle_event_trust()
         token = self.authentication_request.call_args.args[0]
         window.model.events.remove(event)
@@ -496,6 +521,49 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(field.text(), "abXYcd")
         self.assertEqual(
             window.preferences.writer.preferences.smtp["smtp_host"], "abXYcd"
+        )
+
+    def test_smtp_undo_survives_authorized_and_denied_edits(self) -> None:
+        """
+        Keep undo on edited and untouched fields without bypassing auth.
+
+        :return: None.
+        :rtype: None
+        """
+
+        smtp = dict(self.store.preferences.smtp)
+        smtp["smtp_host"] = "abcd"
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True, smtp=smtp
+            )
+        )
+        window = self.window()
+        host = window.smtp_host
+        host.setCursorPosition(2)
+        QTest.keyClicks(host, "X")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(host.text(), "abXcd")
+        host.undo()
+        self.assertEqual(host.text(), "abcd")
+        self.assertEqual(
+            window.preferences.writer.preferences.smtp["smtp_host"], "abcd"
+        )
+
+        QTest.keyClicks(window.email_sender, "x")
+        self.assertTrue(window.email_sender.isUndoAvailable())
+        window.preferences.revoke_critical_access()
+        host.setCursorPosition(2)
+        QTest.keyClicks(host, "Z")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertEqual(host.text(), "abcd")
+        self.assertTrue(window.email_sender.isUndoAvailable())
+        window.email_sender.undo()
+        self.assertEqual(window.email_sender.text(), "x")
+        self.assertEqual(
+            window.preferences.writer.preferences.smtp["email_sender"], "x"
         )
 
     def test_smtp_changes_require_current_authorization(self) -> None:

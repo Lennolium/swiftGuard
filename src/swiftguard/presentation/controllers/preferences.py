@@ -276,8 +276,10 @@ class PreferencesController(QObject):
 
         window = self.window
         for name, field in smtp_text_fields(window).items():
-            with QSignalBlocker(field):
-                field.setText(values[name])
+            if field.text() != values[name]:
+                with QSignalBlocker(field):
+                    field.selectAll()
+                    field.insert(values[name])
         with QSignalBlocker(window.smtp_security):
             window.smtp_security.setCurrentIndex(
                 window.smtp_security.findData(values["smtp_security"])

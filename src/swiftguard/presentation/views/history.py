@@ -512,6 +512,9 @@ def _apply_event_trust(
         window.expanded_event is not event
         or device not in window.model.devices
         or (device in window.model.trusted) != trusted
+        or window.selected not in window.rows
+        or not 0 <= window.selected < len(window.model.events)
+        or window.model.events[window.selected] is not event
         or not any(
             window.model.events[index] is event
             for index in window.matching_rows()
