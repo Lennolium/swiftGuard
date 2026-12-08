@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-138.6%20MiB-yellow?style=flat-square" alt="App size: 138.6 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-132.5%20MiB-yellow?style=flat-square" alt="App size: 132.5 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -246,8 +246,9 @@ Die App benötigt keine Internetverbindung, um zu funktionieren.
 
 **WLAN:** macOS verlangt die Berechtigung für Ortungsdienste, um den
 WLAN-Namen (SSID) zu lesen. swiftGuard fordert keine Koordinaten an und sendet
-keinen geografischen Standort. Ohne die Berechtigung ist die WLAN-Überwachung
-ausgeschaltet.
+keinen geografischen Standort. Ohne die Berechtigung meldet ein aktivierter
+WLAN-Sensor eine unvollständige Überwachung; andere Sensoren laufen unabhängig
+weiter.
 
 **E-Mail und Kamera:** E-Mails sind optional und verwenden den von dir
 eingerichteten SMTP-Server. Für Gmail findest du eine
@@ -315,7 +316,10 @@ Dateien. Der Build installiert die App nicht, sondern erstellt ein
 Das [WHITEPAPER](WHITEPAPER.md) beschreibt Bedrohungsmodell und
 Designgrenzen. Release-Builds führen isolierte Python- und Rust-Tests mit
 Coverage aus, formatieren Python mit Ruff und melden Befunde von
-Ruff-Sicherheitsregeln, Pysa, PMD CPD und Trivy.
+Ruff-Sicherheitsregeln, Semgrep, Gitleaks, Pysa, PMD CPD und Trivy.
+Befunde der Ruff-Sicherheitsregeln lassen die CI-Analyse und Release-Builds mit
+aktivierter Quellcodeanalyse fehlschlagen; andere Scannerbefunde werden als
+Warnungen gemeldet.
 Separate Entwicklungsprüfungen umfassen Ruff-Linting, mypy-Typprüfung sowie Rusts
 `cargo fmt` und Clippy. Die [Entwicklungsreferenz](docs/reference/DEVELOPMENT-REFERENCE.md#checks-and-previews)
 und die [Helper-README](src/swiftguardhelper/README.md) enthalten die Befehle.

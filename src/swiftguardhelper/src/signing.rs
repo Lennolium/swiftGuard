@@ -139,15 +139,16 @@ fn unhex(text: &str, max: usize) -> Result<Vec<u8>> {
     {
         return Err(Error::Invalid);
     }
-    text.as_bytes()
+    Ok(text
+        .as_bytes()
         .as_chunks::<2>()
         .0
         .iter()
         .map(|pair| {
             let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
-            Ok(digit(pair[0]) * 16 + digit(pair[1]))
+            digit(pair[0]) * 16 + digit(pair[1])
         })
-        .collect()
+        .collect())
 }
 
 /// Protected directory holding per-user enrollment permits and public keys.
@@ -349,6 +350,15 @@ mod native {
         /// Encode a fixture value as the bytes received by the protocol.
         fn bytes(value: &Value) -> Vec<u8> {
             serde_json::to_vec(value).unwrap()
+        }
+
+        #[test]
+        fn unhex_preserves_lowercase_decoding_and_rejects_invalid_input() {
+            assert_eq!(unhex("", 0).unwrap(), Vec::<u8>::new());
+            assert_eq!(unhex("0009abcdef", 5).unwrap(), [0, 9, 0xab, 0xcd, 0xef]);
+            for (text, max) in [("00", 0), ("0", 1), ("0A", 1), ("0g", 1)] {
+                assert!(matches!(unhex(text, max), Err(Error::Invalid)), "{text}");
+            }
         }
 
         /// Native verification accepts Python P-256 vectors and rejects replay.

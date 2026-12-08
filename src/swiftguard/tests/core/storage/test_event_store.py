@@ -10,7 +10,6 @@ directory.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -19,7 +18,6 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 import json
 import os
 import shutil
@@ -246,6 +244,52 @@ class EventStoreTests(unittest.TestCase):
         fields["rule"] = None
         fields["changes"] = []
         self.assertIsNone(_decode(json.dumps(fields)).rule)
+
+    def test_decode_rejects_aware_dates_and_preserves_legacy_actions(
+        self,
+    ) -> None:
+        """
+        Keep local timestamps naive and historical action names
+        unchanged.
+
+        :return: None.
+        :rtype: None
+        """
+
+        event = replace(self.event(), rule=Rule(action="Lock screen"))
+        fields = json.loads(_encode(event))
+        aware_time = datetime.now().astimezone().isoformat()
+        fields["time"] = aware_time
+        with self.assertRaisesRegex(ValueError, "local model time"):
+            _decode(json.dumps(fields))
+        fields["time"] = event.time.isoformat()
+        naive_end_time = fields["end_time"]
+        fields["end_time"] = aware_time
+        with self.assertRaisesRegex(ValueError, "local model time"):
+            _decode(json.dumps(fields))
+        fields["end_time"] = naive_end_time
+        fields["changes"][0][0] = aware_time
+        with self.assertRaisesRegex(ValueError, "local model time"):
+            _decode(json.dumps(fields))
+
+        self.assertEqual(_decode(_encode(event)), event)
+
+    def test_store_uses_reexported_encoder_at_call_site(self) -> None:
+        """
+        Keep event-store monkeypatches effective after codec extraction.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        event = self.event()
+        encoded = _encode(event)
+        with patch(
+            "core.storage.event_store._encode", return_value=encoded
+        ) as encode:
+            store.save(event, None)
+        encode.assert_called_once_with(event)
 
     def test_normal_models_are_empty_and_fixture_history_is_seeded_once(
         self,
@@ -626,6 +670,52 @@ class EventStoreTests(unittest.TestCase):
         self.assertEqual(len(store.load()), 2)
         store.recover_pending()
         self.assertEqual(len(store.load()), 2)
+
+    def test_interruption_payload_matches_search_text(self) -> None:
+        """
+        Store the recovered snapshot and its case-folded search text.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        event = replace(self.event(), detail="Straße")
+        identifier, _ = store.save(event, pending=event)
+        recovered = store.recover_pending()[-1]
+        search_text, payload = store.connection.execute(
+            "SELECT search_text, payload FROM events WHERE id = ?",
+            (recovered[0],),
+        ).fetchone()
+        self.assertEqual(payload, _encode(recovered[1]))
+        self.assertEqual(search_text, payload.casefold())
+        self.assertEqual(
+            store.load("STRASSE"), [(identifier, event), recovered]
+        )
+
+    def test_interruption_encoding_failure_preserves_pending(self) -> None:
+        """
+        Roll back recovery when the interruption exceeds the byte limit.
+
+        :return: None.
+        :rtype: None
+        """
+
+        store = self.store()
+        event = replace(self.event(), detail="")
+        remaining = MAX_PAYLOAD_BYTES - len(_encode(event).encode("utf-8"))
+        event = replace(event, detail="x" * remaining)
+        identifier, _ = store.save(event, pending=event)
+        with self.assertRaisesRegex(ValueError, "byte budget"):
+            store.recover_pending()
+        self.assertFalse(store.connection.in_transaction)
+        self.assertEqual(store.load(), [(identifier, event)])
+        self.assertEqual(
+            store.connection.execute(
+                "SELECT payload FROM pending_alarm"
+            ).fetchone(),
+            (_encode(event),),
+        )
 
     def test_model_reports_failure_without_stopping_live_history(self) -> None:
         """

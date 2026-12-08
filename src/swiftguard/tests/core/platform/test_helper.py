@@ -1587,6 +1587,7 @@ class HelperTests(unittest.TestCase):
             },
             {"completed_indices": [True], "failed_indices": [1]},
             {"completed_indices": [0, 0], "failed_indices": [1]},
+            {"completed_indices": [], "failed_indices": [0, 0]},
             {"completed_indices": [0], "failed_indices": [0]},
             {"completed_indices": [2], "failed_indices": [0]},
             {"completed_indices": [0], "failed_indices": []},

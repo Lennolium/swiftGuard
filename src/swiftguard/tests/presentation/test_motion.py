@@ -31,6 +31,13 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
+from presentation.components import (
+    device_motion,
+    label_motion,
+    motion,
+    notice_motion,
+    window_motion,
+)
 from presentation.components.motion import (
     FadingSnapshot,
     InlineReveal,
@@ -88,6 +95,45 @@ class MotionTests(unittest.TestCase):
         self.host.deleteLater()
         self.app.processEvents()
 
+    def test_motion_exports_are_legacy_aliases_to_focused_modules(
+        self,
+    ) -> None:
+        """
+        Preserve identity; patch each implementation's lookup location.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.assertIs(
+            motion.increased_contrast_enabled,
+            window_motion.increased_contrast_enabled,
+        )
+        self.assertIs(motion.motion_enabled, window_motion.motion_enabled)
+        self.assertIs(
+            motion.finish_window_reveal, window_motion.finish_window_reveal
+        )
+        self.assertIs(motion.reveal_window, window_motion.reveal_window)
+        self.assertIs(motion.fade_device_row, device_motion.fade_device_row)
+        self.assertIs(motion.FadingSnapshot, label_motion.FadingSnapshot)
+        self.assertIs(motion.clear_snapshot, label_motion.clear_snapshot)
+        self.assertIs(motion._set_label_color, label_motion._set_label_color)
+        self.assertIs(
+            motion.transition_label_color, label_motion.transition_label_color
+        )
+        self.assertIs(motion.TransitionLabel, label_motion.TransitionLabel)
+        self.assertIs(motion.InlineReveal, notice_motion.InlineReveal)
+        self.assertIs(motion.reveal_notice, notice_motion.reveal_notice)
+        self.assertEqual(
+            FadingSnapshot.__module__, "presentation.components.motion"
+        )
+        self.assertEqual(
+            TransitionLabel.__module__, "presentation.components.motion"
+        )
+        self.assertEqual(
+            InlineReveal.__module__, "presentation.components.motion"
+        )
+
     def test_text_semantics_update_before_fade_and_skip_repeat(self) -> None:
         """
         Publish the new text immediately and fade only old decoration.
@@ -126,7 +172,7 @@ class MotionTests(unittest.TestCase):
 
         geometry = self.host.geometry()
         with patch(
-            "presentation.components.motion.QApplication.platformName",
+            "presentation.components.window_motion.QApplication.platformName",
             return_value="xcb",
         ):
             reveal_window(self.host)
@@ -159,7 +205,7 @@ class MotionTests(unittest.TestCase):
         """
 
         with patch(
-            "presentation.components.motion.QApplication.platformName",
+            "presentation.components.window_motion.QApplication.platformName",
             return_value="xcb",
         ):
             reveal_window(self.host)
@@ -171,7 +217,7 @@ class MotionTests(unittest.TestCase):
                 animation.state(), QAbstractAnimation.State.Stopped
             )
             with patch(
-                "presentation.components.motion.motion_enabled",
+                "presentation.components.window_motion.motion_enabled",
                 return_value=False,
             ):
                 reveal_window(self.host)
@@ -195,7 +241,7 @@ class MotionTests(unittest.TestCase):
         self.assertIsNone(label.findChild(FadingSnapshot))
         label.show()
         with patch(
-            "presentation.components.motion.motion_enabled",
+            "presentation.components.label_motion.motion_enabled",
             return_value=False,
         ):
             label.setText("Ready")
@@ -275,7 +321,7 @@ class MotionTests(unittest.TestCase):
         self.assertEqual(animation.state(), QAbstractAnimation.State.Stopped)
         label.show()
         with patch(
-            "presentation.components.motion.motion_enabled",
+            "presentation.components.label_motion.motion_enabled",
             return_value=False,
         ):
             transition_label_color(label, "#a06020")
@@ -344,7 +390,7 @@ class MotionTests(unittest.TestCase):
         )
         self.host.show()
         with patch(
-            "presentation.components.motion.motion_enabled",
+            "presentation.components.notice_motion.motion_enabled",
             return_value=False,
         ):
             reveal_notice(label, False)
@@ -375,7 +421,7 @@ class MotionTests(unittest.TestCase):
         self.assertEqual(panel.animation.startValue(), midpoint)
         self.assertGreater(panel.animation.endValue(), original_target)
         with patch(
-            "presentation.components.motion.motion_enabled",
+            "presentation.components.notice_motion.motion_enabled",
             return_value=False,
         ):
             reveal_notice(label, True)
@@ -406,7 +452,7 @@ class MotionTests(unittest.TestCase):
         animation.setCurrentTime(160)
         self.assertIsNone(row.graphicsEffect())
         with patch(
-            "presentation.components.motion.motion_enabled",
+            "presentation.components.device_motion.motion_enabled",
             return_value=False,
         ):
             fade_device_row(row)
@@ -423,7 +469,7 @@ class MotionTests(unittest.TestCase):
 
         with (
             patch(
-                "presentation.components.motion.QApplication.platformName",
+                "presentation.components.window_motion.QApplication.platformName",
                 return_value="cocoa",
             ),
             patch("AppKit.NSWorkspace") as workspace,

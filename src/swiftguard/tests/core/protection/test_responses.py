@@ -6,7 +6,6 @@ protection/test_responses.py: Isolate local execution and stale replies.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -15,13 +14,15 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
+import pickle
+import subprocess
+import sys
 import unittest
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, fields, replace
 from datetime import datetime
 from threading import Thread
-from typing import ClassVar
+from typing import ClassVar, Literal, get_type_hints
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QThread, QTimer
@@ -127,6 +128,79 @@ class ResponseTests(unittest.TestCase):
         self.incident = Incident("test-incident", event, rule, False)
         self.request = ResponseRequest(self.incident, stamp)
         self.owner.begin(self.incident)
+
+    def test_public_record_serialization_and_class_path(self) -> None:
+        """
+        Preserve the result's dataclass and original pickle contract.
+
+        :return: None.
+        :rtype: None
+        """
+
+        result = ResponseResult(self.request, "executed", "confirmed")
+        self.assertEqual(
+            [field.name for field in fields(result)],
+            ["request", "status", "reason", "component", "deleted_paths"],
+        )
+        self.assertEqual(
+            asdict(result),
+            {
+                "request": asdict(self.request),
+                "status": "executed",
+                "reason": "confirmed",
+                "component": "primary",
+                "deleted_paths": (),
+            },
+        )
+        self.assertEqual(
+            ResponseResult.__module__, "core.protection.responses"
+        )
+        self.assertEqual(
+            get_type_hints(ResponseResult)["component"],
+            Literal["primary", "shred"],
+        )
+        self.assertEqual(pickle.loads(pickle.dumps(result)), result)
+
+    def test_response_import_orders_keep_objects_identical(self) -> None:
+        """
+        Exercise leaf and legacy imports in fresh interpreters.
+
+        :return: None.
+        :rtype: None
+        """
+
+        orders = (
+            ("response_records", "response_preview", "responses", "model"),
+            ("response_preview", "model", "response_records", "responses"),
+            ("model", "responses", "response_preview", "response_records"),
+            ("responses", "response_records", "response_preview", "model"),
+        )
+        for order in orders:
+            with self.subTest(order=order):
+                script = (
+                    "import importlib\n"
+                    f"order = {order!r}\n"
+                    "for name in order:\n"
+                    "    importlib.import_module('core.protection.' + name)\n"
+                    "from core.protection import responses, response_records, "
+                    "response_preview\n"
+                    "for name in ('Status', 'Reason', 'ResponseResult', "
+                    "'ResponseAdapter'):\n"
+                    "    assert getattr(responses, name) is "
+                    "getattr(response_records, name)\n"
+                    "assert responses.PreviewResponseAdapter is "
+                    "response_preview.PreviewResponseAdapter\n"
+                    "assert responses.ResponseAdapter.__module__ == "
+                    "'core.protection.responses'\n"
+                    "assert responses.PreviewResponseAdapter.__module__ == "
+                    "'core.protection.responses'\n"
+                )
+                subprocess.run(
+                    [sys.executable, "-c", script],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
 
     def test_terminal_pair_validation_preserves_execution_modes(self) -> None:
         """
@@ -331,6 +405,30 @@ class ResponseTests(unittest.TestCase):
         with patch("core.protection.responses.monotonic", return_value=16):
             self.app.processEvents()
         self.assertEqual(self.results[-1].reason, "timeout")
+
+    def test_cancel_callback_cannot_replace_terminal_result(self) -> None:
+        """
+        Invalidate a synchronous reply emitted during cancellation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.owner.submit(self.request)
+        with patch.object(
+            self.adapter,
+            "cancel",
+            side_effect=lambda: self.adapter.callbacks[0](
+                "executed", "confirmed"
+            ),
+        ):
+            self.owner._timeout()
+        self.app.processEvents()
+        self.assertEqual(
+            [(result.status, result.reason) for result in self.results],
+            [("requested", "pending"), ("failed", "timeout")],
+        )
+        self.assertFalse(self.owner.in_progress)
 
     def test_new_incident_cannot_cancel_committed_response(self) -> None:
         """

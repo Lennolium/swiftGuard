@@ -6,7 +6,6 @@ development/fixtures.py: Synthetic device and event fixtures.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -15,18 +14,17 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     QT_TRANSLATE_NOOP: Callable[[str, str], str]
-    from core.protection.model import Device, ProtectionModel
+    from core.protection.model import Device, Event, ProtectionModel
 else:
     from PySide6.QtCore import QT_TRANSLATE_NOOP
 
-    from core.protection.model import Device, ProtectionModel
+    from core.protection.model import Device, Event, ProtectionModel
 
 
 def install_simulation_devices(model: ProtectionModel) -> None:
@@ -163,8 +161,6 @@ def seed_demo_state(model: ProtectionModel, *, seed_history: bool) -> None:
         )
     if not seed_history:
         return
-
-    from core.protection.model import Event
 
     started = datetime.now() - timedelta(minutes=30)
     events = (

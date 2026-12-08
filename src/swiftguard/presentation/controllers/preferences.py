@@ -33,6 +33,7 @@ from core.storage.preferences import Preferences
 from presentation.app.hotkeys import Action
 from presentation.i18n import QT_TRANSLATE_NOOP, bind, translate
 from presentation.pages.settings import email_fields, smtp_text_fields
+from presentation.styling.themes import normalize_appearance
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QLabel
@@ -226,9 +227,7 @@ class PreferencesController(QObject):
                     )
                 )
             if appearance:
-                mode = preferences.appearance
-                if mode in ("classic_light", "classic_dark"):
-                    mode = "classic"
+                mode = normalize_appearance(preferences.appearance)
                 index = window.appearance.findData(mode)
                 with QSignalBlocker(window.appearance):
                     window.appearance.setCurrentIndex(index)

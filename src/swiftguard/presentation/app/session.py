@@ -20,7 +20,7 @@ __status__ = "Development"
 import logging
 import sys
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -42,6 +42,30 @@ from presentation.i18n import LanguageManager
 from presentation.styling.themes import Theme
 
 LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ResponseSelection:
+    """
+    Bind the original file selection and live consent to an incident.
+
+    :param incident_id: Incident owning this immutable selection.
+    :type incident_id: str
+    :param shred_enabled: Captured shredding response switch.
+    :type shred_enabled: bool
+    :param shred_paths: Original ordered file selection.
+    :type shred_paths: tuple[str, ...]
+    :param live_test: Live consent captured before countdown expiry.
+    :type live_test: bool
+    :param shred_force: Captured force-close consent.
+    :type shred_force: bool
+    """
+
+    incident_id: str
+    shred_enabled: bool
+    shred_paths: tuple[str, ...]
+    live_test: bool
+    shred_force: bool
 
 
 class ProtectionSession(QObject):
@@ -117,9 +141,7 @@ class ProtectionSession(QObject):
         self._helper_timer = QTimer(self)
         self._helper_timer.setInterval(60_000)
         self._helper_timer.timeout.connect(self._poll_helper)
-        self._shred_snapshot: (
-            tuple[str, bool, tuple[str, ...], bool, bool] | None
-        ) = None
+        self._shred_snapshot: ResponseSelection | None = None
         self.responses = ResponseCoordinator(
             self, adapter=self.helper, timeout_ms=205_000
         )
@@ -263,12 +285,12 @@ class ProtectionSession(QObject):
         self.helper.prepare_notification(
             incident.identifier, incident.rule.email
         )
-        self._shred_snapshot = (
-            incident.identifier,
-            preferences.shred_enabled,
-            preferences.shred_paths,
-            self.developer_helper_armed and incident.simulation,
-            preferences.shred_force,
+        self._shred_snapshot = ResponseSelection(
+            incident_id=incident.identifier,
+            shred_enabled=preferences.shred_enabled,
+            shred_paths=preferences.shred_paths,
+            live_test=self.developer_helper_armed and incident.simulation,
+            shred_force=preferences.shred_force,
         )
         self.responses.begin(incident)
 
@@ -283,16 +305,19 @@ class ProtectionSession(QObject):
         """
 
         snapshot = self._shred_snapshot
-        if snapshot is None or snapshot[0] != request.incident.identifier:
+        if (
+            snapshot is None
+            or snapshot.incident_id != request.incident.identifier
+        ):
             LOGGER.error("Response snapshot missing; dispatch rejected")
             return
         self.responses.submit(
             replace(
                 request,
-                shred_enabled=snapshot[1],
-                shred_paths=snapshot[2],
-                live_test=snapshot[3] and self.developer_helper_armed,
-                shred_force=snapshot[4],
+                shred_enabled=snapshot.shred_enabled,
+                shred_paths=snapshot.shred_paths,
+                live_test=snapshot.live_test and self.developer_helper_armed,
+                shred_force=snapshot.shred_force,
             )
         )
 
@@ -317,13 +342,8 @@ class ProtectionSession(QObject):
         self.developer_helper_armed = armed
         if not armed:
             if self._shred_snapshot is not None:
-                identifier, enabled, paths, _, force = self._shred_snapshot
-                self._shred_snapshot = (
-                    identifier,
-                    enabled,
-                    paths,
-                    False,
-                    force,
+                self._shred_snapshot = replace(
+                    self._shred_snapshot, live_test=False
                 )
             self.responses.retire_live_test()
         self.developer_arming_changed.emit()

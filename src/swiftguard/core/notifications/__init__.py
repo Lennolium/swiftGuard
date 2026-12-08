@@ -4,7 +4,6 @@
 notifications/__init__.py: Package entry point.
 """
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"

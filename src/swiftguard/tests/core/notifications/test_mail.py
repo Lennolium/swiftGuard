@@ -10,7 +10,6 @@ Exercise the worker protocol and GUI dispatch without Keychain access.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -19,7 +18,6 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 import io
 import json
 import os
@@ -31,6 +29,7 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
 from typing import ClassVar
@@ -646,6 +645,94 @@ class MailTests(unittest.TestCase):
                 )
             )
 
+    def test_rendered_mail_byte_regressions(self) -> None:
+        """
+        Preserve rendered alternatives for every localized scenario.
+
+        :return: None.
+        :rtype: None
+        """
+
+        values = {
+            "info_heading": "Heading",
+            "info_origin": "Origin",
+            "info_interface": "USB <&\"'",
+            "info_bold": "Bold",
+            "info_date": "2026-12-08",
+            "info_time": "10:18 CET",
+            "info_device": "Disk <&\"'",
+            "info_action": "Changed <&\"'",
+            "info_counter_measure": "Action <&\"'",
+            "info_status": "Status",
+        }
+        expected = {
+            ("en", "test"): (
+                "d612f0474c8dc15cc79715ce6c00c22c43b0629c571d231b342fb7bb3bc9383e",
+                "85e6349c467db5e3498d4632160c8ccc96df1aec0d25ba3ef1ffc164bc4ac515",
+            ),
+            ("en", "simulation"): (
+                "bb1f6bc79ca745dde19f114c5fddd2b04232f2e02938d2399c5d18f86ff56870",
+                "3ef94faf418006e4bace10644a5b3d51d8afd1a9f297dfe2c518f84a334eb0d4",
+            ),
+            ("en", "live_test"): (
+                "25ef9786791df55ba162f1f3bb81104807534e0fd25416402ad8a9624af95a99",
+                "38c4c0bd2d356a61c86da15aa3205c12ffb02c73b358bf86a20ef3b00299d164",
+            ),
+            ("en", "incident"): (
+                "0b7e521c0922e2132a260506e27c6d1fe9c93fe164231944dcbf1f3c74fbd5b1",
+                "05a000aae83517df018e29bac5fc0695ebd4c85cbcef7bc387003afa38c7dc7c",
+            ),
+            ("de", "test"): (
+                "8aa0941713010da87ed9cf6ab5132ba8d5e5a45b21616bff46a147a7ac4f1444",
+                "b627c2eb891ef23be5395f384ad8e13c877f41143474c4ed6de71560d12c1804",
+            ),
+            ("de", "simulation"): (
+                "3d3622559c9bd2ef47fa8e62095f73730e7f03eca981ce42dbff4febb6cb3e88",
+                "7a4276550d5ac21e1a6334edf722b6990e4ed34ae44a269de3ce1c31b3b966a7",
+            ),
+            ("de", "live_test"): (
+                "14907ce73db7c340890622bbdb3547e5c08adc12e6cf2c4cd9bac8ecb9d24be0",
+                "a211712f98f3de22d781107bf63194c08d364a0aaab23a6e0738a1cb0321dac6",
+            ),
+            ("de", "incident"): (
+                "a8dedb5fecca4d4de23cf88608ea9f0923efcd976af5e93339fa468c24e373d9",
+                "0fd5b34531b7c5652989f308f7d05e399350a829c3ae9743c60656984c556731",
+            ),
+        }
+        for (language, scenario), expected_hashes in expected.items():
+            with self.subTest(language=language, scenario=scenario):
+                bodies = render_templates(
+                    values,
+                    language=language,
+                    scenario=scenario,
+                    photo=True,
+                    photo_size=(500, 300),
+                    shred_enabled=True,
+                    shred_count=2,
+                    photo_requested=True,
+                )
+                self.assertEqual(
+                    tuple(
+                        sha256(body.encode("utf-8")).hexdigest()
+                        for body in bodies
+                    ),
+                    expected_hashes,
+                )
+
+    def test_mail_copy_reexports(self) -> None:
+        """
+        Keep the original module's copy and status imports available.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.notifications import mail, mail_copy
+
+        self.assertIs(mail.EMAIL_COPY, mail_copy.EMAIL_COPY)
+        self.assertIs(mail._photo_status, mail_copy._photo_status)
+        self.assertIs(mail._shred_status, mail_copy._shred_status)
+
     def test_templates_render_complete_english_and_german_messages(
         self,
     ) -> None:
@@ -931,29 +1018,31 @@ class MailTests(unittest.TestCase):
         :rtype: None
         """
 
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(PROJECT_ROOT / "core" / "notifications" / "mail.py"),
-            ],
-            input=json.dumps(
-                {
-                    "fields": {**FIELDS, "smtp_security": "invalid"},
-                    "subject": "test",
-                    "body": "text",
-                    "connection_only": False,
-                }
-            ),
-            text=True,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.strip(), "configuration")
-        self.assertEqual(result.stderr, "")
-        self.assertNotIn(FIELDS["smtp_password"], result.stdout)
+        for entrypoint in (
+            [str(PROJECT_ROOT / "core" / "notifications" / "mail.py")],
+            ["-m", "core.notifications.mail"],
+        ):
+            with self.subTest(entrypoint=entrypoint):
+                result = subprocess.run(
+                    [sys.executable, "-B", *entrypoint],
+                    cwd=PROJECT_ROOT,
+                    input=json.dumps(
+                        {
+                            "fields": {**FIELDS, "smtp_security": "invalid"},
+                            "subject": "test",
+                            "body": "text",
+                            "connection_only": False,
+                        }
+                    ),
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout.strip(), "configuration")
+                self.assertEqual(result.stderr, "")
+                self.assertNotIn(FIELDS["smtp_password"], result.stdout)
 
     def test_binary_worker_entry_bypasses_application_startup(self) -> None:
         """

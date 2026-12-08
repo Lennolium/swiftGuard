@@ -11,7 +11,6 @@ real alarm actions.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -20,19 +19,20 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
 import logging
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace  # noqa: F401
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
+from typing import TYPE_CHECKING, Literal, TypedDict, Unpack  # noqa: F401
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from core.config import MAX_EVENTS, MAX_GROUP_CHANGES
 from core.platform.authentication import AuthenticationService
+from core.protection.devices import Device, DeviceIdentity, same_approval
+from core.protection.events import Event
 from core.protection.incident import (
     Incident,
     IncidentLifecycle,
@@ -40,7 +40,8 @@ from core.protection.incident import (
     Transition,
 )
 from core.protection.responses import ResponseResult
-from core.protection.usb_names import usb_display_name
+from core.protection.rules import Rule, RuleChanges
+from core.protection.usb_names import usb_display_name  # noqa: F401
 from core.storage.event_store import HISTORY_ERRORS, EventStore
 from core.storage.history_writer import HistoryWrite, HistoryWriter
 from development import SimulationKind
@@ -78,72 +79,6 @@ def default_sensors() -> dict[str, bool]:
     }
 
 
-class RuleChanges(TypedDict, total=False):
-    """
-    Describe optional replacement values for each protection rule field.
-    """
-
-    name: str
-    sensor: str
-    trigger: str
-    condition: str
-    action: str
-    email: bool
-    grace_seconds: int
-    webcam: bool
-
-
-@dataclass(frozen=True)
-class Event:
-    """
-    Store an immutable event and the protection context captured with
-    it.
-
-    :param time: Event creation time.
-    :type time: datetime
-    :param title: Canonical event title.
-    :type title: str
-    :param detail: Additional canonical description.
-    :type detail: str
-    :param sensor: Sensor identity or the system category.
-    :type sensor: str
-    :param result: Recorded outcome or settings summary.
-    :type result: str
-    :param alert: Whether the event represents an incident or response.
-    :type alert: bool
-    :param rule: Protection rule snapshot, if applicable.
-    :type rule: Rule or None
-    :param armed: Protection state at creation, if known.
-    :type armed: bool or None
-    :param monitored: Sensor monitoring state at creation, if known.
-    :type monitored: bool or None
-    :param device: Associated device identity, if any.
-    :type device: str or None
-    :param category: Settings category used to group editing bursts.
-    :type category: str or None
-    :param end_time: Most recent change time for a grouped settings
-        event.
-    :type end_time: datetime or None
-    :param changes: Timestamped field names and values for grouped
-        edits.
-    :type changes: tuple[tuple[datetime, str, str], ...]
-    """
-
-    time: datetime
-    title: str
-    detail: str
-    sensor: str
-    result: str
-    alert: bool = False
-    rule: Rule | None = None
-    armed: bool | None = None
-    monitored: bool | None = None
-    device: str | None = None
-    category: str | None = None
-    end_time: datetime | None = None
-    changes: tuple[tuple[datetime, str, str], ...] = ()
-
-
 def current_response_action(action: str) -> str:
     """
     Normalize retired selections without changing historical snapshots.
@@ -169,139 +104,10 @@ def current_response_action(action: str) -> str:
     return action
 
 
-@dataclass(frozen=True)
-class Rule:
-    """
-    Define an immutable trigger and its selected protection responses.
-
-    :param name: Canonical rule name.
-    :type name: str
-    :param sensor: Sensor identity matched by the rule.
-    :type sensor: str
-    :param trigger: Canonical trigger description.
-    :type trigger: str
-    :param condition: Approval condition checked before raising an
-        incident.
-    :type condition: str
-    :param action: Primary response for real or simulated incidents.
-    :type action: str
-    :param email: Whether email is selected as an additional response.
-    :type email: bool
-    :param grace_seconds: Integer defuse period from zero to 120
-        seconds.
-    :type grace_seconds: int
-    :param webcam: Whether a webcam photo is selected as an additional
-        response.
-    :type webcam: bool
-    """
-
-    name: str = QT_TRANSLATE_NOOP("swiftGuard", "Unknown USB device")
-    sensor: str = "USB"
-    trigger: str = QT_TRANSLATE_NOOP("swiftGuard", "Device connected")
-    condition: str = QT_TRANSLATE_NOOP("swiftGuard", "No matching approval")
-    action: str = QT_TRANSLATE_NOOP("swiftGuard", "Hibernate")
-    email: bool = False
-    grace_seconds: int = 15
-    webcam: bool = False
-
-    def __post_init__(self) -> None:
-        """
-        Reject defuse periods that are not integers between zero and
-        120.
-
-        :raises ValueError: If the defuse period is invalid, including
-            booleans.
-        :return: None.
-        :rtype: None
-        """
-
-        if (
-            type(self.grace_seconds) is not int
-            or not 0 <= self.grace_seconds <= 120
-        ):
-            raise ValueError("Defuse period must be between 0 and 120 seconds")
-
-
-@dataclass(frozen=True)
-class DeviceIdentity:
-    """
-    Keep sensor-specific identifying attributes separate from UI labels.
-
-    :param sensor: USB, Bluetooth or Wi-Fi.
-    :type sensor: str
-    :param attributes: Named normalized properties from the sensor.
-    :type attributes: tuple[tuple[str, str], ...]
-    """
-
-    sensor: str
-    attributes: tuple[tuple[str, str], ...]
-
-    def __post_init__(self) -> None:
-        """
-        Canonicalize property order for durable equality comparisons.
-
-        :return: None.
-        :rtype: None
-        :raises ValueError: If duplicate property names are supplied.
-        """
-
-        if len(dict(self.attributes)) != len(self.attributes):
-            raise ValueError("Duplicate device identity attributes")
-        object.__setattr__(self, "attributes", tuple(sorted(self.attributes)))
-
-
-@dataclass(frozen=True)
-class Device:
-    """
-    Store an immutable device label, identity and connection state.
-
-    :param name: Device label used to index presentation rows.
-    :type name: str
-    :param sensor: Associated sensor identity.
-    :type sensor: str
-    :param description: Canonical device description.
-    :type description: str
-    :param connected: Whether the device is currently connected.
-    :type connected: bool
-    :param identity: Structured identity, absent for synthetic fixtures.
-    :type identity: DeviceIdentity or None
-    """
-
-    name: str
-    sensor: str
-    description: str
-    connected: bool
-    identity: DeviceIdentity | None = None
-
-    @property
-    def display_name(self) -> str:
-        """
-        Resolve USB metadata without changing the observation identity.
-
-        :return: Product display label or original non-USB identity.
-        :rtype: str
-        """
-
-        if self.sensor != "USB" or self.identity is None:
-            return self.name
-        attributes = dict(self.identity.attributes)
-        name = attributes.get("name", "")
-        if not name:
-            return attributes.get("manufacturer") or attributes.get(
-                "serial_num", self.name
-            )
-        return usb_display_name(
-            name,
-            attributes.get("manufacturer", ""),
-            attributes.get("vendor_id", ""),
-            attributes.get("bcd_device", ""),
-        )
-
-
 class ProtectionModel(QObject):
     """
-    Maintain temporary UI-facing protection state and bounded event
-    snapshots.
+    Coordinate live protection state with persistent configuration and
+    bounded event history.
     """
 
     changed = Signal()
@@ -1138,8 +944,6 @@ class ProtectionModel(QObject):
         }
         replacements: set[str] = set()
         if sensor == "Bluetooth":
-            from core.storage.preferences import same_approval
-
             replacements = {
                 name
                 for name in previous & connected_now
@@ -1938,8 +1742,6 @@ class ProtectionModel(QObject):
 
         if self.configuration_store is None:
             return
-        from core.storage.settings import same_approval
-
         switches = self.configuration_store.preferences.dead_man_switches
         for name, device in self.devices.items():
             if name in self.simulation_devices:

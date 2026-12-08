@@ -54,7 +54,7 @@ from presentation.i18n import (
     translate,
 )
 from presentation.styling.styles import style
-from presentation.styling.themes import THEMES
+from presentation.styling.themes import THEMES, resolve_theme
 
 if TYPE_CHECKING:
     from core.platform.helper import HelperHealth
@@ -140,23 +140,8 @@ def system_appearance_changed(window: SwiftGuardWindow) -> None:
     """
 
     if window.appearance_mode in ("system", "classic", "high_contrast"):
-        family = (
-            "classic"
-            if window.appearance_mode == "classic"
-            else "high_contrast"
-            if window.appearance_mode == "high_contrast"
-            else "default"
-        )
         dark = QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
-        key = (
-            f"{family}_dark"
-            if dark
-            else (
-                "high_contrast"
-                if family == "high_contrast"
-                else f"{family}_light"
-            )
-        )
+        key = resolve_theme(window.appearance_mode, dark=dark)
         window.change_theme(list(THEMES).index(key), preserve_mode=True)
 
 
@@ -447,7 +432,6 @@ def _email_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
     grid.setHorizontalSpacing(14)
     grid.setVerticalSpacing(8)
     window.smtp_host = QLineEdit()
-    bind(window.smtp_host, "placeholderText", "smtp.example.com")
     window.smtp_port = QLineEdit("587")
     window.smtp_port.setValidator(QIntValidator(1, 65535, window))
     window.smtp_security = DesignComboBox(window)

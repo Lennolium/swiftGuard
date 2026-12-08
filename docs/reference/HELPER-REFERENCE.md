@@ -370,13 +370,10 @@ Fernet key is unchanged and is not reused or used to derive this identity.
 The private key is requested as sensitive and nonexportable; the app validates
 the actual key attributes rather than assuming those flags were honored.
 Normal signing exports only the public key. This is a software Keychain key,
-not hardware-backed Secure Enclave protection. An authorized temporary ad-hoc
-probe on the development Mac found Secure Enclave persistence unavailable
-(`errSecMissingEntitlement`), while classic Keychain creation, persistent
-lookup and signing succeeded without Developer ID. The disposable keys were
-deleted and their absence verified. A locked/denied Keychain is an explicit
-failure, not grounds to replace the identity. macOS access controls still
-apply and can require user approval, particularly after ad-hoc rebuilds.
+not hardware-backed Secure Enclave protection; the app does not request
+Secure Enclave storage. A locked or denied Keychain is an explicit failure, not
+grounds to replace the identity. macOS access controls still apply and can
+require user approval, particularly after ad-hoc rebuilds.
 
 The signed input is the exact byte concatenation
 `swiftGuard/helper-request/v1\0 || challenge[32] || sequence_u64_be || payload`.

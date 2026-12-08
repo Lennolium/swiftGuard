@@ -222,7 +222,7 @@ def _shred_indices(
         return None
     completed = _checked_indices(values, path_count)
     failed = _checked_indices(data.get("failed_indices"), path_count)
-    if len(set(completed + failed)) != len(completed) + len(failed):
+    if len({*completed, *failed}) != len(completed) + len(failed):
         raise ProtocolError("Invalid per-target shred evidence")
     if len(completed) + len(failed) != path_count:
         raise ProtocolError("Invalid per-target shred evidence")

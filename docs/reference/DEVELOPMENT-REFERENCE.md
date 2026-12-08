@@ -12,7 +12,7 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `ui.py`                                                | Compatibility imports for the UI's public entry points                                      |
 | `presentation/`                                        | Window coordination, graphics, themes, widgets and history presentation                     |
 | `presentation/app/`                                    | Application entry, process lifecycle and protection session                                 |
-| `presentation/controllers/`                            | Preferences, notifications, updates and login-item bindings                                 |
+| `presentation/controllers/`                            | Preferences, shredding selections, notifications, updates and login-item bindings            |
 | `presentation/components/`                             | Reusable widgets, controls, buttons and delegates                                           |
 | `presentation/styling/`                                | Themes, stylesheets, icons and branding rendering                                           |
 | `presentation/views/`                                  | Status/history rendering, tray and integrity warning                                        |
@@ -23,35 +23,51 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `core/notifications/`                                  | Bounded SMTP workers and consented camera acquisition                                       |
 | `development/`                                         | Explicit opt-in fixtures and simulation commands                                            |
 | `core/config.py`                                       | Shared retention limits, history and configuration paths                                    |
-| `core/protection/model.py`                             | UI-facing observation/protection state, settings and history coordination                   |
-| `core/protection/incident.py`                          | Incident snapshots, countdown ownership, authorized transitions and typed expiry requests   |
-| `core/protection/responses.py`                         | One-shot local response coordination, preview adapter, results and deadlines                |
+| `core/protection/model.py`                             | Live protection state, persistent settings and history coordination                        |
+| `core/protection/devices.py`, `rules.py`, `events.py`    | Device identities, protection rules and event records                                       |
+| `core/protection/incident.py`                          | Countdown ownership, authorized transitions and typed expiry handoff                        |
+| `core/protection/incident_records.py`                  | Incident snapshots, operation types and response requests                                   |
+| `core/protection/responses.py`                         | One-shot local response coordination and deadlines                                         |
+| `core/protection/response_records.py`, `response_preview.py` | Response records, adapter contract and cancellable preview                             |
 | `core/storage/event_store.py`                          | Authenticated encrypted SQLite snapshots, recovery and retention                            |
+| `core/storage/event_codec.py`                          | Bounded event encoding and strict stored-event validation                                   |
 | `core/storage/history_writer.py`                       | Bounded serial background persistence and best-effort drain                                 |
-| `core/protection/monitor.py`                           | Shared asynchronous device/WLAN/power acquisition and parsing                               |
+| `core/storage/history_snapshot.py`                     | Immutable queued writes and conservative memory accounting                                  |
+| `core/protection/monitor.py`                           | Asynchronous device/WLAN/power acquisition and subscription lifecycle                        |
+| `core/protection/profiler_fields.py`, `*_inventory.py`  | Shared profiler-field validation and sensor-specific snapshot parsing                        |
+| `core/protection/apple_*_models.py`                    | Apple product-family display-name tables, not approval evidence                              |
 | `core/protection/observation.py`                       | Window-independent acquisition ownership, baselines, failures and lifecycle                 |
-| `core/storage/preferences.py`                          | Typed versioned preferences and device identity codecs                                      |
+| `core/storage/preferences.py`                          | Typed versioned preferences and ordered document decoding                                    |
+| `core/storage/preference_values.py`, `preference_sections.py`, `device_approvals.py` | Scalar, section and device-approval record validation                |
 | `core/storage/preference_writer.py`                    | Pending preference edits, debounced commits and failure latch                               |
 | `core/storage/settings.py`                             | HKDF-derived configuration keys, authenticated writes and Keychain boundary                 |
 | `presentation/controllers/preferences.py`              | Preference control bindings and verified-state restoration                                  |
 | `core/notifications/mail.py`                           | Verified SMTP transport, bounded private worker and deadlines                               |
+| `core/notifications/mail_copy.py`                      | Localized mail text and response-status labels                                              |
 | `core/notifications/camera.py`                         | Consented asynchronous in-memory photo capture and deadline                                 |
 | `presentation/controllers/notifications.py`            | Alarm/test mail orchestration, photo results, feedback and cancellation                     |
 | `core/platform/authentication.py`                      | Native password/Touch ID policies and cancellable authentication                            |
+| `core/platform/filevault.py`                           | Bounded read-only FileVault status probe                                                    |
+| `core/platform/core_audio_controls.py`                 | UID-pinned native output-control reads and writes                                           |
+| `presentation/app/diagnostics.py`                      | Recent-log collection and Qt diagnostic logging                                             |
 | `core/platform/hotkeys.py`                             | Exclusive native global shortcut registration without keyboard monitoring                   |
 | `core/platform/shortcut.py`                            | Shared physical shortcut validation and known system exclusions                             |
 | `presentation/app/hotkeys.py`                          | Session-owned shortcut lifetime, verified settings and rollback                             |
 | `presentation/components/shortcut.py`                  | Focused keyboard recording, cancellation and clear controls                                 |
-| `presentation/pages/shredding.py`                      | Selection-only shredding panel and encrypted path updates                                   |
+| `presentation/pages/shredding.py`                      | Shredding dialogs, target-list rendering and selection-controller bindings                   |
+| `presentation/controllers/shredding.py`                | Selection commits, revisions and helper-result admission, independent of widgets             |
 | `presentation/components/controls.py`                  | Timeline, timer ring, dropdowns, checkboxes, scrolling and outside-click adapter            |
+| `presentation/components/navigation_tile.py`, `collapse_button.py`, `sensor_tile.py` | Individual navigation and sensor widgets                             |
+| `presentation/components/window_motion.py`, `device_motion.py`, `label_motion.py`, `notice_motion.py` | Window, device-row, label and notice animations              |
 | `presentation/views/status_item.py`                    | Public AppKit status item and Qt tray fallback                                              |
 | `presentation/styling/icons.py`                        | Cached, pixel-density-aware SVG icon rendering                                              |
 | `presentation/i18n.py`                                 | System language resolution, Qt translators and live UI bindings                             |
 | `presentation/styling/styles.py`                       | Cached QSS loading and theme token substitution                                             |
+| `presentation/styling/themes.py`                       | Palettes, stored appearance normalization and system color-scheme resolution                 |
 | `resources/assets/icons/*.svg`                         | Editable UI symbols using `currentColor`                                                    |
 | `resources/assets/branding/banner-template.svg`        | Text-only logo with visible grayscale preview colors                                        |
 | `resources/assets/branding/tray-template.png`          | Prepared monochrome tray symbol with transparent lock cutout                                |
-| `resources/assets/branding/grain.png`                  | Precomputed transparent grain patch, pixel-identical to the original seeded rendering       |
+| `resources/assets/branding/grain.png`                  | Shared precomputed transparent grain patch                                                 |
 | `resources/assets/styles/*.qss`                        | Base styles and component stylesheet templates                                              |
 | `resources/translations/swiftguard_*.ts`               | Editable Qt Linguist translation sources                                                    |
 | `resources/translations/swiftguard_*.qm`               | Compiled catalogs loaded at runtime                                                         |
@@ -60,6 +76,10 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `resources/__init__.py`                                | Resource registration and UTF-8 resource reading                                            |
 | `scripts/build_resources.py`                           | Catalog compilation and resource generation                                                 |
 | `scripts/build_production.py`                          | Release phase ordering and artifact assembly                                                |
+| `scripts/build_third_party.py`                         | Third-party preparation, source verification and release assembly                           |
+| `scripts/upstream_sources.py`, `source_downloads.py`    | Pinned upstream catalog and bounded HTTPS-only downloads                                    |
+| `scripts/archive_notices.py`, `source_comment_notices.py`, `distribution_notices.py`, `crate_notices.py` | Verbatim upstream license and copyright collection          |
+| `scripts/release_metadata.py`, `release_headers.py`     | Release identity allocation and first-party metadata-header validation                      |
 | `scripts/build_common.py`                              | Shared checked command runner and build environment                                         |
 | `scripts/release_tests.py`                             | Release test and coverage phase                                                             |
 | `scripts/scanner_reports.py`                           | Structured scanner report validation                                                        |
@@ -109,8 +129,35 @@ controllers own their network/process work and expose their own cleanup. There
 are page-local settings operations in `presentation/pages/settings.py`; window
 methods remain signal-compatible adapters. The public `ui.py` facade remains
 available to external callers, while internal code imports package modules directly.
-There is no generic event bus, dependency container or compatibility layer for the
-old internal module paths. Internal imports use the current package paths.
+There is no generic event bus or dependency container. Existing import modules
+re-export extracted records and widgets; implementation modules import their
+leaf dependencies directly. A re-export does not redirect a callable's global
+lookups: tests that replace implementation dependencies must patch the module
+that owns the callable. Explicitly retained seams, such as the model clock and
+worker command entry points, stay in their original modules.
+Device-policy equality lives beside `DeviceIdentity` in
+`core/protection/devices.py`; the storage approval codec does not import the
+live protection model. Its existing storage import paths remain aliases.
+
+The device-row selector only computes display representatives. Refresh
+explicitly restores forgotten rows that reconnect or acquire a policy, before
+synchronizing widgets, so display calculations alone never queue a write.
+
+`ProtectionSession` captures a frozen `ResponseSelection` at incident start.
+Disarming live developer responses replaces only its consent field; rearming
+does not upgrade an existing incident.
+
+`ShreddingSelection` owns selected paths, the response switch, selection
+revisions, pending permission-check revisions and synchronous selection
+commits. The page retains dialogs, helper submission and widget updates.
+Window selection attributes forward to the controller for compatibility;
+there is no second selection copy. Failed commits leave the accepted selection
+unchanged. Permission results consume their captured revision once and reject
+stale selections. Confirmed-result cleanup remains limited to request targets
+and does not require an open settings authorization. Picker/access-dialog
+lifetimes and foreground waits remain in the page. The controller does not
+own helper workers or their deadlines.
+
 In source runs, the SMTP worker uses
 `python -B -m core.notifications.mail` from the project root; production
 binaries use their private `--smtp-worker` entry. Template fallbacks and
@@ -171,13 +218,12 @@ workflow approval. Repository auto-merge must be enabled; badge PRs request a
 merge commit after required checks and branch rules are satisfied. Merged
 automation branches are deleted automatically.
 
-Local measurement on 2026-11-19: **93.0% Python line coverage**, **83.8% branch
-coverage** (91.1% combined coverage.py score). The full run collected 721 tests
-and passed, with one opt-in integration test skipped. English UI expectations
+English UI expectations
 select their language explicitly; wheel animation tests advance the animation
 clock rather than relying on a short real-time sleep. The native process-stop
 fixture compiles its own inert child instead of copying an Apple platform
-binary. These figures are a snapshot, not an automatically refreshed badge.
+binary. The README coverage badges link to their CI measurement; use a fresh
+local run when assessing changes that are not in that snapshot.
 
 Install the existing development requirements, then measure Python line and
 branch coverage with the same isolated tests (never opt into the live helper
@@ -307,8 +353,9 @@ same preference and selection paths as other UI input.
 
 The device panel groups connected and remembered/absent devices and provides
 search, a connection filter and approval buttons. Connection and approval are
-independent. Equivalent identities share a display row, favoring a connected
-entry.
+independent. Equivalent display identities with matching approval and
+dead-man-switch states share a row, favoring a connected entry. Display grouping
+is separate from canonical approval equality.
 
 The centered, muted **Clear remembered devices** text action hides
 disconnected, unapproved rows without dead-man switches. This display-only
@@ -342,8 +389,9 @@ the default and Escape cancels.
 
 ### Settings and footer
 
-Settings offers Hell/Dunkel/System and development themes. System follows Qt's
-OS color-scheme notifications. Email fields cover SMTP host/port, encryption,
+Settings offers Light, Dark, System, swiftGuard Classic, High contrast and
+additional fixed palettes. Adaptive modes follow Qt's OS color-scheme
+notifications. Email fields cover SMTP host/port, encryption,
 username, masked password, sender and multiple recipients. A checkmark means
 the fields are formally complete, not that the connection was tested.
 Connection and test-email buttons use the isolated SMTP worker. Credentials
@@ -358,8 +406,12 @@ checks: it makes no network request and valid syntax does not prove a mailbox
 exists.
 
 The Security section offers opt-in authentication to defuse an incident,
-pause protection or disable sensors, and a separate option for opening and quitting. Enabling sensors requires no authentication. These
-preferences persist encrypted and follow language changes; see Native defusal authentication. The
+pause protection or disable sensors, a separate option for opening and quitting,
+and critical-settings authentication for response, timer, shredding and
+device-policy edits. Enabling sensors requires no authentication. These
+preferences persist encrypted and follow language changes; see
+[native defusal authentication](RUNTIME-REFERENCE.md#native-defusal-authentication)
+and the [critical-settings policy](../../WHITEPAPER.md#authenticating-the-person-at-the-mac). The
 subordinate Touch ID checkbox is disabled until authentication is enabled and
 the native adapter reports availability and enrollment. Disabled options are
 visually dimmed. LocalAuthentication owns password and biometric entry; neither
@@ -373,13 +425,23 @@ address that opens the default email client.
 
 ## Appearance and portability
 
-Appearance defaults to System, following OS light/dark changes. Light uses Native
+Appearance defaults to System, following OS light/dark changes. Light uses
 Default Light; Dark uses Default Dark with a muted blue-gray main-window spot.
-The Settings appearance selector provides System, Default Dark/Light, Graphite,
-Cobalt, Forest, Ember, Classic Dark/Light and High Contrast.
-The former flat `native` theme has been removed. High Contrast uses a white
-background, black text, dark blue accents and dark control boundaries without
-decorative gradients. Its primary/muted/accent text palette meets a 7:1 contrast
+The Settings selector provides System, Light, Dark, swiftGuard Classic,
+Silver Mist, Coastal, Northern Light, Dune and High contrast.
+System, swiftGuard Classic and High contrast resolve to light or dark palettes
+from the OS color scheme and follow live changes without a restart.
+Explicit Light, Dark and other fixed palettes do not follow the OS.
+`normalize_appearance` and `resolve_theme` in `presentation/styling/themes.py`
+provide shared normalization and palette resolution for startup, preference
+restoration and live scheme changes. Saved `classic_light` and `classic_dark`
+values normalize to the combined Classic mode; internal palette keys remain
+available for rendering and development previews.
+
+High contrast uses white/black surfaces in its light/dark variants, with
+contrasting text, accents and control boundaries, without decorative gradients.
+On first setup, macOS Increase Contrast selects it without overriding an
+existing appearance choice. Its primary/muted/accent text palette meets a 7:1 contrast
 ratio on normal and selected surfaces; control boundaries exceed 3:1.
 Countdown and editable timer rings use a white remaining track with a dark outline
 and a solid active arc, rather than adjacent dark gray and blue fills.
@@ -424,14 +486,6 @@ Wayland/X11 positioning depend on the desktop. macOS's selected status-button
 background uses public AppKit APIs; other platforms use the Qt tray fallback.
 
 ## Translation contributions
-
-Appearance settings offer one **swiftGuard Classic** option, resolving to its
-light or dark palette from the OS color scheme. Both **System** and **swiftGuard
-Classic** follow Qt's live OS color-scheme notifications, including automatic
-scheduled macOS changes; no restart is needed. Explicit **Light**, **Dark** and
-other fixed palettes do not follow the OS. Existing saved `classic_light` and
-`classic_dark` choices resolve to the combined Classic mode on startup. Internal
-palette keys remain available for rendering and development previews.
 
 Settings includes **System / Deutsch / English**, defaulting to System.
 The first supported language in Qt's system UI-language preferences is used;
@@ -478,10 +532,9 @@ and add its `.qm` to `resources/resources.qrc`, then rebuild resources. The sett
 registry automatically. Regression coverage checks completed entries, preserved
 placeholders, plural forms and live switching without protection-state changes.
 
-`main.py` is the entry point for running and packaging this flat application
-layout. `presentation/window.py` implements `SwiftGuardWindow`; other module names describe their
-responsibility. A `__main__.py` would be appropriate after introducing an
-importable package and `python -m <package>`, but is not needed in this layout.
+`main.py` is the entry point for running and packaging the application.
+`presentation/window.py` implements `SwiftGuardWindow`; package modules
+separate protection, storage, platform, notification and UI responsibilities.
 The installed macOS bundle can still be named `swiftGuard.app`; `.app` is not a
 Python source filename. The shared Qt translation context is `swiftGuard`.
 
@@ -528,8 +581,8 @@ redistributed.
 ## Checks and previews
 
 Ruff and mypy are explicit development tools. Neither runs when starting the
-application or automatically as part of `unittest`. No watcher or CI hook is
-configured for source development.
+application or automatically as part of `unittest`. The CI workflow runs
+lint, format and type checks separately; source development has no watcher.
 
 Ruff uses PEP 8's 79-character code limit and the 72-character limit for
 standalone comments and docstrings. `ruff check` applies available safe fixes
@@ -550,7 +603,8 @@ Module docstrings start with `file.py: Description` at the project root and
 
 Release analysis setup and scope are documented in the
 [build reference](BUILD-REFERENCE.md). Ruff's security rules run separately
-with `--select S --no-fix --exit-zero` during builds; they do not change the
+with `--select S --no-fix --exit-zero` during builds to collect the report;
+the release gate rejects nonzero Ruff security finding counts. This does not change the
 default lint configuration. Pysa uses the models in `scripts/analysis/pysa/`, with
 model verification enabled, rather than the bundled generic framework models.
 The read-only FileVault status probe runs once per application start with a

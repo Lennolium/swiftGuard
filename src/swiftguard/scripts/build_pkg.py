@@ -37,16 +37,6 @@ BASE = "/Library/Application Support/dev.lennolium.swiftguard"
 IDENTIFIER = "dev.lennolium.swiftguard.package"
 SIGN_OPTIONS = "runtime,hard,kill,restrict,library"
 PACKAGE_MINIMUM_OS = "14.0"
-MACHO_MAGICS = {
-    b"\xfe\xed\xfa\xce",
-    b"\xce\xfa\xed\xfe",
-    b"\xfe\xed\xfa\xcf",
-    b"\xcf\xfa\xed\xfe",
-    b"\xca\xfe\xba\xbe",
-    b"\xbe\xba\xfe\xca",
-    b"\xca\xfe\xba\xbf",
-    b"\xbf\xba\xfe\xca",
-}
 FIELDS = {
     "version",
     "app_profile",
@@ -320,7 +310,7 @@ def _is_macho(path: Path) -> bool:
         raise ValueError("Mach-O inspection refuses linked artifacts")
     with path.open("rb") as stream:
         magic = stream.read(4)
-    return magic in MACHO_MAGICS
+    return magic in build_common.MACHO_MAGICS
 
 
 def minimum_system_version(release: Path) -> str:

@@ -19,8 +19,8 @@ a promise that every attack will be detected or stopped.
 reviewing helper permissions, and developers maintaining the response pipeline.
 
 **Source version:** [version `1.0.0`, build `2026.40`](src/swiftguard/release-metadata.json).
-The original review covered commit `05f8b1861466e84b5cb374ebee3140fd97c7ec9b`;
-subsequent changes are reflected where described below.
+The descriptions below refer to the current source tree, not verification of
+an installed release.
 
 The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
 [build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
@@ -28,8 +28,7 @@ The [application README](src/swiftguard/README.md) introduces setup and links to
 [helper README](src/swiftguardhelper/README.md) describes its fixed safety rules,
 deployment, protocol and operational requirements. The current helper has no
 external action-policy file. Production startup requires an administrator-approved
-trust record and a matching installed app and helper. An older installed helper
-can still use the previous file-based policy until explicitly replaced.
+trust record and a matching installed app and helper.
 
 ## Contents
 
@@ -189,6 +188,11 @@ responses, `core/platform/` for system and helper integration,
 `core/notifications/` for camera and SMTP, `core/storage/` for settings and
 history, and `presentation/` for the interface. The sibling
 [Rust source tree](src/swiftguardhelper/src) implements the helper.
+Device identities and approval equality live in `core/protection/devices.py`,
+independently of live monitoring and storage decoding. Display grouping and
+remembered-row filters do not grant approval or change dead-man-switch policy.
+`ShreddingSelection` owns accepted target selections, synchronous configuration
+commits and revision checks; the page owns dialogs and helper submission.
 
 ### Trust boundaries and data flows
 
@@ -254,7 +258,7 @@ USB uses IOKit notifications and asynchronous `system_profiler` snapshots;
 Bluetooth uses asynchronous `system_profiler` acquisition, Wi-Fi uses CoreWLAN
 within the GUI app's authorized process, and power uses `pmset -g batt`. USB
 also requests a full snapshot every 30 seconds with a ten-second deadline;
-the original two-second polling is the visible fallback for detected native
+two-second polling is the visible fallback for detected native
 notification failures. Wi-Fi polling is every
 ten seconds with a twenty-second deadline. Acquisitions do not overlap within
 an adapter. Each sensor has its own lifecycle, baseline and failure state.
@@ -349,8 +353,8 @@ trigger the selected response after activation.
 
 Setup completion and activation are saved together in authenticated settings
 before arming. Ordinary preference edits and approvals do not finish setup;
-global shortcuts cannot bypass it. Existing authenticated configurations
-without the new completion flag preserve their previous activation state.
+global shortcuts cannot bypass it. Authenticated configurations
+without a completion flag retain their saved activation state.
 Cancellation or a failed save does not arm protection.
 
 Missing settings with surviving configuration Keychain entries, malformed
@@ -393,9 +397,16 @@ authentication, and can be spoofed.
 
 **Two identical sticks illustrate the trade-off.** Different reported serial numbers permit separate approvals. With the same vendor/product identifiers and no serial, the policy intentionally covers both sticks; attaching the second need not raise an unknown-device alarm. Remembered rows are a presentation convenience, not extra grants. A dead-man switch instead designates an identity whose **loss** matters; its presence is allowed, and the configuration does not permit the same identity to be both a regular approval and a switch.
 
+Equivalent display identities with the same approval and dead-man-switch state
+share a device-panel row, preferring a connected entry.
+**Clear remembered devices** hides only disconnected rows without approval or a
+dead-man switch and persists that display filter. Reconnection or a policy
+assignment restores visibility. Neither grouping nor clearing changes sensor
+inventory, authorization or event history.
+
 Bluetooth has no blanket “same model” rule. A normal reconnection with the same approved attributes does not become an unknown device simply because time passed. An actual dead-man disconnection is a separate event. If macOS later reports different or less complete identity attributes for the same hardware, the previous approval may no longer match. This deliberately favors re-evaluation over silently transferring trust. Conversely, identical observable attributes are not proof that the hardware is identical.
 
-**Evidence:** [`default_sensors` and `ProtectionModel`](src/swiftguard/core/protection/model.py), [`same_approval` and `decode_preferences`](src/swiftguard/core/storage/preferences.py), [monitor parsers and timers](src/swiftguard/core/protection/monitor.py), [USB adapter](src/swiftguard/core/platform/usb_notifications.py), [CoreWLAN reader](src/swiftguard/core/platform/wifi.py), [startup](src/swiftguard/tests/core/protection/test_startup.py) and [Bluetooth replacement regressions](src/swiftguard/tests/core/protection/test_bluetooth_identity.py).
+**Evidence:** [`default_sensors` and `ProtectionModel`](src/swiftguard/core/protection/model.py), [`same_approval`](src/swiftguard/core/protection/devices.py), [`decode_preferences`](src/swiftguard/core/storage/preferences.py), [acquisition and timers](src/swiftguard/core/protection/monitor.py), [USB parsing](src/swiftguard/core/protection/usb_inventory.py), [device presentation](src/swiftguard/presentation/pages/devices.py), [USB adapter](src/swiftguard/core/platform/usb_notifications.py), [CoreWLAN reader](src/swiftguard/core/platform/wifi.py), [startup](src/swiftguard/tests/core/protection/test_startup.py) and [Bluetooth replacement regressions](src/swiftguard/tests/core/protection/test_bluetooth_identity.py).
 
 The security-relevant authorities are separate:
 
@@ -432,6 +443,10 @@ notification as described below.
 4. On expiry the app publishes **requested**, then starts the local response and, independently, any configured notification. Neither waits for a SQLite commit. The Qt event loop drives expiry: if it is blocked, work cannot run until it resumes, even though elapsed time is reconciled correctly.
 5. A new incident, timeout or shutdown retires outstanding tracking. Late callbacks cannot authorize a later incident or overwrite its result. Retirement prevents later sequential dispatch but cannot undo a command already sent to the helper.
 
+The session stores the incident's file selection, force option and live consent
+in a frozen `ResponseSelection`. Disarming developer live actions revokes that
+snapshot's pending consent; rearming does not upgrade an existing incident.
+
 Setting the wall clock backwards or forwards does not reset this monotonic
 deadline. On macOS, the incident clock uses `mach_continuous_time`, which
 includes system sleep. If the deadline expires during sleep, the app requests
@@ -455,8 +470,8 @@ further edits do not extend it. Hiding the main window, leaving the application
 cluster, an incident or expiry revokes access and closes the selection panel.
 Late selection results cannot change the settings after revocation.
 Authentication prompts and owned dialogs do not themselves revoke access.
-Disabling the policy still requires a fresh authentication. It is off for
-existing configurations that do not contain the new preference.
+Disabling the policy still requires a fresh authentication. The policy defaults
+to off when its preference is absent.
 
 ### Local action sequencing
 
@@ -489,8 +504,13 @@ power command but may still run explicitly selected shredding.
 The 500 ms delivery wait is bounded: a busy or unresponsive GUI cannot block
 the power request indefinitely. If interruption or power transition occurs
 before persistence, the selection can remain stale. Only confirmed completed
-top-level targets are removed from the selection; failed, unknown and
-unconfirmed targets stay. No filesystem scan is used to infer success.
+top-level targets are removed from the selection; failed and unconfirmed
+targets stay, including targets with an unknown outcome and no completion
+evidence. No filesystem scan is used to infer success.
+Cleanup is restricted to targets in the originating request that are still
+selected; it cannot remove an unrelated target added during execution.
+Confirmed cleanup does not require an open settings-authorization session,
+but a configuration failure still blocks its save.
 
 The app's overall local-response deadline is **205 seconds**. Its SHRED
 exchange allows **125 seconds** with or without force, the optional notification
@@ -630,9 +650,9 @@ trusted by the same-user identity are also outside it.
 The app's Keychain holds a storage root from which separate configuration and
 history keys are derived. In production, a separate nonextractable software key
 is used to sign helper requests; it is not derived from the storage root.
-Production uses P-256 ECDSA signatures on challenge- and sequence-bound requests,
-not the older C++ helper's shared-secret design. Responses are not separately
-signed, and neither direction is encrypted by the protocol. Filesystem
+Production uses P-256 ECDSA signatures on challenge- and sequence-bound requests.
+Responses are not separately signed, and neither direction is encrypted by the
+protocol. Filesystem
 permissions and kernel peer credentials remain part of the transport boundary.
 
 The app checks the helper at startup, on request and every 60 seconds while
@@ -672,9 +692,8 @@ capture; see the helper README for its approval boundary.
   the pinned app and its signed requests; missing or invalid trust fails closed.
   Production never falls back to same-user development trust.
 
-Removing the policy file does not make development authentication stronger.
-"Only GUI settings are supported" describes the app's configuration controls,
-not proof that a request came from its GUI. A malicious same-user process can
+GUI configuration controls do not prove that a request came from the GUI.
+A malicious same-user process can
 imitate protocol requests in this development model. The helper still applies
 ownership, path, resource and replay checks independently.
 
@@ -714,11 +733,9 @@ not establish what happened. Do not retry an uncertain operation automatically,
 including by inventing a new ID.
 
 The journal retains at most **300,000 IDs**, approximately 9.9 MB of file
-content in the unchanged 33-byte record format. This is a record-count limit,
+content in the 33-byte record format. This is a record-count limit,
 not an additional independent byte limit; filesystem allocation and the
 in-memory ID set require additional space. Existing IDs are preserved.
-The increased capacity requires an updated helper; older helpers reject files
-beyond their former 32,768-record ceiling. Never truncate for a downgrade.
 `LOGIN` and `STATUS` report
 capacity, usage, remaining slots and a warning at 10% remaining or when
 poisoned. Exhaustion blocks journaled actions. A write/flush failure poisons the
@@ -794,9 +811,9 @@ command/phase names, durations and success flags are added.
 ### Installed binary identities
 
 Production artifacts use a dedicated self-signed Code Signing certificate,
-not ad-hoc signatures (`certificate_pinned_v1`). This changes the signing
-identity, not the authorization boundary: exact app/helper CDHashes, kernel
-audit-token checks, root-protected installation, runtime/hard/kill enforcement
+not ad-hoc signatures (`certificate_pinned_v1`). Authorization also requires
+exact app/helper CDHashes, kernel audit-token checks, root-protected
+installation, runtime/hard/kill enforcement
 and helper Library Validation remain required. Static profiles reject ad-hoc
 signatures. The app-only library-validation exception remains explicit and is
 narrowed by a Library Load Constraint in the app signature: besides macOS
@@ -818,9 +835,7 @@ replace the installer manifest or the app's approved helper pin.
 
 The helper is installed as `/Library/PrivilegedHelperTools/swiftGuardhelper`,
 with executable/display name `swiftGuardhelper` in its signed Mach-O Info.plist.
-Bundle identifier and launchd label remain `dev.lennolium.swiftguardhelper`.
-The extensionless filename avoids the observed hiding of the final filename
-component in privacy settings; embedded metadata alone was insufficient.
+Bundle identifier and launchd label are `dev.lennolium.swiftguardhelper`.
 The client, trust record and daemon use this fixed path. Install matching app
 and helper releases; uninstallation targets the same fixed path. Full Disk
 Access may require manual approval. No TCC state is automatically changed;
@@ -1046,14 +1061,13 @@ windows in which all selected files will be erased:
 | Layer | Ordinary SHRED | Force SHRED |
 | --- | --- | --- |
 | Fixed helper limit | 120 seconds. | The same 120-second limit applies. |
-| Helper parent | Starts the worker deadline before delivering its input and supervises it within the fixed limit. | There is no separate 20-second force cap in the current helper. |
+| Helper parent | Starts the worker deadline before delivering its input and supervises it within the fixed limit. | The same deadline and supervision apply. |
 | Worker | Reserves roughly one second for reporting, then divides remaining time between targets and files. | The same budget applies; holder checks also share the 1.5-second limit above. |
 | App | Allows up to 125 seconds for the SHRED exchange. | Allows up to 125 seconds for the SHRED exchange. |
 
 Ordinary SHRED has a parent limit of
 120 seconds and an internal worker budget of about 119 seconds, both with and
-without force. Older installed helpers may still use an external policy or impose the former 20-second force
-cap until independently updated. The GUI timeouts provide room for protocol
+without force. The GUI timeouts provide room for protocol
 and termination handling; they are not extra time
 granted to the worker. The parent allows up to one additional second to reap
 a terminated worker. Actual startup, I/O, synchronization and scheduling reduce
@@ -1173,8 +1187,14 @@ tamper-evident audit trail.
 
 Application logs are private rotating files in
 `~/Library/Logs/dev.lennolium.swiftguard/`, together with a private
-`faults.log` for Python stacks after native crashes. The helper logs sanitized
-categories to macOS syslog as `swiftguardhelper` rather than writing into a
+`faults.log` for Python stacks after native crashes when fault-handler
+registration succeeds. Native C-stack collection is disabled. If registration
+fails with `EPERM`, startup records a warning in the application log and a
+failure marker in `faults.log`; ordinary logging and Python exception reporting
+remain active, but native-crash Python stacks are unavailable for that session.
+Other setup errors are not silently ignored.
+The helper logs sanitized categories to macOS syslog as `swiftguardhelper`
+rather than writing into a
 user-controlled app log directory or its own root-owned file. Helper panics
 are recorded by thread and source location without the panic message.
 Avoid placing credentials, encryption keys, camera data or arbitrary
@@ -1199,8 +1219,8 @@ change fixed helper limits, or request administrator privileges. Install and upd
 daemon using an explicitly authorized administrative process, preserve
 the complete journal, and verify status without invoking real destructive
 or power actions. During an update, protection may be temporarily unavailable.
-Use disposable data for development. The absence of a policy file does not
-remove the launchd registration, local socket or persistent replay journal.
+Use disposable data for development. The launchd registration, local socket
+and persistent replay journal remain separate from application settings.
 
 ### Release, installation and maintenance
 
@@ -1274,7 +1294,7 @@ requires inspection, not automatic retry or blind quarantine removal.
 | First-run review | Implemented as paused setup with explicit completion and individual approvals. | Not a trusted installation counter against removal of all user-level evidence. |
 | Startup identity reconciliation | Implemented for USB, Bluetooth and WLAN, including resume and sensor reactivation. | Requires successful acquisition after launch; power intentionally uses a quiet initial reading. |
 | Packaged production-client authentication | Implemented for the approved, pinned installation and signed requests. | Requires a matched installation and deployment validation; the self-signed certificate does not establish an Apple-verified publisher. |
-| Replay-journal capacity | Increased to 300,000 IDs in the existing format. | No reset or rotation. Prior IDs remain; status and access checks consume no slots. |
+| Replay-journal capacity | Bounded at 300,000 IDs. | No reset or rotation. Prior IDs remain; status and access checks consume no slots. |
 
 The limitations are not instructions to change settings or clear state. In
 particular, resetting the journal is not a remedy for capacity exhaustion.
@@ -1361,18 +1381,19 @@ change as the source evolves.
 | Claim or mechanism | Implementation | Related regression coverage |
 | --- | --- | --- |
 | Polling, startup reconciliation, setup and approvals | [`monitor.py`](src/swiftguard/core/protection/monitor.py); `ProtectionModel.apply_observation` in [`model.py`](src/swiftguard/core/protection/model.py) | [`test_startup.py`](src/swiftguard/tests/core/protection/test_startup.py); [`test_monitor.py`](src/swiftguard/tests/core/protection/test_monitor.py); [`test_observation.py`](src/swiftguard/tests/core/protection/test_observation.py) |
-| Incident snapshot and sleep-inclusive countdown | [`incident.py`](src/swiftguard/core/protection/incident.py); [`clock.py`](src/swiftguard/core/platform/clock.py) | [`test_incident.py`](src/swiftguard/tests/core/protection/test_incident.py) |
-| Captured selections and response tracking | `ProtectionSession._begin_response` in [`session.py`](src/swiftguard/presentation/app/session.py); [`responses.py`](src/swiftguard/core/protection/responses.py) | [`test_session.py`](src/swiftguard/tests/presentation/app/test_session.py) |
+| Device approval equality and stored identity validation | [`devices.py`](src/swiftguard/core/protection/devices.py); [`device_approvals.py`](src/swiftguard/core/storage/device_approvals.py) | [`test_config.py`](src/swiftguard/tests/core/test_config.py); [`test_bluetooth_identity.py`](src/swiftguard/tests/core/protection/test_bluetooth_identity.py) |
+| Incident snapshot and sleep-inclusive countdown | [`incident.py`](src/swiftguard/core/protection/incident.py); [`incident_records.py`](src/swiftguard/core/protection/incident_records.py); [`clock.py`](src/swiftguard/core/platform/clock.py) | [`test_incident.py`](src/swiftguard/tests/core/protection/test_incident.py) |
+| Captured selections and response tracking | `ResponseSelection` and `ProtectionSession._begin_response` in [`session.py`](src/swiftguard/presentation/app/session.py); [`responses.py`](src/swiftguard/core/protection/responses.py); [`response_records.py`](src/swiftguard/core/protection/response_records.py) | [`test_session.py`](src/swiftguard/tests/presentation/app/test_session.py) |
 | Shred-before-power and incident-bound notification wait | `HelperService._execute` in [`helper.py`](src/swiftguard/core/platform/helper.py) | [`test_helper.py`](src/swiftguard/tests/core/platform/test_helper.py) |
 | Camera, SMTP queue and completion correlation | [`notifications.py`](src/swiftguard/presentation/controllers/notifications.py); [`camera.py`](src/swiftguard/core/notifications/camera.py); [`mail.py`](src/swiftguard/core/notifications/mail.py) | [`test_notifications.py`](src/swiftguard/tests/presentation/controllers/test_notifications.py); [`test_mail.py`](src/swiftguard/tests/core/notifications/test_mail.py) |
-| Metadata-only estimate and selection UI | [`shred_estimate.py`](src/swiftguard/core/protection/shred_estimate.py); [`shredding.py`](src/swiftguard/presentation/pages/shredding.py) | [`test_shred_estimate.py`](src/swiftguard/tests/core/protection/test_shred_estimate.py); [`test_shred_estimates.py`](src/swiftguard/tests/presentation/test_shred_estimates.py); [`test_window.py`](src/swiftguard/tests/presentation/test_window.py) |
+| Selection commits, stale-result admission and metadata-only estimate | [`ShreddingSelection`](src/swiftguard/presentation/controllers/shredding.py); [selection UI](src/swiftguard/presentation/pages/shredding.py); [`shred_estimate.py`](src/swiftguard/core/protection/shred_estimate.py) | [selection-controller tests](src/swiftguard/tests/presentation/controllers/test_shredding.py); [`test_shred_estimate.py`](src/swiftguard/tests/core/protection/test_shred_estimate.py); [`test_shred_estimates.py`](src/swiftguard/tests/presentation/test_shred_estimates.py); [`test_window.py`](src/swiftguard/tests/presentation/test_window.py) |
 | Client protocol and helper authorization | [`helper_client.py`](src/swiftguard/core/platform/helper_client.py); [`helper source`](src/swiftguardhelper/src); [helper protocol and deployment documentation](src/swiftguardhelper/README.md) | [`test_helper_client.py`](src/swiftguard/tests/core/platform/test_helper_client.py); helper unit tests and the opt-in live connection check |
 | Filesystem budgets, ordered targets and force-close | `shred_batch` in [`filesystem.rs`](src/swiftguardhelper/src/filesystem.rs); [`holders.rs`](src/swiftguardhelper/src/holders.rs) | Unit tests alongside the Rust implementation |
 | Settings integrity and asynchronous history | [`settings.py`](src/swiftguard/core/storage/settings.py); [`storage modules`](src/swiftguard/core/storage) | [`storage tests`](src/swiftguard/tests/core/storage) |
 
 ### Maintaining this document
 
-Update the affected sections and review date whenever app/helper behavior,
+Update the affected sections whenever app/helper behavior,
 security assumptions, protocol, limits or sequencing change. Resolve
 disagreements against the implementation and relevant tests, keeping planned
 features, submitted requests and verified outcomes distinct. Historical

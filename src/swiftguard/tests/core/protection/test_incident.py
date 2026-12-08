@@ -7,7 +7,6 @@ window.
 
 from __future__ import annotations
 
-# Header.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
@@ -16,10 +15,13 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
-# Imports.
+import pickle
+import subprocess
+import sys
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from datetime import datetime
+from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
@@ -30,6 +32,7 @@ from core.platform.authentication import AuthenticationService
 from core.protection.incident import (
     Incident,
     IncidentLifecycle,
+    ResponseRequest,
     Transition,
 )
 from core.protection.model import Event, ProtectionModel, Rule
@@ -98,6 +101,83 @@ class IncidentTests(unittest.TestCase):
             monitored=True,
             device="Example device",
         )
+
+    def test_record_classes_keep_legacy_pickle_paths(self) -> None:
+        """
+        Preserve public record identity and serialized class paths.
+
+        :return: None.
+        :rtype: None
+        """
+
+        request = ResponseRequest(
+            Incident("legacy-path", self.event, self.event.rule, False),
+            datetime.now(),
+        )
+        self.assertEqual(Incident.__module__, "core.protection.incident")
+        self.assertEqual(
+            ResponseRequest.__module__, "core.protection.incident"
+        )
+        restored = pickle.loads(pickle.dumps(request))
+        self.assertIs(type(restored), ResponseRequest)
+        self.assertIs(type(restored.incident), Incident)
+        self.assertEqual(restored, request)
+
+    def test_record_import_order_keeps_public_identity(self) -> None:
+        """
+        Keep legacy records stable across fresh import orders.
+
+        :return: None.
+        :rtype: None
+        """
+
+        source_root = Path(__file__).resolve().parents[3]
+        script = """
+import pickle
+import sys
+from datetime import datetime
+
+if sys.argv[1] == "records-first":
+    import core.protection.incident_records as records
+    assert "core.protection.incident" not in sys.modules
+    import core.protection.incident as incident
+    import core.protection.model as model
+elif sys.argv[1] == "incident-first":
+    import core.protection.incident as incident
+    import core.protection.incident_records as records
+    import core.protection.model as model
+else:
+    import core.protection.model as model
+    import core.protection.incident as incident
+    import core.protection.incident_records as records
+
+assert incident.Incident is model.Incident
+assert incident.ResponseRequest is model.ResponseRequest
+assert incident.Incident is records.Incident
+assert incident.ResponseRequest is records.ResponseRequest
+assert incident.Operation is records.Operation
+assert incident.Phase is records.Phase
+assert incident.Transition is records.Transition
+assert incident.Incident.__module__ == "core.protection.incident"
+assert incident.ResponseRequest.__module__ == "core.protection.incident"
+rule = model.Rule()
+event = model.Event(
+    datetime.now(), "Fixture", "Import check", "USB", "test", rule=rule
+)
+request = incident.ResponseRequest(
+    incident.Incident("import-check", event, rule, False), datetime.now()
+)
+assert pickle.loads(pickle.dumps(request)) == request
+"""
+        for order in ("records-first", "incident-first", "model-first"):
+            with self.subTest(order=order):
+                subprocess.run(
+                    [sys.executable, "-c", script, order],
+                    cwd=source_root,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
 
     def test_start_signal_closure_does_not_restart_the_countdown(self) -> None:
         """

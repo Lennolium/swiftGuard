@@ -66,66 +66,6 @@ from presentation.window import SwiftGuardWindow
 from resources import PREFIX
 
 
-def capture_cluster(controller: SwiftGuardWindow, target: Path | str) -> None:
-    """
-    Capture the main window and visible user-facing panels to an image.
-
-    :param controller: Window whose current panel cluster is captured.
-    :type controller: SwiftGuardWindow
-    :param target: Destination path for the rendered PNG image.
-    :type target: pathlib.Path or str
-    :raises OSError: If the image cannot be written to ``target``.
-    :return: None.
-    :rtype: None
-    """
-
-    boxes = [
-        controller,
-        *(
-            box
-            for key, box in controller.boxes.items()
-            if key != "developer" and box.isVisible()
-        ),
-    ]
-    bounds = QRect(controller.geometry())
-    for box in boxes:
-        bounds = bounds.united(box.geometry())
-    bounds = bounds.adjusted(-18, -18, 18, 18)
-    image = QImage(bounds.size(), QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(QColor("#e8e9e7"))
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for box in boxes:
-        painter.drawPixmap(box.pos() - bounds.topLeft(), box.grab())
-    painter.end()
-    if not image.save(str(target)):
-        raise OSError(f"Could not save preview: {target}")
-
-
-def argument_parser() -> argparse.ArgumentParser:
-    """
-    Expose diagnostic logging and source-build-only developer mode.
-
-    :return: Parser shared by startup and isolated CLI tests.
-    :rtype: argparse.ArgumentParser
-    """
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.set_defaults(dev=False)
-    if not _production_identity.PRODUCTION:
-        parser.add_argument(
-            "--dev", action="store_true", help="Open separate developer tools"
-        )
-    parser.add_argument(
-        "--log-level",
-        type=str.upper,
-        choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
-        default="INFO",
-        help="Diagnostic log threshold (default: INFO)",
-    )
-    return parser
-
-
 def main() -> int:
     """
     Parse options, verify settings and start the monitored interface.
@@ -210,6 +150,30 @@ def main() -> int:
         instance.release()
 
 
+def argument_parser() -> argparse.ArgumentParser:
+    """
+    Expose diagnostic logging and source-build-only developer mode.
+
+    :return: Parser shared by startup and isolated CLI tests.
+    :rtype: argparse.ArgumentParser
+    """
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.set_defaults(dev=False)
+    if not _production_identity.PRODUCTION:
+        parser.add_argument(
+            "--dev", action="store_true", help="Open separate developer tools"
+        )
+    parser.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+        default="INFO",
+        help="Diagnostic log threshold (default: INFO)",
+    )
+    return parser
+
+
 def preflight_notice(
     app: QApplication, message: str, *, critical: bool = True
 ) -> None:
@@ -233,41 +197,6 @@ def preflight_notice(
         show(None, "swiftGuard", translate("swiftGuard", message))
     finally:
         languages.dispose()
-
-
-def show_filevault_status(controller: SwiftGuardWindow, state: str) -> None:
-    """
-    Keep disk-encryption warnings visible without disabling monitoring.
-
-    :param controller: Window owning the settings security notice.
-    :type controller: SwiftGuardWindow
-    :param state: Enabled, disabled or unknown result.
-    :type state: str
-    :return: None.
-    :rtype: None
-    """
-
-    if state == "enabled":
-        controller.filevault_notice.hide()
-        controller.set_filevault_warning(state)
-        return
-    message = (
-        QT_TRANSLATE_NOOP(
-            "swiftGuard",
-            "FileVault is disabled. Enable disk encryption in macOS System "
-            "Settings to protect your data when the Mac is powered off. "
-            "swiftGuard does not replace disk encryption.",
-        )
-        if state == "disabled"
-        else QT_TRANSLATE_NOOP(
-            "swiftGuard",
-            "FileVault status could not be verified. Check disk encryption "
-            "in macOS System Settings. Monitoring remains active.",
-        )
-    )
-    bind(controller.filevault_notice, "text", message)
-    controller.filevault_notice.show()
-    controller.set_filevault_warning(state)
 
 
 def run_application(
@@ -463,3 +392,74 @@ def start_monitoring(
     result = app.exec()
     lifecycle.cleanup(not lifecycle.fatal_pending)
     return lifecycle.exit_code or result
+
+
+def show_filevault_status(controller: SwiftGuardWindow, state: str) -> None:
+    """
+    Keep disk-encryption warnings visible without disabling monitoring.
+
+    :param controller: Window owning the settings security notice.
+    :type controller: SwiftGuardWindow
+    :param state: Enabled, disabled or unknown result.
+    :type state: str
+    :return: None.
+    :rtype: None
+    """
+
+    if state == "enabled":
+        controller.filevault_notice.hide()
+        controller.set_filevault_warning(state)
+        return
+    message = (
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "FileVault is disabled. Enable disk encryption in macOS System "
+            "Settings to protect your data when the Mac is powered off. "
+            "swiftGuard does not replace disk encryption.",
+        )
+        if state == "disabled"
+        else QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "FileVault status could not be verified. Check disk encryption "
+            "in macOS System Settings. Monitoring remains active.",
+        )
+    )
+    bind(controller.filevault_notice, "text", message)
+    controller.filevault_notice.show()
+    controller.set_filevault_warning(state)
+
+
+def capture_cluster(controller: SwiftGuardWindow, target: Path | str) -> None:
+    """
+    Capture the main window and visible user-facing panels to an image.
+
+    :param controller: Window whose current panel cluster is captured.
+    :type controller: SwiftGuardWindow
+    :param target: Destination path for the rendered PNG image.
+    :type target: pathlib.Path or str
+    :raises OSError: If the image cannot be written to ``target``.
+    :return: None.
+    :rtype: None
+    """
+
+    boxes = [
+        controller,
+        *(
+            box
+            for key, box in controller.boxes.items()
+            if key != "developer" and box.isVisible()
+        ),
+    ]
+    bounds = QRect(controller.geometry())
+    for box in boxes:
+        bounds = bounds.united(box.geometry())
+    bounds = bounds.adjusted(-18, -18, 18, 18)
+    image = QImage(bounds.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor("#e8e9e7"))
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for box in boxes:
+        painter.drawPixmap(box.pos() - bounds.topLeft(), box.grab())
+    painter.end()
+    if not image.save(str(target)):
+        raise OSError(f"Could not save preview: {target}")

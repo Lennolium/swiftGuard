@@ -1,0 +1,222 @@
+use std::io;
+
+#[derive(Debug, thiserror::Error)]
+/// Internal failures with sanitized protocol classifications.
+pub enum Error {
+    /// A fixed diagnostic phase around an existing failure.
+    #[error("{phase}: {source}")]
+    Context {
+        /// Fixed operation phase, never client input.
+        phase: &'static str,
+        /// Original failure with its protocol classification preserved.
+        #[source]
+        source: Box<Error>,
+    },
+    /// An I/O operation failed.
+    #[error("I/O operation failed")]
+    Io(#[from] io::Error),
+    /// An I/O failure with a non-sensitive phase and mutation status.
+    #[error("{phase}: I/O operation failed")]
+    ContextIo {
+        /// Fixed operation phase, never a path or client input.
+        phase: &'static str,
+        /// Original I/O failure, retained for local diagnostics.
+        #[source]
+        source: io::Error,
+        /// Whether an operation may already have mutated state.
+        uncertain: bool,
+    },
+    /// A JSON failure with a non-sensitive phase and mutation status.
+    #[error("{phase}: JSON operation failed")]
+    ContextJson {
+        /// Fixed operation phase, never a path or client input.
+        phase: &'static str,
+        /// Original JSON parsing or serialization failure.
+        #[source]
+        source: serde_json::Error,
+        /// Whether an operation may already have mutated state.
+        uncertain: bool,
+    },
+    /// A supervised child exited unsuccessfully after it may have acted.
+    #[error("{phase}: child exited unsuccessfully")]
+    WorkerExit {
+        /// Fixed operation phase.
+        phase: &'static str,
+        /// Process exit code when available.
+        status: Option<i32>,
+    },
+    /// A supervised operation exhausted its deadline after it may have acted.
+    #[error("{phase}: execution deadline exceeded")]
+    Deadline {
+        /// Fixed operation phase.
+        phase: &'static str,
+    },
+    /// Service shutdown interrupted an operation that may already have acted.
+    #[error("{phase}: execution cancelled")]
+    Cancelled {
+        /// Fixed operation phase.
+        phase: &'static str,
+    },
+    /// Invalid request or configuration.
+    #[error("invalid request or configuration")]
+    Invalid,
+    /// Authorization or security check failed.
+    #[error("operation denied")]
+    Denied,
+    /// The request ID has already been reserved.
+    #[error("request ID has already been used; do not retry")]
+    Replay,
+    /// A bounded resource is exhausted.
+    #[error("resource limit reached")]
+    Capacity,
+    /// Selected logical bytes exceed the operation budget.
+    #[error("selection exceeds byte limit")]
+    SizeLimit,
+    /// Selected files and directories exceed the node budget.
+    #[error("selection exceeds entry limit")]
+    EntryLimit,
+    /// A selected tree exceeds the permitted nesting depth.
+    #[error("selection exceeds depth limit")]
+    DepthLimit,
+    /// A nonblocking lock is held.
+    #[error("operation busy")]
+    Busy,
+    /// A file lock prevented a non-destructive permission check.
+    #[error("selected file is busy")]
+    FileBusy,
+    /// A non-destructive permission check exhausted its deadline.
+    #[error("permission check timed out")]
+    PermissionsTimeout,
+    /// The operation may have partially executed and must not be retried.
+    #[error("outcome unknown; do not retry")]
+    Unknown,
+}
+
+impl Error {
+    /// Adds a fixed local diagnostic phase without changing the wire classification.
+    pub fn context(self, phase: &'static str) -> Self {
+        Self::Context {
+            phase,
+            source: Box::new(self),
+        }
+    }
+
+    /// Returns the stable, sanitized wire code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Context { source, .. } => source.code(),
+            Self::Io(_) => "io_error",
+            Self::ContextIo {
+                uncertain: true, ..
+            }
+            | Self::ContextJson {
+                uncertain: true, ..
+            } => "unknown_do_not_retry",
+            Self::ContextIo {
+                uncertain: false, ..
+            } => "io_error",
+            Self::ContextJson {
+                uncertain: false, ..
+            } => "invalid",
+            Self::Invalid => "invalid",
+            Self::Denied => "denied",
+            Self::Replay => "duplicate_do_not_retry",
+            Self::Capacity => "capacity",
+            Self::SizeLimit => "size_limit",
+            Self::EntryLimit => "entry_limit",
+            Self::DepthLimit => "depth_limit",
+            Self::Busy => "busy",
+            Self::FileBusy => "file_busy",
+            Self::PermissionsTimeout => "timeout",
+            Self::Unknown
+            | Self::WorkerExit { .. }
+            | Self::Deadline { .. }
+            | Self::Cancelled { .. } => "unknown_do_not_retry",
+        }
+    }
+
+    /// Whether a response must communicate an unknown outcome.
+    pub fn uncertain(&self) -> bool {
+        match self {
+            Self::Context { source, .. } => source.uncertain(),
+            Self::ContextIo { uncertain, .. } | Self::ContextJson { uncertain, .. } => *uncertain,
+            Self::Unknown
+            | Self::Replay
+            | Self::WorkerExit { .. }
+            | Self::Deadline { .. }
+            | Self::Cancelled { .. } => true,
+            Self::Io(_)
+            | Self::Invalid
+            | Self::Denied
+            | Self::Capacity
+            | Self::SizeLimit
+            | Self::EntryLimit
+            | Self::DepthLimit
+            | Self::Busy
+            | Self::FileBusy
+            | Self::PermissionsTimeout => false,
+        }
+    }
+
+    /// Returns a fixed, non-sensitive diagnostic phase when available.
+    pub fn phase(&self) -> Option<&'static str> {
+        match self {
+            Self::Context { phase, source } => source.phase().or(Some(phase)),
+            Self::ContextIo { phase, .. }
+            | Self::ContextJson { phase, .. }
+            | Self::WorkerExit { phase, .. }
+            | Self::Deadline { phase }
+            | Self::Cancelled { phase } => Some(phase),
+            Self::Io(_)
+            | Self::Invalid
+            | Self::Denied
+            | Self::Replay
+            | Self::Capacity
+            | Self::SizeLimit
+            | Self::EntryLimit
+            | Self::DepthLimit
+            | Self::Busy
+            | Self::FileBusy
+            | Self::PermissionsTimeout
+            | Self::Unknown => None,
+        }
+    }
+
+    /// Returns only non-sensitive error categories for operational diagnostics.
+    pub fn diagnostic(&self) -> String {
+        match self {
+            Self::Context { source, .. } => source.diagnostic(),
+            Self::Io(source) | Self::ContextIo { source, .. } => format!(
+                "io_kind={:?} errno={}",
+                source.kind(),
+                source.raw_os_error().unwrap_or(0)
+            ),
+            Self::ContextJson { source, .. } => {
+                format!("json_category={:?}", source.classify())
+            }
+            Self::WorkerExit { status, .. } => format!(
+                "exit_status={}",
+                status.map_or_else(|| "signal".to_owned(), |value| value.to_string())
+            ),
+            Self::Invalid
+            | Self::Denied
+            | Self::Replay
+            | Self::Capacity
+            | Self::SizeLimit
+            | Self::EntryLimit
+            | Self::DepthLimit
+            | Self::Busy
+            | Self::FileBusy
+            | Self::PermissionsTimeout
+            | Self::Unknown
+            | Self::Deadline { .. }
+            | Self::Cancelled { .. } => "detail=none".to_owned(),
+        }
+    }
+}
+
+/// Result using the helper's internal error classification.
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests;

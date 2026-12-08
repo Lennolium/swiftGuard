@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+
+"""
+scripts/archive_notices.py: Collect archive licenses.
+
+Resolve archive attribution references and retain matching notice files.
+"""
+
+from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
+__status__ = "Development"
+
+import json
+import posixpath
+import shutil
+import tarfile
+from pathlib import Path, PurePosixPath
+
+
+def _copy_notices(archive: Path, destination: Path) -> None:
+    """
+    Copy regular notice files and licenses referenced by Qt metadata.
+
+    :param archive: Verified source archive.
+    :type archive: pathlib.Path
+    :param destination: Notice collection directory.
+    :type destination: pathlib.Path
+    :return: None.
+    :rtype: None
+    """
+
+    count = 0
+    with tarfile.open(archive, "r:*") as source:
+        members = source.getmembers()
+        names = {member.name: member for member in members}
+        references: set[str] = set()
+        for member in members:
+            if not member.name.endswith("/qt_attribution.json"):
+                continue
+            if not member.isfile() or member.size > 4 * 1024 * 1024:
+                raise RuntimeError(f"Unsafe attribution: {member.name}")
+            stream = source.extractfile(member)
+            if stream is None:
+                raise RuntimeError(f"Missing attribution: {member.name}")
+            with stream:
+                data = json.loads(stream.read(), strict=False)
+            for entry in data if isinstance(data, list) else [data]:
+                paths = entry.get("LicenseFiles", [])
+                if not isinstance(paths, list):
+                    raise TypeError(f"Invalid attribution: {member.name}")
+                reference = entry.get("LicenseFile")
+                if reference is not None:
+                    paths = [*paths, reference]
+                for reference in paths:
+                    if not isinstance(reference, str) or not reference:
+                        raise RuntimeError(
+                            f"Invalid attribution: {member.name}"
+                        )
+                    name = posixpath.normpath(
+                        posixpath.join(
+                            posixpath.dirname(member.name), reference
+                        )
+                    )
+                    if (
+                        name not in names
+                        or PurePosixPath(name).parts[0]
+                        != PurePosixPath(member.name).parts[0]
+                    ):
+                        raise RuntimeError(
+                            f"Missing attribution license: {reference}"
+                        )
+                    references.add(name)
+        for member in members:
+            path = PurePosixPath(member.name)
+            if not _notice_file(path) and member.name not in references:
+                continue
+            if member.isdir():
+                continue
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or not member.isfile()
+                or member.size > 4 * 1024 * 1024
+            ):
+                raise RuntimeError(
+                    f"Unsafe notice in {archive.name}: {member.name}"
+                )
+            target = destination.joinpath(*path.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            stream = source.extractfile(member)
+            if stream is None:
+                raise RuntimeError(f"Missing notice data: {member.name}")
+            with stream, target.open("xb") as output:
+                shutil.copyfileobj(stream, output)
+            count += 1
+    if not count:
+        raise RuntimeError(f"No notices in source archive: {archive.name}")
+
+
+def _notice_file(path: PurePosixPath) -> bool:
+    """
+    Recognize license and attribution filenames.
+
+    :param path: Archive-relative path.
+    :type path: pathlib.PurePosixPath
+    :return: Whether to retain the file.
+    :rtype: bool
+    """
+
+    name = path.name.lower()
+    return (
+        name in {"qt_attribution.json", "unlicense"}
+        or "LICENSES" in path.parts
+        or name.startswith(
+            ("license", "copying", "copyright", "notice", "authors")
+        )
+    )

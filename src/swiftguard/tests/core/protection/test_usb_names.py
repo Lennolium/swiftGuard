@@ -14,6 +14,8 @@ __build__ = "2026.40"
 __date__ = "2026-12-04"
 __status__ = "Development"
 
+import hashlib
+import json
 import plistlib
 import unittest
 from typing import ClassVar
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import QApplication
 
 from core.protection.model import ProtectionModel
 from core.protection.monitor import usb_devices
-from core.protection.usb_names import usb_display_name
+from core.protection.usb_names import APPLE_MODELS, usb_display_name
 from core.storage.preferences import (
     approval_record,
     approved_device,
@@ -96,6 +98,22 @@ class USBNameTests(unittest.TestCase):
                     usb_display_name(name, manufacturer, vendor, revision),
                     expected,
                 )
+
+    def test_apple_model_table_matches_original_mapping(self) -> None:
+        """
+        Preserve every model key, value, and insertion position.
+
+        :return: None
+        :rtype: None
+        """
+
+        serialized = json.dumps(
+            APPLE_MODELS, separators=(",", ":"), ensure_ascii=False
+        ).encode()
+        self.assertEqual(
+            hashlib.sha256(serialized).hexdigest(),
+            "45251dc098588e057bcb90d2b91e7bf277366f6d3f9e950927924db4c0bb8246",
+        )
 
     def test_usb_snapshot_history_and_approval_round_trip(self) -> None:
         """

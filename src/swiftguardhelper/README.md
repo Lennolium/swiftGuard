@@ -50,8 +50,8 @@ Its `LSMinimumSystemVersion` and native executable deployment target are
 both `14.0`, matching the app's declared minimum and installer eligibility.
 The helper-local `.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET=14.0`
 for normal Cargo builds on either architecture. This does not rebuild or
-lower the app's precompiled Python/Qt dependencies; full app compatibility
-on macOS 14 remains unverified.
+lower the app's precompiled Python/Qt dependencies; the helper target alone
+does not establish full app compatibility on macOS 14.
 
 The executable and display name are `swiftGuardhelper` (lowercase `h`), installed at
 `/Library/PrivilegedHelperTools/swiftGuardhelper`. Its identifier and launchd
@@ -175,6 +175,21 @@ local Unix socket, not custom cryptography. Root compromise, a malicious
 administrator, delegation of an authenticated socket, and other processes
 inside the explicitly trusted development UID are outside this boundary. There
 is no TCP listener or plaintext/key fallback.
+
+### Rust implementation layout
+
+`server.rs` owns service lifecycle, connections and request dispatch;
+`session.rs` derives the console-user identity and per-request filesystem scope;
+`policy.rs` validates the fixed action policy. `protocol/frame.rs` and
+`protocol/wire.rs` implement bounded framing and protocol types. `actions/`
+contains worker supervision, deadlines and report validation, while
+`filesystem.rs` and `filesystem/quarantine.rs` contain descriptor-relative
+checks and quarantine handling.
+`identity.rs` validates peer and code identity; `signing.rs` handles request
+signatures and per-user key enrollment; `trust.rs` loads fixed production pins.
+`holders.rs` validates processes considered for optional app closure, while
+`journal.rs` and `logging.rs` provide durable replay protection and sanitized
+system-log events.
 
 <a id="commands-and-deliberate-corrections"></a>
 
@@ -442,15 +457,6 @@ functions and LLVM regions; regions are **not** full branch/path coverage.
 Inline `#[cfg(test)]` code in source modules can also contribute to the totals.
 No arbitrary pass threshold or "security percent" is imposed.
 
-Release-profile snapshot on 2026-11-19: **91.53% lines / 88.95% regions**.
-Fourteen of fifteen source modules exceed 85% for both metrics. `server.rs`
-remains below the target at **84.18% lines / 79.40% regions**. Its remaining
-gaps include privileged startup/runtime and signed production-connection paths;
-the ordinary-user suite cannot safely exercise all of them. These figures
-include inline source tests as described above, not just production statements.
-Closing those gaps requires further isolated integration/test-boundary work,
-not weaker authorization or exclusions of untested production code.
-
 Additional isolated regressions cover worker input/report validation, credential
 mismatches, bounded child supervision and cancellation, mount/device scope
 binding, native identity and trust failures, quarantine recovery/replacement,
@@ -459,7 +465,9 @@ inert fixture processes, not production power commands.
 Signing regressions verify that a rejected envelope leaves the connection
 sequence and key pin unchanged. Protocol fixtures check every command name
 against its serialized discriminator and preserve the distinct error codes
-and non-retryable classifications through diagnostic wrapping.
+and non-retryable classifications through nested diagnostic wrapping, including
+both mutation states of I/O and JSON failures. Scope regressions reject missing,
+extra, reordered or substituted policy roots.
 Production execution still uses the fixed executable and native credentials;
 injected worker credentials that retain the test user's identity exist only in
 test builds. Protocol and CLI test seams do not replace production authorization.
@@ -663,7 +671,7 @@ set is never used. Tests print the failed `proc_pidinfo` PID, return value and
 errno to identify the environment-specific failure, without executable paths.
 Do not run the suite as root, skip these tests or grant broad permissions as
 a workaround. Compare the isolated `cargo test --locked --release
-holders::tests -- --nocapture` result from the failing launch environment;
+holders:: -- --nocapture` result from the failing launch environment;
 passing in another terminal does not establish that the original issue is fixed.
 
 Canonical locations:

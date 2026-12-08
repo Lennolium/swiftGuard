@@ -20,7 +20,7 @@ import ctypes
 import sys
 from ctypes import c_float, c_int32, c_uint32, c_void_p
 
-from core.platform.audio_volume import Control
+from core.platform.core_audio_controls import CoreAudioControls, CoreAudioError
 
 
 def _fourcc(value: str) -> int:
@@ -36,7 +36,8 @@ def _fourcc(value: str) -> int:
 
 class _Address(ctypes.Structure):
     """
-    Address.
+    Native AudioObjectPropertyAddress identifying a property by
+    selector, scope, and element.
     """
 
     _fields_ = [
@@ -44,12 +45,6 @@ class _Address(ctypes.Structure):
         ("scope", c_uint32),
         ("element", c_uint32),
     ]
-
-
-class CoreAudioError(OSError):
-    """
-    A CoreAudio property could not be accessed.
-    """
 
 
 class CoreAudio:
@@ -258,70 +253,3 @@ class CoreAudio:
         """
 
         return CoreAudioControls(self, device, self.uid(device))
-
-
-class CoreAudioControls:
-    """
-    Master output controls on a single CoreAudio device.
-    """
-
-    def __init__(self, audio: CoreAudio, device: int, uid: str) -> None:
-        """
-        Pin the controls to a device and its current UID.
-
-        :return: None.
-        :rtype: None
-        """
-
-        self.audio = audio
-        self.device = device
-        self.uid = uid
-
-    def _verify_device(self) -> None:
-        """
-        Reject a device ID that has been reassigned.
-
-        :return: None.
-        :rtype: None
-        """
-
-        if self.audio.uid(self.device) != self.uid:
-            raise CoreAudioError("Audio output identity changed")
-
-    def read(self, control: Control) -> float:
-        """
-        Read one master output control.
-
-        :return: The current control value.
-        :rtype: float
-        """
-
-        self._verify_device()
-        value = c_float() if control == "volume" else c_uint32()
-        selector = "volm" if control == "volume" else "mute"
-        self.audio._read(self.device, selector, "outp", value)
-        return float(value.value)
-
-    def write(self, control: Control, value: float) -> None:
-        """
-        Set one master output control after verifying identity.
-
-        :return: None.
-        :rtype: None
-        """
-
-        self._verify_device()
-        data = c_float(value) if control == "volume" else c_uint32(int(value))
-        address = self.audio._address(
-            "volm" if control == "volume" else "mute", "outp"
-        )
-        status = self.audio.audio.AudioObjectSetPropertyData(
-            self.device,
-            ctypes.byref(address),
-            0,
-            None,
-            ctypes.sizeof(data),
-            ctypes.byref(data),
-        )
-        if status != 0:
-            raise CoreAudioError(f"CoreAudio {control} write failed: {status}")

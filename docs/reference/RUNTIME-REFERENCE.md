@@ -27,9 +27,6 @@ replacement and this check is not an audit of every attached disk.
 
 No Automation permission is requested or claimed as granted at startup.
 The current observation, SMTP and camera paths do not send Apple Events.
-When an Apple Events-based response is added, check the exact target permission
-at that feature's activation and report denial; do not generate fake keystrokes
-or trigger destructive responses to test permission.
 
 SIGINT, SIGTERM and SIGQUIT request orderly Qt-thread cleanup via a short
 heartbeat. UI Quit still uses the configured authentication policy; OS process
@@ -37,7 +34,8 @@ termination cannot be prevented by that policy and does not prompt for
 authentication. Cleanup cancels owned probes/camera/mail workers, stops
 observers and timers, closes history and releases the instance lock. Interrupted
 alarms are not recorded as successful defusals. SIGKILL and native crashes
-cannot be cleaned up reliably; SIGABRT/SIGSEGV are not intercepted.
+cannot be cleaned up reliably; SIGABRT/SIGSEGV do not enter orderly shutdown.
+When available, the fault handler records Python stacks for these fatal signals.
 The `scripts.run_development` starter leaves terminal Ctrl+C handling to the
 foreground app, waits for its cleanup and returns its exit status without a
 launcher `KeyboardInterrupt` traceback. It restores its own signal handler
@@ -92,10 +90,9 @@ concurrent writers to the same application data.
 ## Backend integration: all four observation adapters
 
 Only USB is enabled by default. Existing configuration selections are
-restored; use the sensor tiles to start or stop each adapter. The old
-`--observe-*` flags have been removed. Disabling a sensor retires its own
-acquisition and rejects late results. Its last known inventory remains visible, explicitly
-marked as stale. Reactivation checks connected USB/Bluetooth/WLAN identities
+restored; use the sensor tiles to start or stop each adapter. Disabling a sensor
+retires its own acquisition and rejects late results. Its last known inventory
+remains visible, explicitly marked as stale. Reactivation checks connected USB/Bluetooth/WLAN identities
 against saved approvals, without inventing a sequence of missed changes.
 Power reactivation establishes a quiet external-power connection baseline.
 USB uses IOKit notifications with periodic and fallback profiler snapshots;
@@ -127,7 +124,7 @@ border/text), ready and excluded states;
 error details are available in their tooltips. Protection does not wait for
 all sensors before evaluating a valid observation from an individual sensor.
 
-USB monitoring uses the recursive extraction in `core/protection/monitor.py`
+USB monitoring uses the recursive extraction in `core/protection/usb_inventory.py`
 and runs the fixed
 `/usr/sbin/system_profiler SPUSBDataType -xml -detailLevel full` command through
 asynchronous `QProcess`.
@@ -152,8 +149,8 @@ fails silently, and is not a guaranteed maximum detection delay.
 The first successful snapshot checks already connected devices against saved
 approvals. An unapproved device can start an incident immediately when
 protection is active, including after a reboot. Later connection
-and disconnection changes are recorded in the normal bounded history and
-displayed in the new device and event pages, without replacing their design.
+and disconnection changes are recorded in the bounded history and
+displayed in the device and event pages.
 Failures retain the last known inventory, log the error, and display unavailable
 status; successful recovery clears the error tooltip.
 
@@ -209,9 +206,10 @@ Power monitoring uses the lightweight, read-only `/usr/bin/pmset -g batt`
 query in a fixed C locale, rather than repeatedly collecting a full power
 profile. Source, charge percentage and charging/discharging status are displayed
 on the device page. Desktop systems without a battery are valid.
-Source and charging-state changes are recorded; every percentage point is not
-logged, avoiding continuous history growth. Unexpected/ambiguous output is an
-explicit acquisition error, never a fabricated default.
+Only transitions between battery and external power create change events.
+Charging-state, percentage and AC/UPS-only changes update the display without
+creating events. Unexpected/ambiguous output is an explicit acquisition error,
+never a fabricated default.
 
 Non-approved connected USB/Bluetooth/WLAN identities at startup, and subsequent
 non-approved monitored changes, start one countdown
@@ -228,11 +226,7 @@ Early wakeups do not consume seconds; delayed wakeups catch up immediately.
 Before accepting native authentication results, the lifecycle reconciles the
 deadline, so a reply received after expiry cannot defuse an overdue incident.
 The timer remains event-loop driven: a blocked UI thread cannot execute actions
-until it resumes, but it no longer extends the defusal window by losing ticks.
-Long-term design proposal (not implemented): move sensor evaluation and
-incident timing into a separate **unprivileged** user process, not into the
-root helper. A missing GUI heartbeat must not authorize destructive actions;
-restarting either process must not replay an earlier response.
+until it resumes; delayed timer callbacks do not extend the defusal window.
 The timer settings include **Play countdown sound**, enabled on fresh setup.
 Saved choices are preserved; older settings without this field remain silent.
 The editable timer ring is reachable with Tab. Arrow keys change one second,
@@ -266,14 +260,14 @@ monitoring and responses never depend on successful audio.
 When the countdown expires, the selected email response is submitted; zero
 seconds means immediate submission. Defusing before expiry prevents submission;
 pausing only prevents new incidents and does not cancel an existing countdown.
-Source/charging and Bluetooth radio transitions also use this path;
-battery-percentage-only updates do not trigger it.
+External-power connection changes and Bluetooth radio transitions also use
+this path; charging-state and battery-percentage-only updates do not trigger it.
 Local responses use the installed helper and its administrator-controlled
 capabilities. Acquisition errors, unavailable helper actions and stale state stay
 visible; a selected action is not proof of execution.
-An enabled sensor that has not yet returned a successful snapshot, or has
-reported an acquisition failure, keeps the main status at **Monitoring
-incomplete** rather than claiming fully active observation.
+An enabled sensor awaiting its first successful snapshot shows loading after
+the 800 ms header grace period described above. An acquisition failure shows
+**Monitoring incomplete** immediately.
 `--dev` opens simulation tools without disabling real monitoring or generating
 sample history. Synthetic rows are added only when a simulation is requested;
 polls do not disconnect those rows and simulations do not disconnect real WLAN
@@ -300,17 +294,20 @@ the previous approval.
 Connecting a marked device/network is always allowed, even with an all-changes
 rule. Its observed disconnect (or Wi-Fi network loss/replacement) triggers the
 normal configured incident and response only while protection and that sensor
-are enabled. Pausing or disabling a sensor does not create retrospective
-disconnect events; first readings establish presence, not a fictional loss.
+are enabled. Reactivation retains last-observed connected dead-man identities for
+the first reconciliation. If a fresh reading shows one is now absent, its loss
+can trigger the normal response before a new baseline is established. An
+identity already observed disconnected does not become a new loss; a stale
+last-connected observation can therefore produce an alarm at reactivation.
+Changes during a disabled interval are not reconstructed as a sequence.
 Acquisition failures retain stale state and report incomplete monitoring, not a
 confirmed disconnect. A lost Wi-Fi switch still triggers if the replacement
 network is approved. Enabling or disabling a switch does not itself execute a
 response. These are observation-based, spoofable identity matches, not a guarantee
 of theft detection or immediate notification.
 
-Existing USB approvals also follow the device across
-ports. WLAN approvals use the visible exact SSID;
-they are not cryptographic network authentication.
+USB approvals follow the device across ports. WLAN approvals use the visible
+exact SSID; they are not cryptographic network authentication.
 
 ### First setup and restart behavior
 
@@ -328,8 +325,8 @@ The setup-completed flag and activation state are committed together in the
 authenticated encrypted configuration before the model is armed. Ordinary
 settings edits or approvals cannot complete setup. Cancellation or saving
 failure leaves protection paused. Global shortcuts cannot bypass setup.
-Existing authenticated configurations without this new flag retain their
-saved armed/paused state and approvals; an update does not pause them again.
+Authenticated configurations without a setup-completed flag retain their
+saved armed/paused state and approvals.
 
 Every later armed launch checks the first successful USB/Bluetooth/WLAN
 inventory against the saved whitelist. Bluetooth counts connected devices, not
@@ -352,8 +349,10 @@ Missing settings with surviving Keychain entries, malformed settings, and an
 empty existing configuration block normal startup rather than silently
 restarting setup. This does not prove first installation against a compromised
 account: deleting all configuration and credential evidence or modifying the
-app can defeat a user-level marker. No independent root-protected enrollment
-record is implemented. Protection starts only once the app runs and receives
+app can defeat a user-level marker. There is no independent root-protected
+record of device-review completion. Production enrollment of the app's helper
+request key is separate and does not attest that devices were reviewed.
+Protection starts only once the app runs and receives
 sensor results, not during boot or before login.
 
 The response pipeline uses the asynchronous helper adapter for real incidents
@@ -362,10 +361,8 @@ mode was confirmed before the incident began.
 The standalone Rust helper lives in [`../swiftguardhelper`](../../src/swiftguardhelper),
 with a versioned Unix-socket protocol, fixed safety rules, reference client and isolated
 tests; the application connects to it but never installs or updates it itself.
-The redundant **Sleep** selection has been removed. Existing saved Sleep
-selections are normalized to **Hibernate** with a migration warning; the helper's
-existing `HIBERNATE` command uses `pmset sleepnow`, not a guaranteed disk-only
-hibernation mode. Historical incident snapshots retain their original labels.
+The **Hibernate** response uses the helper's `HIBERNATE` command and
+`pmset sleepnow`, not a guaranteed disk-only hibernation mode.
 
 ## GitHub release checks
 
@@ -399,10 +396,9 @@ Version comparisons use `tag_name`, not the editable release title, and
 semantic version ordering, including prerelease precedence. Only published
 stable releases are considered. `core.config.APPLICATION_VERSION` is the
 shared runtime/update version; the release builder synchronizes it with
-bundle metadata from `release-metadata.json`. The older public release is not an
-update for this application. Release notes are displayed as bounded plain text
-in a nonmodal app-themed notice. The browser opens only after a click and
-only at a URL constructed for this repository's release tag. The checker
+bundle metadata from `release-metadata.json`. Release notes are displayed as
+bounded plain text in a nonmodal app-themed notice. The browser opens only after
+a click and only at a URL constructed for this repository's release tag. The checker
 does not download, install, execute or verify release binaries, and does not
 contact or update the privileged helper. A newer release automatically opens
 its notice once per version per application session. Closing the notice leaves
@@ -544,7 +540,7 @@ The app reads only its current versioned `Redesign` settings schema.
 A fresh installation starts with defaults: alarm email and defusal
 authentication are off, and countdown sound is on. `Preferences` in
 `core/storage/preferences.py` defines editable defaults; its `rule` uses
-`Rule` in `core/protection/model.py` for reaction defaults.
+`Rule` in `core/protection/rules.py` for reaction defaults.
 The first start writes these defaults as
 encrypted settings before the event history opens, because both use the same
 Keychain root. Old-only schemas and malformed settings fail explicitly,
@@ -643,20 +639,17 @@ local values. If the log itself cannot be opened, stderr remains the
 diagnostic channel. Session markers alone in `faults.log` are not crashes.
 Application data uses Qt's `GenericDataLocation` plus the stable identifier
 `dev.lennolium.swiftguard`; the visible app name remains `swiftGuard`.
-On macOS logs use the separate `Library/Logs` directory. No cache is currently
-written; any future cache belongs under
-`~/Library/Caches/dev.lennolium.swiftguard/`.
+On macOS logs use the separate `Library/Logs` directory. The app writes no cache.
 The same paths apply to a bundled, nonsandboxed
 `.app`: logs are never written inside the bundle or relative to its working
-directory. A future App Sandbox build needs container-aware path validation.
+directory.
 Developer mode
 also writes records at the selected `--log-level` to stderr. Logs omit device
 identifiers, SMTP credentials and captured images. Internal test captures do not
 configure persistent logging. `core/exceptions.py` contains a small application
 error hierarchy, including configuration integrity errors. Ordinary device
 changes remain events, not exceptions; helper failures use sanitized outcome
-categories. Future error types should add only
-categories that their callers actually handle differently.
+categories.
 
 Alarm logs include sensor, simulation flag, countdown duration, selected
 response, email/webcam selection, expiry/defusal and notification outcomes.
@@ -706,7 +699,7 @@ macOS Keychain is selected explicitly, never a plaintext backend plugin.
 No decrypted secrets are written to temporary files, diagnostics or SQLite.
 Writes use a private directory, a flushed 0600 encrypted temporary file,
 exclusive publication for new files and atomic replacement for existing files.
-New app writers share a lock and verify expected file/key/anchor state before
+App writers share a lock and verify expected file/key/anchor state before
 writing. Text-field edits are coalesced; sensor/approval edits commit before the
 UI accepts the change. Failed writes leave model settings unchanged, show a
 persistent error and block further configuration editing. Startup verification
@@ -716,9 +709,8 @@ leave a mismatch that requires explicit recovery, never an automatic reset.
 
 Protective actions require an installed helper and its independent safety
 checks. Hibernate uses the helper's documented sleepnow behavior; it does
-not guarantee disk-only hibernation. Device names must not become trusted
-identities, and the old password-dialog
-behavior accepting repeated failures must not be copied.
+not guarantee disk-only hibernation. Device labels do not establish trusted
+identities; native authentication failures deny the requested operation.
 Fernet authenticates settings, but same-user compromise or root access is
 not excluded; this is not independent rollback protection or a privileged
 configuration authority.
@@ -746,9 +738,12 @@ secure-erasure guarantee.
 
 ### Configuration and target checks
 
+`presentation/controllers/shredding.py` owns the enabled flag, ordered paths
+and selection revisions independently of widgets. Selection commits persist
+synchronously before accepted state changes; the page owns dialogs, helper
+submission and widget updates.
 The enabled flag and complete path selection persist in the authenticated
-encrypted configuration's versioned settings section. Old `Shred` sections
-are not imported; existing current-schema selections remain usable.
+encrypted configuration's versioned settings section.
 Paths are never put in event-history records or diagnostics.
 Save failures roll back selection and block further configuration edits.
 New picker targets are checked asynchronously through the authenticated helper's
@@ -756,7 +751,10 @@ New picker targets are checked asynchronously through the authenticated helper's
 aggregate limits and overlapping paths are enforced. Valid additions are saved
 silently; rejected targets remain outside the list and an inline warning names
 them in its tooltip. If the helper is unavailable or its result is uncertain,
-nothing is added. Changing the selection while a check runs discards its result.
+nothing is added. Each permission result consumes its pending revision once.
+Changing the selection while a check runs discards its result, even if the user
+subsequently restores the same paths. Revoked settings access also rejects
+pending picker edits.
 
 ### Full Disk Access guidance
 
@@ -785,8 +783,7 @@ late callbacks. Missing directories, transport failures and unsupported helpers
 remain blocked, with an explicit unavailable message.
 This is a heuristic for one test access, never proof of comprehensive Full Disk
 Access; actual target `PERMISSIONS` checks are still mandatory. There is no
-suppression checkbox or manual continuation. Older suppression preferences
-remain readable for compatibility but no longer bypass checks. No probe runs
+suppression checkbox, saved bypass or manual continuation. No probe runs
 at startup or outside an explicitly requested guidance dialog.
 
 ### Preflight and execution limits
@@ -802,8 +799,8 @@ targets with **Add files** or **Add folder** starts a fresh check against the
 current selection. No separate retry button or automatic retry of target
 `PERMISSIONS` checks occurs. The client allows five extra seconds for termination and
 response delivery, not an extended helper access deadline.
-The installed helper must advertise `permissions_preemption`; older helpers are
-rejected with an update hint before any `PERMISSIONS` request is sent. Alarm
+The installed helper must advertise `permissions_preemption`; missing support
+is rejected with an update hint before any `PERMISSIONS` request is sent. Alarm
 actions cancel running preflight, wait at most two seconds for worker cleanup
 and reserve the next action slot. Preflight cannot interrupt actual shredding
 or power actions. If child cleanup fails, the helper fails closed.
@@ -821,9 +818,12 @@ snapshots or backups.
 An empty shredding selection records **Shredding skipped**. The helper supplies
 sanitized, per-target failure categories so missing files instead record
 **Shredding incomplete** with an explicit missing-file explanation. Missing
-targets are not counted as deleted. Older helpers remain readable but cannot
-provide the new diagnostic detail; rebuild and install the app and helper
-together. The separate power response still follows the shredding attempt.
+targets are not counted as deleted. Install matching app and helper builds.
+The separate power response still follows the shredding attempt.
+Confirmed completion removes only selected paths included in the originating
+request. Cleanup can persist without an open settings-authorization session,
+but not through a configuration-failure latch. Unrelated targets added while
+the response runs remain selected.
 
 ## USB device presentation
 
@@ -834,9 +834,11 @@ history also hides the location portion of legacy USB identity strings.
 Vendor/product hexadecimal prefixes are hidden; serial numbers remain literal.
 Approvals still match vendor/product/serial independently of port and labels.
 
-`core/protection/usb_names.py` bundles Apple model names, resolving generic
+`core/protection/usb_names.py` resolves generic
 iPhone/iPad/iPod/Watch names from the optional `bcd_device` revision only for
-Apple's USB vendor. This is descriptive metadata, not proof of device identity:
+Apple's USB vendor, using bundled `apple_mobile_models.py`,
+`apple_tablet_models.py` and `apple_watch_models.py` tables in the same package.
+This is descriptive metadata, not proof of device identity:
 USB revisions are not a universal hardware-model standard. Unknown revisions,
 specific product names and other vendors retain the reported product name.
 Revision components are parsed as integers separately, never as floating point.
@@ -943,7 +945,7 @@ trampoline, and reuses this virtualenv's libraries. Sources stay editable; the
 installed Python and production bundle are untouched. macOS can then request
 camera consent for **swiftGuard Development** when enabling the webcam option,
 and Location Services consent when starting enabled WLAN monitoring.
-The same purpose keys must ship in a future production bundle. Launching bare
+Production bundles contain the same purpose keys. Launching bare
 Python from an IDE is not equivalent: missing location purpose metadata is an
 explicit error, not a reason to modify the system Python installation.
 `--build-only` builds/verifies without starting the app or requesting consent.
@@ -971,10 +973,11 @@ crash, invalid reply/exit and allowlisted internal exception types. Logs
 include exit codes, Qt error categories and whether stderr was present,
 never its contents, exception messages or SMTP replies. A startup failure
 also reports whether the executable and working directory exist.
-These diagnostics do not confirm the cause of an earlier generic `worker`
-failure in an installed build. Local TLS transport coverage includes HTML and the
+Local TLS transport coverage includes HTML and the
 embedded logo, rather than testing plain-text-only delivery.
-Each request has a thirty-second absolute deadline and ten-second socket timeouts.
+Each active request has a thirty-second execution deadline from worker launch
+and ten-second socket timeouts. Time waiting in the queue is not part of that
+execution deadline.
 The worker allows two seconds for the local hostname lookup used for SMTP
 EHLO. It uses smtplib's local FQDN or address-literal selection when available,
 and falls back to `[127.0.0.1]` if the lookup fails or times out. Some servers
@@ -1009,8 +1012,9 @@ Normal launches use the rDNS application-data directory's `history/events.sqlite
 Development launches use the separate `development/events.sqlite3` beneath that
 application-data directory so requested simulations do not enter normal history.
 Neither database receives sample history on ordinary startup, or is distributed
-as a source or Qt resource asset. Existing retained history is not reseeded.
-The earlier app's root `events.sqlite3` is left untouched and is not imported.
+as a source or Qt resource asset. Existing retained history is not reseeded;
+history is read only from the mode's managed path, without importing databases
+from other locations.
 
 The CLI does not override history locations. Tests and internal screenshot
 captures explicitly request `seed_demo=True` for

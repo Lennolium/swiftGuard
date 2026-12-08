@@ -230,8 +230,7 @@ def deployment_spec(
                         "--python-flag=no_site",
                         "--python-flag=safe_path",
                         "--noinclude-qt-translations",
-                        # Keep QtNetwork from copying host
-                        # OpenSSL, e.g. Intel Homebrew.
+                        # Exclude host OpenSSL copied by QtNetwork.
                         "--noinclude-dlls=libssl.dylib",
                         "--noinclude-dlls=libcrypto.dylib",
                         (

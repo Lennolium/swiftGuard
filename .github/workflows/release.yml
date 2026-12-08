@@ -122,9 +122,8 @@ jobs:
           security find-certificate -c "Lennart Haack (swiftGuard Code Signing)" -p "$KEYCHAIN" > "$RUNNER_TEMP/signing-cert.pem"
           certificate_fingerprint="$(openssl x509 -in "$RUNNER_TEMP/signing-cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')"
           test "$certificate_fingerprint" = "C41DC4BFFC8BBF82286BAD901F5692E654623660"
-          # User-domain trust changes require an interactive authorization
-          # dialog; the ephemeral runner trusts the pinned certificate for
-          # code signing only in its admin domain until the VM is discarded.
+          # Avoid interactive user-domain authorization: trust the pinned certificate
+          # for code signing only in the disposable runner's admin domain.
           sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
           security list-keychains -d user -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/gpg-private.asc"

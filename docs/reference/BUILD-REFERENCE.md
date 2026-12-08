@@ -6,6 +6,17 @@ For the threat model and response limits, see [WHITEPAPER.md](../../WHITEPAPER.m
 The PySide6 app and Rust helper must remain siblings at `src/swiftguard/` and
 `src/swiftguardhelper/`.
 
+The release command remains `scripts.build_production`, which coordinates
+metadata, architecture builds, scans and signing. Supporting responsibilities
+are split across `build_common.py` (command execution and Intel toolchain
+environment), `release_tests.py` (test suites and coverage),
+`release_audit.py` (bundle inspection, load constraints and SBOMs),
+`build_third_party.py` and `source_downloads.py` (verified source archives and
+notices), and `build_pkg.py` (native Installer package). `release_metadata.py`
+and `release_headers.py` own release identity and header synchronization;
+`code_signing.py` selects the local signing identity, `build_branding.py`
+renders icons, and `scanner_reports.py` validates scanner output.
+
 ## Run
 
 Run source commands from `src/swiftguard/`:
@@ -133,8 +144,14 @@ exposing secret matches and flooding the console.
 The `CI` workflow runs isolated Python and Rust tests with coverage on ARM and
 Intel macOS, plus Python lint and type checks and Rust formatting and Clippy.
 A separate ARM job runs the existing advisory source and dependency analysis.
-Scanner findings are
-reported as warnings, not treated as proof of safety or as blocking failures.
+When source analysis is enabled, Ruff security (`S`) findings are blocking in
+both the CI analysis job and the release build. Semgrep, Gitleaks, Pysa, PMD
+CPD and Trivy findings are reported as warnings and do not by themselves fail
+those jobs. Missing tools, failed scanner processes, malformed reports,
+invalid models and other analysis errors do fail them. The ordinary CI test,
+lint, type, formatting and Clippy checks remain required gates. CodeQL and
+Codacy upload findings to code scanning without a finding-count threshold;
+scan, report or upload failures can still fail their workflows.
 CI does not install or launch the production app or helper.
 Pushes and pull requests changing only documentation skip the expensive
 CI, CodeQL and Codacy jobs. This includes Markdown under `docs/` and `.github/`,
@@ -179,14 +196,13 @@ Pyre publishes no Intel macOS wheel. Because user-domain trust changes need
 an interactive authorization dialog, each ephemeral runner trusts the pinned
 certificate for code signing only, in its admin domain. Removing that trust
 also waits for authorization, so it remains until GitHub discards the runner
-VM; the keychain and key files are deleted during cleanup. The workflow has
-not yet been
-validated end to end on GitHub-hosted runners with the release identities;
-do not treat a workflow file as proof of a usable release.
+VM; the keychain and key files are deleted during cleanup. Release readiness
+still depends on the configured secrets, environment approvals and available
+runner images; verify them before relying on hosted builds.
 
-Before enabling it, create a GitHub environment named `release`, restrict it
-to `main`, and configure required reviewers. Store these environment secrets
-yourself; never commit them or paste them into issues or chat:
+The workflow requires a GitHub environment named `release`, restricted to
+`main` and configured with required reviewers. Configure these environment
+secrets yourself; never commit them or paste them into issues or chat:
 
 - `SIGNING_P12_BASE64`: base64-encoded password-protected `.p12` containing
   the dedicated, pinned code-signing certificate and private key.
@@ -239,8 +255,8 @@ Review the draft, both package identities, signed checksums and release notes
 before publication. Configure tag protection to prevent subsequent tag moves.
 Release notes include a comparison with the latest published stable release
 when one exists and its tag is an ancestor of the release commit.
-GitHub's Intel-hosted macOS runners have a published retirement schedule;
-recheck their availability before relying on future Intel releases.
+The workflow depends on GitHub's `macos-15-intel` runner; verify its
+availability before relying on hosted Intel releases.
 
 For example, to allocate version `1.2.3` from `src/swiftguard/`:
 
@@ -252,33 +268,6 @@ For example, to allocate version `1.2.3` from `src/swiftguard/`:
 This modifies `release-metadata.json` and first-party version headers. Review
 and commit those changes along with the changelog; do not run it twice for the
 same release. The release workflow creates the version tag after its checks.
-
-#### Prepared release: 1.0.0
-
-The next release is prepared as **1.0.0, build 2026.40, dated 2026-12-04**.
-It is not published. GitHub's latest published version is still the separate
-legacy `v0.0.2`. Do not change or reuse that tag for the redesign.
-
-The `release` environment already has the four required secret names,
-reviewer approval and a deployment restriction to `main`. Their presence
-does not verify that the signing keys or passwords work on the runners.
-
-Before publishing:
-
-- Review and commit the prepared metadata, source headers, logging changes
-  and `CHANGELOG.md`, then merge the reviewed branch into `main`.
-- Let CI finish successfully on that exact commit. Do not copy badge snapshots
-  or package sizes from an older build as evidence of its results.
-- Dispatch `Draft signed release` on `main` with version `1.0.0` and approve
-  the environment requests. It reuses the committed build number.
-- Check both packages, embedded app/helper/maintenance versions, signatures,
-  combined checksums and installation behavior before publishing the draft.
-- Keep the changelog date aligned with the prepared metadata. If another build is
-  allocated first, update this release entry and checklist to match it.
-
-For a local rebuild of this identity, use
-`./build.command --use-existing-metadata` from the repository root.
-The default ARM build would allocate another build number.
 
 When `.venv-python315` is absent, `build.command` uses an installed
 `python3.15` to create it and installs `requirements-build.txt`. With source
@@ -315,7 +304,8 @@ For a combined build, formatting runs once before both architectures.
 The build also runs Ruff's Bandit-inspired `S` rules, local Semgrep rules,
 Gitleaks, Pysa, PMD CPD for first-party Python and Rust helper sources, and
 Trivy vulnerability scans.
-The source checks exclude Python test files and generated resources.
+Ruff, Semgrep and PMD target first-party source paths rather than Python tests
+or generated resources; Gitleaks scans the nonignored repository snapshot.
 Ruff security findings stop both CI analysis and the release build.
 Other scanner findings are displayed without stopping the build; missing tools, invalid
 models and other analysis errors stop it. `--skip-analysis` explicitly skips
@@ -328,11 +318,7 @@ and safe locations/rule IDs. Gitleaks never prints matched secret values.
 Malformed reports and scanner execution errors stop the build; a successful
 process exit alone is not treated as proof of zero findings.
 
-Python tests buffer their output. Passing tests hide injected configuration
-failures and fake build commands; failing tests retain their diagnostics.
-This does not change production error logging or fail-closed behavior.
-
-Semgrep uses 29 checked-in rules (21 Python, 8 Rust) in
+Semgrep uses 30 checked-in rules (21 Python, 9 Rust) in
 `src/swiftguard/scripts/analysis/semgrep.yml`. The common checks are independently
 authored from standard CWE guidance, not copied Registry rules. They cover
 shell and dynamic-code execution, unsafe deserialization, disabled TLS
@@ -340,13 +326,14 @@ verification, temporary-file races, unfiltered tar extraction, ECB, literal
 AEAD nonces, world-writable modes, environment-controlled executable selection
 and selected unchecked Rust operations.
 
-Nine project-specific checks guard update redirect policy and version privacy,
+Ten project-specific checks guard update redirect policy and version privacy,
 forced helper simulation, missing JSON validation hooks, unbounded helper or
 configuration reads, blocking Qt process waits, missing `O_NOFOLLOW` /
-`O_CLOEXEC` flags in the helper open primitive and missing worker environment
-clearing. These are regression checks, not proofs of complete authentication,
-nonce uniqueness, path safety or control-flow correctness. In particular,
-the worker check only checks for an explicit `env_clear` call in its function.
+`O_CLOEXEC` flags in the helper open primitive and inherited worker
+environments. These are regression checks, not proofs of complete
+authentication, nonce uniqueness, path safety or control-flow correctness.
+The worker checks are presence checks; they do not prove execution order or
+interprocedural behavior.
 
 The scanner uses one explicit repository root for Python and Rust, including
 when no Git repository exists, so scoped rules are not silently omitted for
@@ -415,13 +402,14 @@ inventoried but not matched against advisories. The Rust scan covers
 the helper's `Cargo.lock`. The scoped Pysa model checks data from `os.getenv`,
 socket `recv` and Qt `QIODevice.readAll` reaching `os.system`,
 `subprocess.run` or `subprocess.Popen`; it does not cover every source or
-sink, and a finding is not necessarily exploitable. The Pyrefly configuration
-uses `.venv-python315` to resolve application dependencies. See
+sink, and a finding is not necessarily exploitable. Pyre invokes Pyrefly from
+the separate analysis environment, while its configuration uses
+`.venv-python315` to resolve application dependencies. See
 [development reference](DEVELOPMENT-REFERENCE.md#checks-and-previews) for a
 model fixture and details.
-Hypothesis property tests run inside the existing unittest/coverage suite,
-using bounded generated protocol outcomes and countdown schedules with inert
-services and simulated incidents. They do not require a pytest migration.
+Hypothesis property tests run inside the unittest/coverage suite, using
+bounded generated protocol outcomes and countdown schedules with inert
+services and simulated incidents.
 After each architecture's package and checksum signature are verified, the
 builder updates the version badge in the English and German root READMEs. An
 ARM build also updates their uncompressed app-size badges; Intel builds leave
@@ -469,8 +457,10 @@ The build prints architecture-labelled milestones before each major phase.
 In an interactive terminal, milestones are bold cyan, completions bold
 green, and command failures bold red. Redirected output stays plain; set
 `NO_COLOR=1` to disable the emphasis in the terminal too.
-Compiler and Rosetta child-build output is displayed as it arrives. Failed
-commands report their exit code and retain their diagnostics.
+Successful compiler output is hidden by default; `--verbose` displays it live.
+The Intel child forwards progress output to its parent, with tool-output
+visibility controlled by the same verbosity setting. Failed commands report
+their exit code and retain their diagnostics.
 
 `release-metadata.json` is the release source of truth. An ARM build advances
 the annual build counter once (`2026.1`, `2026.2`, then `2027.1`) and records
@@ -600,8 +590,6 @@ checks its published SHA-256, and installs a minimal stable toolchain with the
 `x86_64-apple-darwin` target under `../../build/intel-rust`. The Intel child build
 explicitly uses this toolchain, including Cargo's compiler subprocess.
 Homebrew Rust, shell profiles and the user's global Rustup state are untouched.
-An Intel Rustup toolchain from the former `src/swiftguard/build/intel-rust`
-location is not moved or reused; if needed, setup provisions the new location.
 Python itself and Rosetta are not installed automatically.
 `requirements.txt` selects `cryptography>=50,<60` on ARM and
 `cryptography>=48.0.1,<49` on macOS Intel. Upstream removed macOS Intel
@@ -612,9 +600,8 @@ decryption or the affected `cryptography` X.509 path verification APIs. SMTP TLS
 Python's `ssl` transport, not those verification APIs. The dependency
 regression test flags new explicit `cryptography` imports for reassessment;
 it does not cover dynamic imports, transitive calls or establish the absence
-of all exposure. These CVEs are not fixed on Intel and remain tracked for
-review in the local-only alert archive, which is not published to GitHub.
-Reassess Intel distribution and dependency support before each release.
+of all exposure. These CVEs are not fixed on Intel; reassess Intel distribution
+and dependency support before each release.
 The builder checks declared
 build requirements offline; on an outdated ARM environment, install
 `requirements-build.txt` before retrying. It updates an incomplete or
@@ -658,9 +645,9 @@ Nuitka reproduces CPython's `sys.flags.isolated` value.
 
 **Library Validation tradeoff:** Apple permits non-system libraries under
 Library Validation only with the executable's Apple Team ID. Ad-hoc signatures
-have no Team ID; re-signing Python and Qt ad-hoc does not solve this. A real
-strict build reproduced the resulting dyld refusal. Self-signed certificates
-do not provide an Apple-authenticated Team ID either. Rebuilding every
+have no Team ID; re-signing Python and Qt ad hoc does not solve this.
+Self-signed certificates do not provide an Apple-authenticated Team ID either.
+Rebuilding every
 third-party dependency statically would be a different packaging architecture,
 not a switch in pyside6-deploy. Therefore this explicitly selected no-account
 profile grants `com.apple.security.cs.disable-library-validation` **only to
@@ -782,31 +769,16 @@ below macOS 14 (also when the version cannot be determined).
 Every Mach-O slice in the complete app and helper is still inspected;
 missing deployment metadata or non-macOS platforms fail the package build.
 The build reports the highest bundled requirement separately from this
-installer policy. In the 1.0.0 ARM build, the PySide6/Shiboken libraries
-declare macOS **26.0**, the app executable and Python runtime 15.0 and the
-Qt frameworks 14.4. The lower package gate is an explicitly accepted
-compatibility workaround, not a claim that these binaries support macOS 14/15.
-Finder therefore shows two different minimums: `14.0` for `swiftGuard.app`
-(its `LSMinimumSystemVersion`) and 15.0 for `Contents/MacOS/swiftGuard`
-(the compiler target in its load commands). This is expected, not a
-packaging error.
-The app's native compiler target remains unchanged: an executable or library deployment target
-can prevent launch before Python can log anything. In particular, permitting
-installation on macOS 14 does not lower the executable's macOS 15 target.
-The app's explicit Nuitka minimum-version option and final
-`LSMinimumSystemVersion` are both `14.0`, matching the installer policy
-and helper metadata. The helper is also compiled with
-`MACOSX_DEPLOYMENT_TARGET=14.0`. These settings deliberately do not lower or
-patch the existing Python/PySide/Qt binaries: the app compiler derives its
-native target from Python. Finder's minimum-version label is not proof of
-runtime compatibility. On macOS 15.8.1 the 1.0.0 build launches despite
-its 26.0 libraries; launch on macOS 14 is untested. There, a bundled
-library may require a system symbol that does not exist yet, and the app
-can then fail before the startup version warning is logged.
-Libraries and their signatures are not patched. The inert compiled build
-check succeeded on macOS 15.8.1, but GUI, multimedia and other runtime paths
-still need validation there; installation eligibility does not establish
-complete runtime compatibility.
+installer policy. The app's declared bundle minimum and installer gate are
+`14.0`, but Python, PySide and Qt executables or libraries can require newer
+macOS symbols. The package does not lower or patch their deployment targets,
+so a library may prevent startup before the version warning can be logged.
+Finder's bundle minimum is not proof of runtime compatibility. The app's
+explicit Nuitka minimum-version option and final `LSMinimumSystemVersion`
+are both `14.0`, matching the installer policy; the helper is also compiled
+with `MACOSX_DEPLOYMENT_TARGET=14.0`. GUI, multimedia and other runtime paths
+must be validated on supported macOS versions; installation eligibility alone
+does not establish compatibility.
 `minimum_system_version(release: Path) -> str` exposes the same inspection
 for build-side metadata consumers.
 
@@ -869,8 +841,7 @@ Older trust schemas fail closed until an administrator authorizes a reinstall;
 
 All artifacts are validated before the helper is stopped. The installer keeps
 the existing `launchd` deployment and `KeepAlive=false`; it does not migrate
-to SMAppService. A local inert ad-hoc SMAppService compatibility probe worked,
-but that is not a guarantee of universal approval or attribution.
+to SMAppService.
 The daemon plist includes `AssociatedBundleIdentifiers` pointing to
 `dev.lennolium.swiftguard` as descriptive association metadata, not
 authentication. Ad-hoc signing has no Apple Team ID, so macOS UI attribution
