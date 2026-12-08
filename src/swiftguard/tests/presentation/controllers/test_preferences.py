@@ -42,6 +42,7 @@ from presentation.pages.settings import email_fields, smtp_text_fields
 from presentation.pages.shredding import permissions_received, save_selection
 from presentation.window import SwiftGuardWindow
 from tests.core.storage.test_settings import MemoryPasswords
+from tests.support.timing import advance_countdown
 
 
 class PreferenceInterfaceTests(unittest.TestCase):
@@ -382,6 +383,196 @@ class PreferenceInterfaceTests(unittest.TestCase):
         tether.click()
         self.assertEqual(self.authentication_request.call_count, count)
         self.assertNotIn(device.name, window.model.dead_man_switches)
+
+    def test_event_approval_requires_current_authorization(self) -> None:
+        """
+        Guard history approval, revocation and stale event selections.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        device = Device(
+            "Fixture device",
+            "USB",
+            "",
+            True,
+            DeviceIdentity(
+                "USB",
+                (
+                    ("name", "Fixture device"),
+                    ("vendor_id", "1234"),
+                    ("product_id", "5678"),
+                    ("serial_num", "fixture"),
+                    ("manufacturer", "Fixture"),
+                    ("location", "test-port"),
+                ),
+            ),
+        )
+        window.model.devices[device.name] = device
+        window.model.set_dead_man_switch(device.name, True)
+        window.model.add_event("Fixture", "", "USB", device=device.name)
+        event = window.model.events[-1]
+        window.expanded_event = event
+        window.toggle_event_trust()
+        self.assertNotIn(device.name, window.model.trusted)
+        self.assertIn(device.name, window.model.dead_man_switches)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertNotIn(device.name, window.model.trusted)
+        self.assertIn(device.name, window.model.dead_man_switches)
+
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertIn(device.name, window.model.trusted)
+        self.assertNotIn(device.name, window.model.dead_man_switches)
+        self.assertTrue(self.store.preferences.approvals)
+        window.preferences.revoke_critical_access()
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.expanded_event = None
+        with self.assertLogs("presentation.views.history", "WARNING"):
+            window.preferences.authentication.completed.emit(token, True)
+        self.assertIn(device.name, window.model.trusted)
+
+        window.preferences.revoke_critical_access()
+        window.expanded_event = event
+        window.toggle_event_trust()
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertNotIn(device.name, window.model.trusted)
+
+    def test_smtp_changes_require_current_authorization(self) -> None:
+        """
+        Guard every SMTP field and restore denied or stale edits.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        writer = window.preferences.writer
+        previous = dict(writer.preferences.smtp)
+        for name, field in smtp_text_fields(window).items():
+            with self.subTest(field=name):
+                requested = "1234" if name == "smtp_port" else "fixture"
+                field.setText(requested)
+                self.assertEqual(email_fields(window), previous)
+                self.assertEqual(writer.preferences.smtp, previous)
+                token = self.authentication_request.call_args.args[0]
+                window.preferences.authentication.completed.emit(token, False)
+                self.assertEqual(writer.preferences.smtp, previous)
+        window.smtp_security.setCurrentIndex(
+            window.smtp_security.findData("TLS")
+        )
+        self.assertEqual(email_fields(window), previous)
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(writer.preferences.smtp["smtp_security"], "TLS")
+        self.assertEqual(writer.preferences.smtp["smtp_port"], "465")
+        self.assertEqual(email_fields(window), writer.preferences.smtp)
+        window.smtp_password.setText("fixture-secret")
+        self.assertEqual(
+            writer.preferences.smtp["smtp_password"], "fixture-secret"
+        )
+        self.assertTrue(writer.flush())
+        self.assertEqual(self.store.preferences.smtp, writer.preferences.smtp)
+
+        window.preferences.revoke_critical_access()
+        window.email_recipients.setText("later@example.com")
+        token = self.authentication_request.call_args.args[0]
+        window.model.save_rule(grace_seconds=5)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(writer.preferences.smtp["email_recipients"], "")
+        self.assertEqual(window.email_recipients.text(), "")
+
+    def test_history_and_smtp_edits_blocked_during_incident(self) -> None:
+        """
+        Block protected edits throughout an active incident.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            armed=True,
+            setup_completed=True,
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            ),
+        )
+        window = self.window()
+        window.model.save_rule(grace_seconds=120)
+        window.model.simulate("usb")
+        event = window.model.events[-1]
+        self.assertTrue(window.model.alarm)
+        window.expanded_event = event
+        previous_trusted = set(window.model.trusted)
+        previous_smtp = dict(window.preferences.writer.preferences.smtp)
+        self.authentication_request.reset_mock()
+        with self.assertLogs(
+            "presentation.controllers.preferences", "WARNING"
+        ):
+            window.toggle_event_trust()
+            window.smtp_host.setText("blocked.example.com")
+        self.authentication_request.assert_not_called()
+        self.assertEqual(window.model.trusted, previous_trusted)
+        self.assertEqual(
+            window.preferences.writer.preferences.smtp, previous_smtp
+        )
+        self.assertEqual(email_fields(window), previous_smtp)
+        advance_countdown(window.model, 120)
+        self.assertEqual(window.model.outcome, "critical")
+        window.expanded_event = event
+        with self.assertLogs(
+            "presentation.controllers.preferences", "WARNING"
+        ):
+            window.toggle_event_trust()
+            window.smtp_host.setText("blocked.example.com")
+        self.authentication_request.assert_not_called()
+        self.assertEqual(window.model.trusted, previous_trusted)
+        self.assertEqual(email_fields(window), previous_smtp)
+
+    def test_smtp_pending_edit_is_rejected_if_incident_starts(self) -> None:
+        """
+        Do not accept a late SMTP authorization after an incident.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            armed=True,
+            setup_completed=True,
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            ),
+        )
+        window = self.window()
+        window.model.save_rule(grace_seconds=120)
+        window.smtp_host.setText("pending.example.com")
+        token = self.authentication_request.call_args.args[0]
+        self.assertEqual(window.smtp_host.text(), "")
+        window.model.simulate("usb")
+        self.assertTrue(window.model.alarm)
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(window.smtp_host.text(), "")
+        self.assertEqual(
+            window.preferences.writer.preferences.smtp["smtp_host"], ""
+        )
+        self.assertEqual(self.store.preferences.smtp["smtp_host"], "")
 
     def test_critical_access_has_fixed_sleep_inclusive_deadline(self) -> None:
         """

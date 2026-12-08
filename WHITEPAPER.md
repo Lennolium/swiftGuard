@@ -459,8 +459,9 @@ remain outside this timer's guarantees.
 Opening/exiting and incident defusal have separate authentication settings; both are off on a fresh setup. The defusal setting also requires authentication to pause protection or disable sensor monitoring. Enabling sensors requires no authentication. Each challenge uses a new macOS `LAContext`. The Touch ID option allows system password fallback; with biometrics off, the app requests a passcode-bound check. An error, cancellation, result for another challenge or success after expiry cannot defuse the incident. The app never receives the password or biometric data. UI authentication does not prevent OS-level process termination.
 
 A separate, opt-in critical-settings policy authenticates access to response
-actions, email/webcam selection, countdown timing and audio, shredding and
-force-close switches, and device approvals or dead-man switches. Opening the
+actions, email/webcam selection, SMTP settings, countdown timing and audio,
+shredding and force-close switches, and device approvals or dead-man switches.
+Approvals from event history use the same policy as the devices page. Opening the
 file/folder selection panel requires the same authorization, not a challenge
 for every edit inside it. Controls return to their saved values while the
 challenge is pending. Denial, shutdown or changed configuration, device state

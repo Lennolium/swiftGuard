@@ -217,15 +217,7 @@ class PreferencesController(QObject):
                         -1 if volume is None else volume
                     )
                 )
-            for name, field in smtp_text_fields(window).items():
-                with QSignalBlocker(field):
-                    field.setText(preferences.smtp[name])
-            with QSignalBlocker(window.smtp_security):
-                window.smtp_security.setCurrentIndex(
-                    window.smtp_security.findData(
-                        preferences.smtp["smtp_security"]
-                    )
-                )
+            self._restore_smtp(preferences.smtp)
             if appearance:
                 mode = normalize_appearance(preferences.appearance)
                 index = window.appearance.findData(mode)
@@ -246,7 +238,7 @@ class PreferencesController(QObject):
 
     def smtp_changed(self, *_: object) -> None:
         """
-        Snapshot related SMTP controls without exposing their contents.
+        Authorize SMTP edits without exposing their contents.
 
         :param _: Ignored Qt change signal arguments.
         :type _: tuple[object, ...]
@@ -256,7 +248,47 @@ class PreferencesController(QObject):
 
         if self.loading:
             return
-        self.writer.edit(smtp=email_fields(self.window))
+        requested = email_fields(self.window)
+        if requested == self.writer.preferences.smtp:
+            return
+        self.request_critical_change(
+            lambda: self._apply_smtp(requested),
+            lambda: self._restore_smtp(self.writer.preferences.smtp),
+        )
+
+    def _restore_smtp(self, values: dict[str, str]) -> None:
+        """
+        Restore SMTP controls without emitting edits.
+
+        :param values: Accepted SMTP values.
+        :type values: dict[str, str]
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window
+        for name, field in smtp_text_fields(window).items():
+            with QSignalBlocker(field):
+                field.setText(values[name])
+        with QSignalBlocker(window.smtp_security):
+            window.smtp_security.setCurrentIndex(
+                window.smtp_security.findData(values["smtp_security"])
+            )
+        window.refresh_email_configuration()
+
+    def _apply_smtp(self, values: dict[str, str]) -> None:
+        """
+        Apply an authorized SMTP snapshot and synchronize its controls.
+
+        :param values: Authorized SMTP values.
+        :type values: dict[str, str]
+        :return: None.
+        :rtype: None
+        """
+
+        self.writer.edit(smtp=values)
+        if email_fields(self.window) != self.writer.preferences.smtp:
+            self._restore_smtp(self.writer.preferences.smtp)
 
     def countdown_volume_changed(self, _index: int) -> None:
         """

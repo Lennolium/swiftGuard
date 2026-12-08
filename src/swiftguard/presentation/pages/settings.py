@@ -19,7 +19,7 @@ __status__ = "Development"
 # Imports.
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QApplication,
@@ -872,13 +872,14 @@ def smtp_security_changed(window: SwiftGuardWindow, _: int) -> None:
     """
 
     if window.smtp_port.text() in ("587", "465", "25"):
-        window.smtp_port.setText(
-            {
-                "TLS": "465",
-                "STARTTLS": "587",
-                QT_TRANSLATE_NOOP("swiftGuard", "No encryption"): "25",
-            }[window.smtp_security.currentData()]
-        )
+        with QSignalBlocker(window.smtp_port):
+            window.smtp_port.setText(
+                {
+                    "TLS": "465",
+                    "STARTTLS": "587",
+                    QT_TRANSLATE_NOOP("swiftGuard", "No encryption"): "25",
+                }[window.smtp_security.currentData()]
+            )
     window.refresh_email_configuration()
 
 
