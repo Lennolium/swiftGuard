@@ -249,9 +249,19 @@ class PreferencesController(QObject):
         if self.loading:
             return
         requested = email_fields(self.window)
+        sender = self.sender()
+        if sender is self.window.smtp_security and requested["smtp_port"] in (
+            "587",
+            "465",
+            "25",
+        ):
+            requested["smtp_port"] = {
+                "TLS": "465",
+                "STARTTLS": "587",
+                "No encryption": "25",
+            }[requested["smtp_security"]]
         if requested == self.writer.preferences.smtp:
             return
-        sender = self.sender()
         field = sender if isinstance(sender, QLineEdit) else None
         cursor = field.cursorPosition() if field is not None else 0
         selection = (

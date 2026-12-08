@@ -605,6 +605,42 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(window.preferences.writer.preferences.smtp, smtp)
         self.assertFalse(window.preferences.writer.pending)
 
+    def test_denied_smtp_encryption_keeps_port_undo_history(self) -> None:
+        """
+        Do not change the port or its undo history before authorization.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        window.smtp_host.setText("fixture")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        port = window.smtp_port
+        port.selectAll()
+        port.insert("25")
+        self.assertEqual(port.text(), "25")
+        self.assertTrue(port.isUndoAvailable())
+        window.preferences.revoke_critical_access()
+        window.smtp_security.setCurrentIndex(
+            window.smtp_security.findData("TLS")
+        )
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, False)
+        self.assertEqual(port.text(), "25")
+        self.assertTrue(port.isUndoAvailable())
+        port.undo()
+        self.assertEqual(port.text(), "25")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(port.text(), "587")
+
     def test_smtp_changes_require_current_authorization(self) -> None:
         """
         Guard every SMTP field and restore denied or stale edits.
