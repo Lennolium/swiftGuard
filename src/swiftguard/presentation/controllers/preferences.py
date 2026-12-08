@@ -215,22 +215,38 @@ class PreferencesController(QObject):
             self._sync_smtp_access()
         if not watched.isReadOnly():
             return super().eventFilter(watched, event)
-        if kind == QEvent.Type.ContextMenu and isinstance(
+        if self._handle_locked_smtp_event(watched, event):
+            return True
+        return super().eventFilter(watched, event)
+
+    def _handle_locked_smtp_event(
+        self, field: QLineEdit, event: QEvent
+    ) -> bool:
+        """
+        Handle editing attempts without changing a locked field.
+
+        :param field: SMTP text field.
+        :type field: QLineEdit
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the event was consumed.
+        :rtype: bool
+        """
+
+        if event.type() == QEvent.Type.ContextMenu and isinstance(
             event, QContextMenuEvent
         ):
-            self._smtp_context_menu(watched, event)
+            self._smtp_context_menu(field, event)
             return True
         editing_event = self._smtp_editing_event(event)
         middle_click = (
-            kind == QEvent.Type.MouseButtonPress
+            event.type() == QEvent.Type.MouseButtonPress
             and isinstance(event, QMouseEvent)
             and event.button() == Qt.MouseButton.MiddleButton
         )
         if editing_event or middle_click:
             self.request_critical_change(lambda: None, lambda: None)
-        if editing_event or middle_click:
-            return True
-        return super().eventFilter(watched, event)
+        return editing_event or middle_click
 
     def _smtp_context_menu(
         self, field: QLineEdit, event: QContextMenuEvent
