@@ -25,7 +25,12 @@ from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSignalBlocker, Qt
-from PySide6.QtGui import QHideEvent, QMouseEvent
+from PySide6.QtGui import (
+    QFocusEvent,
+    QHideEvent,
+    QInputMethodEvent,
+    QMouseEvent,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -533,6 +538,9 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.assertEqual(field.text(), "abcd")
         token = self.authentication_request.call_args.args[0]
         window.preferences.authentication.completed.emit(token, True)
+        self.assertEqual(field.text(), "abcd")
+        self.assertEqual(field.cursorPosition(), 2)
+        QTest.keyClicks(field, "X")
         self.assertEqual(field.text(), "abXcd")
         self.assertEqual(field.cursorPosition(), 3)
         QTest.keyClicks(field, "Y")
@@ -562,9 +570,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         QTest.keyClicks(host, "X")
         token = self.authentication_request.call_args.args[0]
         window.preferences.authentication.completed.emit(token, True)
+        QTest.keyClicks(host, "X")
         self.assertEqual(host.text(), "abXcd")
         host.undo()
         self.assertEqual(host.text(), "abcd")
+        self.assertTrue(host.isRedoAvailable())
         self.assertEqual(
             window.preferences.writer.preferences.smtp["smtp_host"], "abcd"
         )
@@ -577,11 +587,18 @@ class PreferenceInterfaceTests(unittest.TestCase):
         token = self.authentication_request.call_args.args[0]
         window.preferences.authentication.completed.emit(token, False)
         self.assertEqual(host.text(), "abcd")
+        self.assertTrue(host.isReadOnly())
+        QTest.keyClicks(host, "Z")
+        token = self.authentication_request.call_args.args[0]
+        window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(host.isRedoAvailable())
         self.assertTrue(window.email_sender.isUndoAvailable())
+        host.redo()
+        self.assertEqual(host.text(), "abXcd")
         window.email_sender.undo()
-        self.assertEqual(window.email_sender.text(), "x")
+        self.assertEqual(window.email_sender.text(), "")
         self.assertEqual(
-            window.preferences.writer.preferences.smtp["email_sender"], "x"
+            window.preferences.writer.preferences.smtp["email_sender"], ""
         )
 
     def test_smtp_initial_restore_does_not_create_undo_edits(self) -> None:
@@ -604,6 +621,62 @@ class PreferenceInterfaceTests(unittest.TestCase):
             field.undo()
         self.assertEqual(window.preferences.writer.preferences.smtp, smtp)
         self.assertFalse(window.preferences.writer.pending)
+
+    def test_smtp_pre_edit_access_expiry_and_input_method(self) -> None:
+        """
+        Lock mail fields before input and reject stale access results.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.store.update(
+            preferences=replace(
+                self.store.preferences, require_critical_auth=True
+            )
+        )
+        window = self.window()
+        fields = smtp_text_fields(window)
+        for field in fields.values():
+            self.authentication_request.reset_mock()
+            QApplication.sendEvent(
+                field,
+                QFocusEvent(
+                    QEvent.Type.FocusIn, Qt.FocusReason.TabFocusReason
+                ),
+            )
+            token = self.authentication_request.call_args.args[0]
+            self.assertTrue(field.isReadOnly())
+            window.preferences.authentication.completed.emit(token, False)
+            self.assertTrue(field.isReadOnly())
+
+        host = window.smtp_host
+        with patch(
+            "presentation.controllers.preferences.continuous_monotonic",
+            return_value=1000.0,
+        ) as clock:
+            QTest.keyClicks(host, "a")
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token + 1, True)
+            self.assertTrue(host.isReadOnly())
+            window.preferences.authentication.completed.emit(token, True)
+            QTest.keyClicks(host, "a")
+            host.undo()
+            self.assertTrue(host.isRedoAvailable())
+            clock.return_value = 1120.0
+            event = QInputMethodEvent()
+            event.setCommitString("b")
+            QApplication.sendEvent(host, event)
+            self.assertEqual(host.text(), "")
+            self.assertTrue(host.isReadOnly())
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token, False)
+            QTest.keyClicks(host, "b")
+            token = self.authentication_request.call_args.args[0]
+            window.preferences.authentication.completed.emit(token, True)
+            self.assertTrue(host.isRedoAvailable())
+            host.redo()
+            self.assertEqual(host.text(), "a")
 
     def test_denied_smtp_encryption_keeps_port_undo_history(self) -> None:
         """
@@ -634,11 +707,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         token = self.authentication_request.call_args.args[0]
         window.preferences.authentication.completed.emit(token, False)
         self.assertEqual(port.text(), "25")
-        self.assertTrue(port.isUndoAvailable())
-        port.undo()
-        self.assertEqual(port.text(), "25")
+        QTest.keyClicks(port, "1")
         token = self.authentication_request.call_args.args[0]
         window.preferences.authentication.completed.emit(token, True)
+        self.assertTrue(port.isUndoAvailable())
+        port.undo()
         self.assertEqual(port.text(), "587")
 
     def test_smtp_changes_require_current_authorization(self) -> None:

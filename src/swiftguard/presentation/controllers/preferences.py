@@ -21,7 +21,8 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QApplication, QLineEdit
 
 from core.platform.authentication import AuthenticationService
@@ -130,7 +131,9 @@ class PreferencesController(QObject):
             self.restore(appearance=False)
         for field in smtp_text_fields(window).values():
             field.textChanged.connect(self.smtp_changed)
+            field.installEventFilter(self)
         window.smtp_security.currentIndexChanged.connect(self.smtp_changed)
+        self._sync_smtp_access()
         window.require_defuse_auth.toggled.connect(self.authentication_changed)
         window.require_access_auth.toggled.connect(self.authentication_changed)
         window.require_critical_auth.toggled.connect(
@@ -180,6 +183,97 @@ class PreferencesController(QObject):
             )
         window.session.hotkeys.changed.connect(self.refresh_hotkeys)
         self.refresh_hotkeys()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """
+        Request access before editing a protected SMTP text field.
+
+        :param watched: Object receiving the event.
+        :type watched: QObject
+        :param event: Incoming Qt event.
+        :type event: QEvent
+        :return: Whether the event was consumed.
+        :rtype: bool
+        """
+
+        if not isinstance(watched, QLineEdit) or self.loading:
+            return super().eventFilter(watched, event)
+        kind = event.type()
+        if kind in (
+            QEvent.Type.FocusIn,
+            QEvent.Type.KeyPress,
+            QEvent.Type.InputMethod,
+            QEvent.Type.Drop,
+            QEvent.Type.ContextMenu,
+            QEvent.Type.MouseButtonPress,
+        ):
+            self._sync_smtp_access()
+        if not watched.isReadOnly():
+            return super().eventFilter(watched, event)
+        focus = (
+            isinstance(event, QFocusEvent)
+            and kind == QEvent.Type.FocusIn
+            and event.reason()
+            in (
+                Qt.FocusReason.MouseFocusReason,
+                Qt.FocusReason.TabFocusReason,
+                Qt.FocusReason.BacktabFocusReason,
+                Qt.FocusReason.ShortcutFocusReason,
+            )
+        )
+        editing_key = (
+            isinstance(event, QKeyEvent)
+            and kind == QEvent.Type.KeyPress
+            and (
+                bool(event.text() and event.text().isprintable())
+                or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+                or any(
+                    event.matches(shortcut)
+                    for shortcut in (
+                        QKeySequence.StandardKey.Cut,
+                        QKeySequence.StandardKey.Paste,
+                        QKeySequence.StandardKey.Undo,
+                        QKeySequence.StandardKey.Redo,
+                    )
+                )
+            )
+        )
+        editing_event = kind in (
+            QEvent.Type.InputMethod,
+            QEvent.Type.Drop,
+            QEvent.Type.ContextMenu,
+        )
+        if (
+            focus
+            or editing_key
+            or editing_event
+            or kind == QEvent.Type.MouseButtonPress
+        ):
+            self.request_critical_change(lambda: None, lambda: None)
+        if editing_key or editing_event:
+            return True
+        return super().eventFilter(watched, event)
+
+    def _sync_smtp_access(self) -> None:
+        """
+        Lock SMTP text controls unless critical edits are authorized.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.window.model
+        locked = self.critical_authentication_required() and (
+            self._critical_grant
+            != (model._touch_id_allowed(), model.incidents.current)
+            or continuous_monotonic() >= self._critical_deadline
+            or self._critical_incident_blocks_edits()
+            or model.incidents.authentication_pending
+            or bool(model.configuration_error)
+            or model._closed
+        )
+        for field in smtp_text_fields(self.window).values():
+            field.setReadOnly(locked)
 
     def restore(self, *, appearance: bool = True) -> None:
         """
@@ -288,7 +382,7 @@ class PreferencesController(QObject):
         for name, field in smtp_text_fields(window).items():
             if field.text() != values[name]:
                 with QSignalBlocker(field):
-                    if self.loading:
+                    if self.loading or field.isReadOnly():
                         field.setText(values[name])
                     else:
                         field.selectAll()
@@ -512,6 +606,7 @@ class PreferencesController(QObject):
 
         if self._critical_grant is not None:
             self.critical_changes_allowed()
+        self._sync_smtp_access()
 
     def revoke_critical_access(self, *, cancel_pending: bool = False) -> None:
         """
@@ -528,6 +623,7 @@ class PreferencesController(QObject):
         self._critical_deadline = 0.0
         self._critical_grant = None
         self._critical_timer.stop()
+        self._sync_smtp_access()
         if cancel_pending and self._critical_edit is not None:
             self._authentication_serial += 1
             self._critical_edit = None
@@ -775,6 +871,7 @@ class PreferencesController(QObject):
                     continuous_monotonic() + self.CRITICAL_ACCESS_SECONDS
                 )
                 self._critical_timer.start(self.CRITICAL_ACCESS_SECONDS * 1000)
+                self._sync_smtp_access()
                 apply()
             else:
                 logging.getLogger(__name__).warning(

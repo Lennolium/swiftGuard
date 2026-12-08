@@ -463,8 +463,10 @@ actions, email/webcam selection, SMTP settings, countdown timing and audio,
 shredding and force-close switches, and device approvals or dead-man switches.
 Approvals from event history use the same policy as the devices page. Opening the
 file/folder selection panel requires the same authorization, not a challenge
-for every edit inside it. Controls return to their saved values while the
-challenge is pending. Denial, shutdown or changed configuration, device state
+for every edit inside it. SMTP text fields remain read-only until authorization
+succeeds; an input that triggers a renewed challenge must be repeated afterward.
+Other controls return to their saved values while the challenge is pending.
+Denial, shutdown or changed configuration, device state
 or incident state invalidates the pending edit. Success grants a fixed
 two-minute settings session measured with the sleep-inclusive monotonic clock;
 further edits do not extend it. Hiding the main window, leaving the application
