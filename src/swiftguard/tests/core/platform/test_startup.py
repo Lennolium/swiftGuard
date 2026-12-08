@@ -19,6 +19,7 @@ __date__ = "2026-12-04"
 __status__ = "Development"
 
 # Imports.
+import gc
 import stat
 import subprocess
 import sys
@@ -26,7 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar, cast
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from PySide6.QtCore import QByteArray, QLockFile, QObject, QProcess, Signal
 from PySide6.QtTest import QSignalSpy
@@ -444,7 +445,10 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(process.started_with, ("fixture", ["isactive"]))
         with patch("core.platform.startup.retire_process") as retire:
             check.timeout()
-            retire.assert_called_once_with(process)
+            gc.collect()
+            check.timeout()
+            # Older Qt fixtures can retire during garbage collection.
+            self.assertEqual(retire.call_args_list.count(call(process)), 1)
 
     def test_filevault_uses_read_only_command_and_parses_status(
         self,
