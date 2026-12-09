@@ -645,7 +645,9 @@ fields do not accept JSON booleans. The client checks the root-owned socket ance
 socket properties and server UID. The helper checks kernel peer credentials
 and matches the service's verified user identity. In production, the app also
 authenticates the pinned helper, and the helper verifies the pinned app and
-signed requests. This is a local Unix socket, not TCP or an encrypted
+signed requests. The helper repeats the full app verification for every
+connection and request within an eight-second budget; an expired check is
+denied, never skipped. This is a local Unix socket, not TCP or an encrypted
 transport. An authenticated socket can be delegated; root and a malicious
 administrator are outside this boundary. In development, other processes
 trusted by the same-user identity are also outside it.

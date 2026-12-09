@@ -24,6 +24,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from importlib.metadata import Distribution, distribution
 from pathlib import Path
+from time import monotonic
 from urllib.parse import quote
 
 from packaging.requirements import Requirement
@@ -37,6 +38,10 @@ from scripts.scanner_reports import (
     json_object,
     json_string,
 )
+
+# Half of the helper's peer verification budget; the helper repeats this
+# nested signature check for every connection and request.
+PEER_VERIFICATION_LIMIT_SECONDS = 4.0
 
 
 def _local_link(
@@ -426,14 +431,23 @@ def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
     :type helper: pathlib.Path
     :return: Verified application entitlements.
     :rtype: dict[str, bool]
-    :raises RuntimeError: The entitlements or signature flags fail.
+    :raises RuntimeError: The entitlements or signature flags fail, or
+        nested verification is too slow for the helper's peer budget.
     """
 
+    started = monotonic()
     run(
         ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
         bundle.parent,
         quiet=True,
     )
+    elapsed = monotonic() - started
+    print(f"Nested signature verification took {elapsed:.2f} s")
+    if elapsed > PEER_VERIFICATION_LIMIT_SECONDS:
+        raise RuntimeError(
+            f"Nested signature verification took {elapsed:.2f} s; the "
+            f"helper peer budget allows {PEER_VERIFICATION_LIMIT_SECONDS} s"
+        )
     run(
         ["/usr/bin/codesign", "--verify", "--strict", str(helper)],
         helper.parent,

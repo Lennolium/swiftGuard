@@ -5,7 +5,7 @@ use crate::{Error, Result};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub(crate) const LOCAL_PEERTOKEN: libc::c_int = 0x006;
 
@@ -103,7 +103,7 @@ pub(crate) fn authorize_with_stop(
     stop: &AtomicBool,
 ) -> Result<Peer> {
     let verification = crate::filesystem::Verification {
-        deadline: Instant::now() + Duration::from_secs(3),
+        deadline: Instant::now() + crate::filesystem::VERIFICATION_BUDGET,
         stop,
     };
     let peer = peer(stream).map_err(|error| error.context("peer_credentials"))?;
@@ -958,7 +958,7 @@ int main(int argc, char **argv) {
                         .err()
                         .unwrap()
                         .phase(),
-                    Some("peer_verification_deadline")
+                    Some("verification_stopped")
                 );
                 let mut wrong_uid = policy.clone();
                 wrong_uid.uid += 1;
@@ -996,7 +996,7 @@ int main(int argc, char **argv) {
                         .err()
                         .unwrap()
                         .phase(),
-                    Some("peer_code")
+                    Some("verification_stopped")
                 );
                 let result = validate_runtime(token);
                 let validation_stop = std::sync::atomic::AtomicBool::new(false);

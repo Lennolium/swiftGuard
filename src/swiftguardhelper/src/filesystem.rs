@@ -19,6 +19,14 @@ use std::time::{Duration, Instant};
 mod quarantine;
 use quarantine::Quarantine;
 
+/// Budget for one installation or peer identity verification.
+///
+/// Each check walks the whole app tree and validates every nested signature;
+/// the margin absorbs cold caches and incident load.
+pub(crate) const VERIFICATION_BUDGET: Duration = Duration::from_secs(8);
+// The app allows ten seconds for each identity-checked challenge and request.
+const _: () = assert!(VERIFICATION_BUDGET.as_secs() < 10);
+
 /// Bound filesystem verification to a deadline and service stop signal.
 pub(crate) struct Verification<'a> {
     pub(crate) deadline: Instant,
@@ -28,8 +36,11 @@ pub(crate) struct Verification<'a> {
 impl Verification<'_> {
     /// Fail closed when verification is cancelled or expires.
     pub(crate) fn check(&self) -> Result<()> {
-        if self.stop.load(Ordering::Acquire) || Instant::now() >= self.deadline {
-            return Err(Error::Denied);
+        if self.stop.load(Ordering::Acquire) {
+            return Err(Error::Denied.context("verification_stopped"));
+        }
+        if Instant::now() >= self.deadline {
+            return Err(Error::Denied.context("verification_deadline"));
         }
         Ok(())
     }
@@ -300,7 +311,7 @@ pub fn immutable_installation(path: &Path) -> Result<()> {
     immutable_installation_checked(
         path,
         &Verification {
-            deadline: Instant::now() + Duration::from_secs(3),
+            deadline: Instant::now() + VERIFICATION_BUDGET,
             stop: &stop,
         },
     )
@@ -1458,12 +1469,20 @@ mod tests {
         };
         assert!(names_checked(&file, 100, Some(&expired)).is_err());
         assert!(immutable_installation_checked(directory.path(), &expired).is_err());
+        assert_eq!(
+            expired.check().unwrap_err().phase(),
+            Some("verification_deadline")
+        );
         stop.store(true, Ordering::Release);
         let cancelled = Verification {
             deadline: Instant::now() + Duration::from_secs(30),
             stop: &stop,
         };
         assert!(names_checked(&file, 100, Some(&cancelled)).is_err());
+        assert_eq!(
+            cancelled.check().unwrap_err().phase(),
+            Some("verification_stopped")
+        );
     }
 
     /// The kernel-reported executable path identifies the running test binary.
@@ -1938,19 +1957,17 @@ mod tests {
                         deadline: Instant::now() + Duration::from_secs(30),
                         stop: &stop,
                     };
-                    assert!(matches!(
-                        no_write_acl(&file, Some(&cancelled)),
-                        Err(Error::Denied)
-                    ));
+                    let error = no_write_acl(&file, Some(&cancelled)).unwrap_err();
+                    assert_eq!(error.code(), "denied");
+                    assert_eq!(error.phase(), Some("verification_stopped"));
                     stop.store(false, Ordering::Release);
                     let expired = Verification {
                         deadline: Instant::now(),
                         stop: &stop,
                     };
-                    assert!(matches!(
-                        no_write_acl(&file, Some(&expired)),
-                        Err(Error::Denied)
-                    ));
+                    let error = no_write_acl(&file, Some(&expired)).unwrap_err();
+                    assert_eq!(error.code(), "denied");
+                    assert_eq!(error.phase(), Some("verification_deadline"));
                 } else {
                     assert!(matches!(result, Err(Error::Denied)), "{permission}");
                 }

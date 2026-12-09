@@ -45,6 +45,8 @@ PRIVACY_MAX_PROBES = 16
 HEALTH_REUSE_SECONDS = 600
 HEALTH_IDLE_SECONDS = 75
 HEALTH_MAX_PROBES = 16
+# Each request repeats the helper's eight-second peer verification.
+STATUS_TIMEOUT_SECONDS = 10
 
 _PERMISSION_FAILURES = {
     "denied",
@@ -883,7 +885,7 @@ class HelperService(QObject):
         try:
             await client.connect()
             health: HelperHealth = validated_health(
-                await client.request("STATUS", timeout=3)
+                await client.request("STATUS", timeout=STATUS_TIMEOUT_SECONDS)
             )
             LOGGER.info(
                 f"Helper authenticated for incident="
@@ -940,7 +942,9 @@ class HelperService(QObject):
                     client = self._factory()
                     await client.connect()
                     health = validated_health(
-                        await client.request("STATUS", timeout=3)
+                        await client.request(
+                            "STATUS", timeout=STATUS_TIMEOUT_SECONDS
+                        )
                     )
             if cancelled.is_set() or self._closed.is_set():
                 return "unknown", "uncertain"
@@ -1255,7 +1259,9 @@ class _HealthConnection:
         """
 
         if not self._version_checked.is_set():
-            validate_release(await client.request("VERSION", timeout=3))
+            validate_release(
+                await client.request("VERSION", timeout=STATUS_TIMEOUT_SECONDS)
+            )
         validate_release(response)
         health = validated_health(response)
         self._version_checked.set()

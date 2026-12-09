@@ -592,6 +592,14 @@ DYLD exceptions remain required. The app and helper have separate fixed profiles
 the helper additionally requires explicit restrict/library-validation flags and
 rejects all library-validation exceptions. Only the app has the narrowly
 approved exception below.
+The daemon repeats this full peer verification for each connection and each
+request, within an eight-second cooperative budget per check. Expiry and
+service stop are logged as `verification_deadline` and `verification_stopped`
+and fail closed. The app allows ten seconds for each identity-checked
+challenge and request. The launchd job uses `ProcessType` `Standard`:
+`Background` throttling slowed nested validation of the full bundle about
+2.7-fold and caused denials during incidents. The release audit fails when the
+app's nested `codesign` verification takes more than four seconds.
 The production profiles reject ad-hoc signatures and require the dedicated
 self-signed certificate profile. No Developer ID is required. This
 authenticates one locally approved build, **not a publisher**,

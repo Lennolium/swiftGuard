@@ -767,6 +767,38 @@ class ReleaseAuditTests(unittest.TestCase):
                     binary, bundle, helper, binary, "arm64", []
                 )
 
+    def test_slow_nested_verification_fails_the_release(self) -> None:
+        """
+        Reject bundles whose nested check exceeds the peer budget.
+
+        :return: None.
+        :rtype: None
+        """
+
+        limit = audit.PEER_VERIFICATION_LIMIT_SECONDS
+        bundle = Path("/release/Swift.app")
+        with (
+            patch.object(audit, "run") as run,
+            patch.object(audit, "monotonic", side_effect=[0.0, limit + 0.5]),
+            patch("builtins.print") as output,
+            self.assertRaisesRegex(RuntimeError, "helper peer budget"),
+        ):
+            audit._verify_release_signatures(bundle, Path("/release/helper"))
+        run.assert_called_once_with(
+            [
+                "/usr/bin/codesign",
+                "--verify",
+                "--deep",
+                "--strict",
+                str(bundle),
+            ],
+            bundle.parent,
+            quiet=True,
+        )
+        output.assert_called_once_with(
+            f"Nested signature verification took {limit + 0.5:.2f} s"
+        )
+
     def test_inspection_never_executes_artifacts_and_rejects_wrong_arch(
         self,
     ) -> None:

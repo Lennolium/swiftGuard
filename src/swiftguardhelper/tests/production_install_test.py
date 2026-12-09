@@ -178,7 +178,7 @@ class InstallerEntrypointTests(unittest.TestCase):
                 "ThrottleInterval": 10,
                 "ExitTimeOut": 40,
                 "Umask": 63,
-                "ProcessType": "Background",
+                "ProcessType": "Standard",
             },
         )
         self.assertEqual(
@@ -1093,6 +1093,8 @@ class ProductionInstallerTests(unittest.TestCase):
             value["ProgramArguments"], [str(installer.HELPER), "--serve"]
         )
         self.assertNotIn("Disabled", value)
+        # Background throttling pushed peer verification past its budget.
+        self.assertEqual(value["ProcessType"], "Standard")
         self.assertEqual(
             value["AssociatedBundleIdentifiers"], ["dev.lennolium.swiftguard"]
         )

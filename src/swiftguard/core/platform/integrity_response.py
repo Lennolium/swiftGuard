@@ -19,7 +19,11 @@ from uuid import uuid4
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
-from core.platform.helper import response_outcome, validated_health
+from core.platform.helper import (
+    STATUS_TIMEOUT_SECONDS,
+    response_outcome,
+    validated_health,
+)
 from core.platform.helper_client import (
     HelperClient,
     ProtocolError,
@@ -45,7 +49,9 @@ async def request_integrity_sleep() -> str:
     dispatched = False
     try:
         await client.connect()
-        health = validated_health(await client.request("STATUS", timeout=3))
+        health = validated_health(
+            await client.request("STATUS", timeout=STATUS_TIMEOUT_SECONDS)
+        )
         if not health.hibernate:
             LOGGER.error("Integrity sleep denied by helper policy")
             return "unavailable"
