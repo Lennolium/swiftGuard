@@ -410,6 +410,9 @@ model fixture and details.
 Hypothesis property tests run inside the unittest/coverage suite, using
 bounded generated protocol outcomes and countdown schedules with inert
 services and simulated incidents.
+Helper soak runs, `cargo-fuzz` targets and the in-app helper self-test are
+not part of the build or CI; see
+[helper soak, fuzz and self-test](DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test).
 After each architecture's package and checksum signature are verified, the
 builder updates the version badge in the English and German root READMEs. An
 ARM build also updates their uncompressed app-size badges; Intel builds leave

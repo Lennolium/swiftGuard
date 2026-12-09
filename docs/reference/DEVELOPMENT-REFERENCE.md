@@ -659,6 +659,50 @@ QT_QPA_PLATFORM=cocoa SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m uni
 QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m unittest discover -s tests -t . -q
 ```
 
+### Helper soak, fuzz and self-test
+
+These checks are manual. Neither CI nor the build runs them; the default
+suite only runs a short soak smoke test when `target/debug/swiftguardhelper`
+exists. Build the test server once from `src/swiftguardhelper` with
+`cargo build`, then run the soak script from `src/swiftguard`:
+
+```bash
+# Unprivileged test server in a new hidden home directory (default):
+.venv-python315/bin/python -m scripts.helper_soak --rounds 200 --seed 1
+# No pauses between rounds; repeat a failing run with its printed seed:
+.venv-python315/bin/python -m scripts.helper_soak --rounds 300 --min-interval 0 --max-interval 0 --seed 2
+# Installed development helper; canaries are really shredded:
+.venv-python315/bin/python -m scripts.helper_soak --development
+```
+
+`--rounds` accepts 1–1000 and intervals 0–60 seconds (defaults: 100 rounds,
+0.05–1.5 s). The script prints latency percentiles per phase, failure
+categories and server-side refusals, then `PASS` or `FAIL`; the exit status
+is nonzero on failure. Against the test server the largest burst fills all
+eight helper sockets and a ninth client must be refused. With `--development`
+at most six sockets are used. Power commands are never sent.
+
+The `cargo-fuzz` targets `frame`, `request`, `signed_request`,
+`worker_input` and `worker_report` cover the helper's parsers, not
+concurrency. Stable Rust needs `-s none`:
+
+```bash
+cargo install cargo-fuzz --locked
+cd ../swiftguardhelper/fuzz
+cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
+```
+
+`Done N runs` without a crash is a pass. A crash stops the run and saves the
+input under `fuzz/artifacts/`; replay it with
+`cargo fuzz run -s none <target> <artifact>`. `corpus/`, `artifacts/` and
+`target/` are git-ignored.
+
+Installed releases accept only the signed app, so they are checked with the
+in-app self-test: Option-click **Check** in Settings, confirm and
+authenticate. It runs 100 rounds with up to five concurrent health logins,
+keeps two of eight sockets free and stops on any incident or alarm. The
+result is recorded in the event log.
+
 Cocoa checks require macOS. Previews composite only app-owned widgets, never
 desktop contents. Tests call `capture_cluster` directly with an explicit target;
 no screenshot CLI argument is needed.

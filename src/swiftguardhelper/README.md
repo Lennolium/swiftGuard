@@ -446,6 +446,12 @@ cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
 # Other targets: request, signed_request, worker_input, worker_report
 ```
 
+`Done N runs` without a crash is a pass; a crash stops the run and saves the
+input under `fuzz/artifacts/`. Neither CI nor the build runs the soak or fuzz
+checks; see the
+[development reference](../../docs/reference/DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test)
+for options and result interpretation.
+
 ### Test coverage
 
 Install the coverage runner once (development tooling only):
