@@ -1227,6 +1227,22 @@ or power actions. During an update, protection may be temporarily unavailable.
 Use disposable data for development. The launchd registration, local socket
 and persistent replay journal remain separate from application settings.
 
+The installed helper can be checked repeatedly with a **helper self-test**
+(Option-click **Check** in Settings). Every run requires Touch ID or the
+password, even when critical-settings authentication is off. It is refused
+during incidents, alarms, maintenance and configuration errors, and any alarm
+cancels it before the response is dispatched. It runs at most 100 rounds of
+fresh authenticated login, STATUS (every fourth round alongside a concurrent
+health login), a permissions check and SHRED of one 4–64 KiB random canary that
+the app created with exclusive, owner-only permissions in a new hidden home
+directory. Success requires the helper's confirmed reply and the canary's
+absence on disk. Power commands are never sent, and the test stops when the
+journal reports low capacity or after five consecutive failures. Each SHRED
+consumes one journal record. An alarm's own verified login and STATUS take
+longer than a canary SHRED, so the two cannot meaningfully contend for the
+helper's single action slot. The event log records only counts, failure
+categories and latency percentiles, never paths.
+
 ### Release, installation and maintenance
 
 The [installation guide](INSTALL.md) lists macOS 26 or newer as supported; the installer also admits macOS 14 and 15, without a compatibility guarantee. Install while logged in as the intended user: administrator consent grants installation rights, not helper access to every account on the machine.

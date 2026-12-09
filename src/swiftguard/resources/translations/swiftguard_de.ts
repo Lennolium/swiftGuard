@@ -3469,5 +3469,69 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <source>Could not open the reporting destination. Copy the report and contact swiftguard@lennolium.dev.</source>
         <translation>Das Meldeziel konnte nicht geöffnet werden. Kopiere den Bericht und kontaktiere swiftguard@lennolium.dev.</translation>
     </message>
+    <message>
+        <source>Check helper connection. Option-click runs a self-test.</source>
+        <translation>Helper-Verbindung prüfen. Mit Wahltaste-Klick startest du einen Selbsttest.</translation>
+    </message>
+    <message>
+        <source>Self-test running: {done} of {rounds} rounds</source>
+        <translation>Selbsttest läuft: {done} von {rounds} Runden</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stoppen</translation>
+    </message>
+    <message>
+        <source>Rounds</source>
+        <translation>Runden</translation>
+    </message>
+    <message>
+        <source>Failures</source>
+        <translation>Fehler</translation>
+    </message>
+    <message>
+        <source>The helper self-test needs a ready helper and no active incident.</source>
+        <translation>Der Helper-Selbsttest braucht einen bereiten Helper und darf nicht während eines Vorfalls laufen.</translation>
+    </message>
+    <message>
+        <source>Helper self-test</source>
+        <translation>Helper-Selbsttest</translation>
+    </message>
+    <message>
+        <source>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</source>
+        <translation>100 Runden Verbindungs-, Status- und Schredderprüfungen gegen den installierten Helper ausführen? swiftGuard erstellt und schreddert nur eigene Testdateien. Energieaktionen werden nie gesendet. Ein Alarm stoppt den Test sofort. Eine Authentifizierung ist erforderlich.</translation>
+    </message>
+    <message>
+        <source>Authenticate to run the helper self-test.</source>
+        <translation>Authentifiziere dich, um den Helper-Selbsttest auszuführen.</translation>
+    </message>
+    <message>
+        <source>The helper self-test could not start.</source>
+        <translation>Der Helper-Selbsttest konnte nicht starten.</translation>
+    </message>
+    <message>
+        <source>Passed</source>
+        <translation>Bestanden</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Abgebrochen</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>Helper self-test passed.</source>
+        <translation>Helper-Selbsttest bestanden.</translation>
+    </message>
+    <message>
+        <source>Helper self-test stopped early.</source>
+        <translation>Helper-Selbsttest vorzeitig beendet.</translation>
+    </message>
+    <message>
+        <source>Helper self-test failed. Details are in the event log.</source>
+        <translation>Helper-Selbsttest fehlgeschlagen. Details findest du im Ereignisprotokoll.</translation>
+    </message>
 </context>
 </TS>

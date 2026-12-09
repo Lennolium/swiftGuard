@@ -17,6 +17,7 @@ __status__ = "Development"
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 from time import perf_counter
@@ -33,6 +34,7 @@ from core.platform.helper_client import (
     UncertainOutcome,
     validate_release,
 )
+from core.platform.helper_stress import StressReport, run_stress
 from core.protection.incident import ResponseRequest
 from core.protection.responses import Reason, ResponseResult, Status
 
@@ -306,6 +308,9 @@ class HelperService(QObject):
     _result = Signal(int, object, object)
     _shred = Signal(int, object, object)
     _privacy = Signal(str)
+    self_test_progress = Signal(object)
+    self_test_finished = Signal(object)
+    _self_test = Signal(int, object, bool)
 
     def __init__(
         self,
@@ -346,6 +351,9 @@ class HelperService(QObject):
         self._privacy_thread: Thread | None = None
         self._callback: Callable[[Status, Reason], None] | None = None
         self._notification: tuple[str, Event] | None = None
+        self._self_test_serial = 0
+        self._self_test_cancel = Event()
+        self.self_test_running = False
         self._health.connect(
             self._receive_health, Qt.ConnectionType.QueuedConnection
         )
@@ -360,6 +368,9 @@ class HelperService(QObject):
         )
         self._privacy.connect(
             self._receive_privacy, Qt.ConnectionType.QueuedConnection
+        )
+        self._self_test.connect(
+            self._receive_self_test, Qt.ConnectionType.QueuedConnection
         )
 
     def check_privacy_access(self, callback: Callable[[str], None]) -> bool:
@@ -769,6 +780,7 @@ class HelperService(QObject):
 
         if self._closed.is_set():
             return
+        self.cancel_self_test()
         if request.incident.simulation and not request.live_test:
             completed("simulated", "simulation")
             return
@@ -1135,6 +1147,122 @@ class HelperService(QObject):
         finally:
             delivered.set()
 
+    def start_self_test(self, rounds: int, workspace: Path) -> bool:
+        """
+        Run authorized canary rounds; incident responses cancel them.
+
+        The worker never sends power commands. A response can collide
+        with at most one millisecond-long canary SHRED, because it
+        must first finish its own verified connect and STATUS.
+
+        :param rounds: Bounded number of rounds.
+        :type rounds: int
+        :param workspace: App-created canary directory.
+        :type workspace: pathlib.Path
+        :return: Whether the worker was started.
+        :rtype: bool
+        """
+
+        if (
+            self._closed.is_set()
+            or not self.enabled
+            or self._action_running
+            or self.self_test_running
+        ):
+            return False
+        self._self_test_serial += 1
+        serial = self._self_test_serial
+        cancelled = Event()
+        self._self_test_cancel = cancelled
+
+        def progress(report: StressReport) -> None:
+            """
+            Forward a running snapshot to the Qt thread.
+
+            :param report: Report updated after each round.
+            :type report: StressReport
+            :return: None.
+            :rtype: None
+            """
+
+            self._self_test.emit(serial, report, False)
+
+        def worker() -> None:
+            """
+            Report sanitized results, including worker failures.
+
+            :return: None.
+            :rtype: None
+            """
+
+            import asyncio
+
+            try:
+                report = asyncio.run(
+                    run_stress(
+                        self._factory,
+                        rounds,
+                        workspace=workspace,
+                        simulation=False,
+                        cancelled=cancelled,
+                        progress=progress,
+                    )
+                )
+            except Exception as error:  # noqa: BLE001 -- Worker boundary.
+                LOGGER.warning(
+                    f"Helper self-test failed: category={type(error).__name__}"
+                )
+                report = StressReport(rounds, cancelled=cancelled.is_set())
+                report.fail("worker", type(error).__name__)
+            self._self_test.emit(serial, report, True)
+
+        self.self_test_running = True
+        try:
+            Thread(target=worker, daemon=True).start()
+        except RuntimeError:
+            self.self_test_running = False
+            LOGGER.error("Helper self-test worker could not start")
+            return False
+        return True
+
+    def cancel_self_test(self) -> None:
+        """
+        Stop the self-test before its next exchange or round.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self._self_test_cancel.set()
+
+    @Slot(int, object, bool)
+    def _receive_self_test(
+        self, serial: int, report: StressReport, finished: bool
+    ) -> None:
+        """
+        Publish current self-test snapshots on the Qt thread.
+
+        :param serial: Self-test generation.
+        :type serial: int
+        :param report: Progress or final report.
+        :type report: StressReport
+        :param finished: Whether the worker ended.
+        :type finished: bool
+        :return: None.
+        :rtype: None
+        """
+
+        if serial != self._self_test_serial:
+            return
+        if finished:
+            self.self_test_running = False
+        if self._closed.is_set():
+            return
+        if finished:
+            self.self_test_finished.emit(report)
+        else:
+            self.self_test_progress.emit(report)
+
     def cancel(self) -> None:
         """
         Retire tracking without claiming sent actions were undone.
@@ -1165,6 +1293,7 @@ class HelperService(QObject):
             self._privacy_queue.put_nowait(False)
         except Full:
             pass
+        self.cancel_self_test()
         self.cancel()
 
 

@@ -85,6 +85,7 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `scripts/scanner_reports.py`                           | Structured scanner report validation                                                        |
 | `scripts/analysis/`                                    | Release scanner configurations and Pysa models                                              |
 | `scripts/reset_settings.py`                            | Preview-first, explicitly confirmed macOS settings reset                                    |
+| `scripts/helper_soak.py`                               | Repeated helper canary rounds against a test server or development helper                   |
 | `tests/presentation/test_window.py`                    | UI, model and native integration regression coverage                                        |
 | `tests/core/storage/test_event_store.py`               | Persistence, retention, recovery and error regressions                                      |
 | `tests/core/storage/test_history_writer.py`            | Blocked/failed storage, ordering, queue limits and nonblocking shutdown                     |
@@ -97,6 +98,8 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `tests/core/protection/test_incident.py`               | Window-free transitions, immutable context, fresh auth, ordered handoff and one-shot expiry |
 | `tests/core/protection/test_responses.py`              | Isolated dispatch, confirmation, simulation gate, deadlines and stale callbacks             |
 | `tests/scripts/test_reset_settings.py`                 | Isolated reset scope, refusal and Keychain failure checks                                   |
+| `tests/core/platform/test_helper_stress.py`            | Canary confirmation, journal guard, failure limits and cancellation                         |
+| `tests/presentation/controllers/test_self_test.py`     | Option-click self-test gating, authentication, cancellation and cleanup                     |
 
 Packages group code by responsibility rather than by individual classes or
 functions. Shared history policy lives in `core/config.py`; implementation-local

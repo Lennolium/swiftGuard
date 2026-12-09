@@ -7,6 +7,10 @@ pub mod actions;
 mod error;
 /// Descriptor-relative filesystem verification and operations.
 pub mod filesystem;
+/// Fuzzing entry points; compiled only by `cargo fuzz`.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub mod fuzzing;
 mod holders;
 /// Kernel peer and production code-signing verification.
 pub mod identity;

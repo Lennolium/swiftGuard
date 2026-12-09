@@ -145,7 +145,10 @@ directly above Updates, provides a compact dot/text connection status:
 green means connected with all advertised action capabilities, yellow means
 unchecked/checking or connected with restricted capabilities, and red means
 unavailable. The tooltip lists helper capabilities. Check requests a read-only
-connection check. The adjacent button offers Stop when the helper process is
+connection check. Option-click Check starts an authenticated self-test of 100
+canary rounds (login, status, permissions and shredding of app-created test
+files, never power actions); Check then reads Stop. Incidents and alarms
+cancel it, and the result is recorded in the event log. The adjacent button offers Stop when the helper process is
 known to be running, otherwise Start; for unknown state, Start is a recovery
 option, not proof that the helper is stopped. Maintenance requires explicit
 confirmation and macOS administrator approval. Background checks remain read-only.

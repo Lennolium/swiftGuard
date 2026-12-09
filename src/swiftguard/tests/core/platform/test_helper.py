@@ -18,6 +18,7 @@ import asyncio
 import unittest
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from queue import Empty
 from threading import Event as ThreadEvent
 from time import monotonic
@@ -42,6 +43,7 @@ from core.platform.helper_client import (
     ProtocolError,
     UncertainOutcome,
 )
+from core.platform.helper_stress import StressReport
 from core.protection.incident import Incident, ResponseRequest
 from core.protection.model import Event, ProtectionModel, Rule
 from core.protection.responses import (
@@ -712,6 +714,54 @@ class HelperTests(unittest.TestCase):
         self.wait_finished()
         self.assertEqual(self.results, [("submitted", "accepted")])
         self.assertEqual(self.client.calls[-1][0], "HIBERNATE")
+
+    def test_incident_response_cancels_a_running_self_test(self) -> None:
+        """
+        Keep one self-test worker and stop it before alarm dispatch.
+
+        :return: None.
+        :rtype: None
+        """
+
+        entered = ThreadEvent()
+        stopped: list[ThreadEvent] = []
+
+        async def stress(*args: object, **kwargs: object) -> StressReport:
+            """
+            Wait for cancellation like a long self-test run.
+
+            :param args: Ignored positional arguments.
+            :type args: object
+            :param kwargs: Engine keyword arguments.
+            :type kwargs: object
+            :return: Cancelled report.
+            :rtype: StressReport
+            """
+
+            cancelled = kwargs["cancelled"]
+            assert isinstance(cancelled, ThreadEvent)
+            self.assertIs(kwargs["simulation"], False)
+            stopped.append(cancelled)
+            entered.set()
+            while not cancelled.is_set():
+                await asyncio.sleep(0.005)
+            return StressReport(2, cancelled=True)
+
+        reports: list[StressReport] = []
+        self.service.self_test_finished.connect(reports.append)
+        with patch("core.platform.helper.run_stress", stress):
+            self.assertTrue(self.service.start_self_test(2, Path("/fixture")))
+            self.assertFalse(self.service.start_self_test(2, Path("/fixture")))
+            self.assertTrue(entered.wait(1))
+            self.service.start(self.request, self.finished)
+            self.assertTrue(stopped[0].is_set())
+            deadline = monotonic() + 3
+            while not reports and monotonic() < deadline:
+                QTest.qWait(5)
+        self.wait_finished()
+        self.assertEqual(len(reports), 1)
+        self.assertTrue(reports[0].cancelled)
+        self.assertFalse(self.service.self_test_running)
 
     def test_version_once_with_fresh_probe_authentication(self) -> None:
         """

@@ -91,6 +91,7 @@ from presentation.components.widgets import (
 from presentation.controllers.autostart import AutostartController
 from presentation.controllers.maintenance import MaintenanceController
 from presentation.controllers.preferences import PreferencesController
+from presentation.controllers.self_test import SelfTestController
 from presentation.controllers.updates import UpdateController
 from presentation.i18n import (
     QT_TRANSLATE_NOOP,
@@ -482,6 +483,7 @@ class SwiftGuardWindow(Box):
         super().__init__(self, "main_window", "swiftGuard", QSize(650, 310))
         self.session.setParent(self)
         self.maintenance = MaintenanceController(self)
+        self.self_test = SelfTestController(self)
         self.build_main_window()
         self.build_events()
         self.event_list.verticalScrollBar().valueChanged.connect(

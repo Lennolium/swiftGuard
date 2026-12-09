@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+
+"""
+platform/helper_stress.py: Repeat bounded helper rounds with canaries.
+"""
+
+from __future__ import annotations
+
+__author__ = "Lennart Haack"
+__email__ = "swiftguard@lennolium.dev"
+__license__ = "GNU GPLv3"
+__version__ = "1.0.0"
+__build__ = "2026.40"
+__date__ = "2026-12-04"
+__status__ = "Development"
+
+import math
+import os
+import secrets
+import shutil
+import stat
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from random import Random
+from threading import Event
+from time import perf_counter
+from typing import TypeVar
+from uuid import uuid4
+
+from core.platform.helper_client import (
+    HelperClient,
+    HelperResponse,
+    ProtocolError,
+)
+
+T = TypeVar("T")
+MAX_ROUNDS = 1000
+MAX_CONSECUTIVE_FAILURES = 5
+OVERLAP_EVERY = 4
+CANARY_BYTES = (4096, 65_536)
+STATUS_TIMEOUT_SECONDS = 10
+PERMISSIONS_TIMEOUT_SECONDS = 125
+SHRED_TIMEOUT_SECONDS = 125
+PHASES = ("connect", "status", "overlap", "permissions", "shred")
+
+
+@dataclass
+class StressReport:
+    """
+    Collect sanitized per-phase latencies and failure categories.
+
+    :param rounds: Requested number of rounds.
+    :type rounds: int
+    :param completed: Rounds that finished without a failure.
+    :type completed: int
+    :param attempted: Rounds that were started.
+    :type attempted: int
+    :param cancelled: Whether the run stopped before its last round.
+    :type cancelled: bool
+    :param shredded: Canaries the helper deleted and disk confirmed.
+    :type shredded: int
+    :param skipped_shredding: Why canary rounds were not sent.
+    :type skipped_shredding: str
+    :param failures: Failure counts keyed by phase and category.
+    :type failures: dict[str, int]
+    :param latencies: Successful exchange durations per phase in ms.
+    :type latencies: dict[str, list[float]]
+    """
+
+    rounds: int
+    completed: int = 0
+    attempted: int = 0
+    cancelled: bool = False
+    shredded: int = 0
+    skipped_shredding: str = ""
+    failures: dict[str, int] = field(default_factory=dict)
+    latencies: dict[str, list[float]] = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        """
+        Require every requested round without any failure.
+
+        :return: Whether the run is a complete success.
+        :rtype: bool
+        """
+
+        return (
+            not self.cancelled
+            and not self.failures
+            and self.completed == self.rounds
+        )
+
+    def fail(self, phase: str, category: str) -> None:
+        """
+        Count one failure without retaining paths or helper data.
+
+        :param phase: Exchange that failed.
+        :type phase: str
+        :param category: Exception class or protocol code.
+        :type category: str
+        :return: None.
+        :rtype: None
+        """
+
+        key = f"{phase}:{category}"
+        self.failures[key] = self.failures.get(key, 0) + 1
+
+    def percentile(self, phase: str, fraction: float) -> float | None:
+        """
+        Use nearest-rank percentiles for small samples.
+
+        :param phase: Measured exchange.
+        :type phase: str
+        :param fraction: Percentile between 0 and 1.
+        :type fraction: float
+        :return: Duration in milliseconds, or None without samples.
+        :rtype: float or None
+        """
+
+        samples = sorted(self.latencies.get(phase, ()))
+        if not samples:
+            return None
+        rank = max(1, math.ceil(fraction * len(samples)))
+        return samples[min(rank, len(samples)) - 1]
+
+    def summary(self) -> str:
+        """
+        Format a canonical English line for logs and event history.
+
+        :return: Rounds, failures and latency percentiles.
+        :rtype: str
+        """
+
+        parts = [
+            f"Rounds: {self.completed}/{self.rounds}",
+            f"Failures: {sum(self.failures.values())}",
+        ]
+        for phase in PHASES:
+            median = self.percentile(phase, 0.5)
+            tail = self.percentile(phase, 0.99)
+            if median is not None and tail is not None:
+                parts.append(
+                    f"{phase}: p50 {median:.0f} ms, p99 {tail:.0f} ms"
+                )
+        if self.skipped_shredding:
+            parts.append(f"Shredding skipped: {self.skipped_shredding}")
+        return " · ".join(parts)
+
+
+class _RoundFailed(Exception):
+    """
+    Stop one round after its failure has been counted.
+    """
+
+
+def create_workspace(parent: Path, prefix: str) -> Path:
+    """
+    Create a fresh private directory that only this run uses.
+
+    :param parent: Existing directory inside an approved helper root.
+    :type parent: pathlib.Path
+    :param prefix: Recognizable hidden directory name prefix.
+    :type prefix: str
+    :return: New directory with owner-only permissions.
+    :rtype: pathlib.Path
+    """
+
+    path = parent / f"{prefix}{secrets.token_hex(6)}"
+    path.mkdir(mode=0o700)
+    return path
+
+
+def remove_workspace(path: Path) -> int:
+    """
+    Delete leftover canaries and their run directory.
+
+    :param path: Directory returned by ``create_workspace``.
+    :type path: pathlib.Path
+    :return: Number of canaries that were still present.
+    :rtype: int
+    """
+
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid():
+        raise OSError("Unexpected self-test workspace")
+    leftovers = sum(1 for _ in path.iterdir())
+    shutil.rmtree(path)
+    return leftovers
+
+
+def _canary(workspace: Path, index: int, rng: Random) -> str:
+    """
+    Write one exclusive random file for the helper to delete.
+
+    :param workspace: Private run directory.
+    :type workspace: pathlib.Path
+    :param index: Round number used in the file name.
+    :type index: int
+    :param rng: Deterministic size source.
+    :type rng: random.Random
+    :return: Absolute canary path.
+    :rtype: str
+    """
+
+    path = workspace / f"canary-{index:04d}.bin"
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+    )
+    with os.fdopen(descriptor, "wb") as file:
+        file.write(secrets.token_bytes(rng.randint(*CANARY_BYTES)))
+    return str(path)
+
+
+def _status(response: HelperResponse, simulation: bool) -> tuple[bool, bool]:
+    """
+    Validate readiness and decide whether canary work is safe.
+
+    :param response: STATUS reply.
+    :type response: HelperResponse
+    :param simulation: Whether a fixture server is expected.
+    :type simulation: bool
+    :return: Filesystem capability and preemptible permission checks.
+    :rtype: tuple[bool, bool]
+    :raises ProtocolError: If status is malformed or not ready.
+    """
+
+    data = response["data"]
+    capabilities = data.get("capabilities")
+    journal = data.get("journal")
+    if (
+        response["outcome"] != "completed"
+        or response["code"] != "ok"
+        or data.get("simulation") is not simulation
+        or data.get("ready") is not True
+        or not isinstance(capabilities, dict)
+        or type(capabilities.get("filesystem")) is not bool
+        or not isinstance(journal, dict)
+    ):
+        raise ProtocolError("Invalid helper status")
+    if journal.get("warning") is not False:
+        raise ProtocolError("Helper journal capacity is low")
+    return (
+        capabilities["filesystem"],
+        capabilities.get("permissions_preemption") is True,
+    )
+
+
+async def _timed(
+    report: StressReport, phase: str, operation: Awaitable[T]
+) -> T:
+    """
+    Record successful latency and count failures by category.
+
+    :param report: Shared run report.
+    :type report: StressReport
+    :param phase: Measured exchange.
+    :type phase: str
+    :param operation: Exchange to await.
+    :type operation: Awaitable[T]
+    :return: Exchange result.
+    :rtype: T
+    :raises _RoundFailed: If the exchange raised.
+    """
+
+    started = perf_counter()
+    try:
+        result = await operation
+    except Exception as error:
+        report.fail(phase, type(error).__name__)
+        raise _RoundFailed from error
+    report.latencies.setdefault(phase, []).append(
+        (perf_counter() - started) * 1000
+    )
+    return result
+
+
+async def _overlap(factory: Callable[[], HelperClient]) -> None:
+    """
+    Hold a concurrent health-only login like the periodic probe.
+
+    :param factory: Client factory for the tested endpoint.
+    :type factory: Callable[[], HelperClient]
+    :return: None.
+    :rtype: None
+    """
+
+    client = factory()
+    try:
+        await client.connect(health_only=True)
+    finally:
+        client.close()
+
+
+def _expect(
+    report: StressReport,
+    phase: str,
+    response: HelperResponse,
+    simulation: bool,
+) -> None:
+    """
+    Require a confirmed or explicitly simulated successful reply.
+
+    :param report: Shared run report.
+    :type report: StressReport
+    :param phase: Exchange being checked.
+    :type phase: str
+    :param response: Correlated helper reply.
+    :type response: HelperResponse
+    :param simulation: Whether a fixture server is expected.
+    :type simulation: bool
+    :return: None.
+    :rtype: None
+    :raises _RoundFailed: If the helper did not confirm success.
+    """
+
+    expected = "simulated" if simulation else "completed"
+    if response["outcome"] != expected or response["code"] != "ok":
+        report.fail(phase, f"{response['outcome']}_{response['code']}")
+        raise _RoundFailed
+
+
+async def _round(
+    factory: Callable[[], HelperClient],
+    report: StressReport,
+    index: int,
+    workspace: Path | None,
+    simulation: bool,
+    rng: Random,
+) -> None:
+    """
+    Authenticate, query and optionally delete one canary.
+
+    :param factory: Client factory for the tested endpoint.
+    :type factory: Callable[[], HelperClient]
+    :param report: Shared run report.
+    :type report: StressReport
+    :param index: Zero-based round number.
+    :type index: int
+    :param workspace: Canary directory, or None for read-only rounds.
+    :type workspace: pathlib.Path or None
+    :param simulation: Whether a fixture server is expected.
+    :type simulation: bool
+    :param rng: Deterministic size source.
+    :type rng: random.Random
+    :return: None.
+    :rtype: None
+    :raises _RoundFailed: If any exchange failed.
+    """
+
+    import asyncio
+
+    client = factory()
+    try:
+        await _timed(report, "connect", client.connect())
+        status = client.request("STATUS", timeout=STATUS_TIMEOUT_SECONDS)
+        if index % OVERLAP_EVERY == OVERLAP_EVERY - 1:
+            # Concurrent peer verification caused the 1.0.0 denial.
+            response, _ = await asyncio.gather(
+                _timed(report, "status", status),
+                _timed(report, "overlap", _overlap(factory)),
+            )
+        else:
+            response = await _timed(report, "status", status)
+        try:
+            filesystem, preemptible = _status(response, simulation)
+        except ProtocolError as error:
+            report.fail("status", str(error).replace(" ", "_").lower())
+            raise _RoundFailed from error
+        if workspace is None:
+            return
+        if not filesystem:
+            report.skipped_shredding = "no_filesystem_scope"
+            return
+        canary = _canary(workspace, index, rng)
+        if preemptible:
+            _expect(
+                report,
+                "permissions",
+                await _timed(
+                    report,
+                    "permissions",
+                    client.request(
+                        "PERMISSIONS",
+                        paths=[canary],
+                        timeout=PERMISSIONS_TIMEOUT_SECONDS,
+                    ),
+                ),
+                simulation,
+            )
+        _expect(
+            report,
+            "shred",
+            await _timed(
+                report,
+                "shred",
+                client.request(
+                    "SHRED",
+                    paths=[canary],
+                    request_id=uuid4().hex,
+                    timeout=SHRED_TIMEOUT_SECONDS,
+                ),
+            ),
+            simulation,
+        )
+        if simulation:
+            Path(canary).unlink()
+        elif os.path.lexists(canary):
+            report.fail("shred", "still_present")
+            raise _RoundFailed
+        else:
+            report.shredded += 1
+    finally:
+        client.close()
+
+
+async def _pause(seconds: float, cancelled: Event) -> None:
+    """
+    Wait between rounds while reacting to cancellation quickly.
+
+    :param seconds: Requested pause.
+    :type seconds: float
+    :param cancelled: Stop marker.
+    :type cancelled: threading.Event
+    :return: None.
+    :rtype: None
+    """
+
+    import asyncio
+
+    deadline = perf_counter() + seconds
+    while not cancelled.is_set():
+        remaining = deadline - perf_counter()
+        if remaining <= 0:
+            return
+        await asyncio.sleep(min(remaining, 0.05))
+
+
+async def run_stress(
+    factory: Callable[[], HelperClient],
+    rounds: int,
+    *,
+    workspace: Path | None,
+    simulation: bool,
+    cancelled: Event,
+    interval: tuple[float, float] = (0.1, 2.0),
+    seed: int | None = None,
+    progress: Callable[[StressReport], None] | None = None,
+) -> StressReport:
+    """
+    Repeat fresh authenticated rounds and never send power commands.
+
+    :param factory: Client factory for the tested endpoint.
+    :type factory: Callable[[], HelperClient]
+    :param rounds: Number of rounds, at most ``MAX_ROUNDS``.
+    :type rounds: int
+    :param workspace: Private canary directory, or None for read-only.
+    :type workspace: pathlib.Path or None
+    :param simulation: Whether a fixture server is expected.
+    :type simulation: bool
+    :param cancelled: Stops before the next exchange or round.
+    :type cancelled: threading.Event
+    :param interval: Random pause bounds between rounds in seconds.
+    :type interval: tuple[float, float]
+    :param seed: Reproducible pause and canary-size sequence.
+    :type seed: int or None
+    :param progress: Called after every round.
+    :type progress: Callable[[StressReport], None] or None
+    :return: Sanitized results.
+    :rtype: StressReport
+    """
+
+    if not 0 < rounds <= MAX_ROUNDS:
+        raise ValueError("Invalid round count")
+    if not 0 <= interval[0] <= interval[1] <= 60:
+        raise ValueError("Invalid round interval")
+    rng = Random(seed)  # noqa: S311 -- Reproducible pauses and sizes only.
+    report = StressReport(rounds)
+    consecutive = 0
+    for index in range(rounds):
+        if cancelled.is_set():
+            report.cancelled = True
+            break
+        report.attempted += 1
+        try:
+            await _round(factory, report, index, workspace, simulation, rng)
+        except _RoundFailed:
+            consecutive += 1
+        else:
+            report.completed += 1
+            consecutive = 0
+        if progress is not None:
+            progress(report)
+        if consecutive >= MAX_CONSECUTIVE_FAILURES:
+            report.cancelled = report.attempted < rounds
+            break
+        if index + 1 < rounds:
+            await _pause(rng.uniform(*interval), cancelled)
+    return report

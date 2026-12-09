@@ -684,6 +684,31 @@ fn write_filesystem_report(
     }
 }
 
+/// Decode and validate untrusted worker input without touching selected files.
+#[cfg(fuzzing)]
+pub(crate) fn fuzz_worker_input(bytes: &[u8]) {
+    let Ok(work) = serde_json::from_slice::<Work>(bytes) else {
+        return;
+    };
+    if let Ok(policy) = ValidatedPolicy::try_from(work.policy) {
+        let _ = validate_worker_paths(&policy, &work.command, work.scope.as_ref());
+    }
+}
+
+/// Decode an untrusted worker report against an untrusted original command.
+#[cfg(fuzzing)]
+pub(crate) fn fuzz_worker_report(command: &[u8], output: &[u8]) {
+    if let Ok(command) = serde_json::from_slice::<Command>(command)
+        && let Ok(ActionResult::Shred(report)) = decode_worker_result(&command, output)
+        && let Command::Shred { paths, .. } = &command
+    {
+        assert_eq!(
+            report.completed_indices.len() + report.failed_indices.len(),
+            paths.len()
+        );
+    }
+}
+
 #[cfg(test)]
 #[path = "actions/tests.rs"]
 mod tests;

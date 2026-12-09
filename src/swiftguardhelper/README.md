@@ -408,6 +408,36 @@ Tests must **not** run as root. Power commands are only exercised through the
 simulation server; real overwrite/deletion tests use synthetic, private temporary
 files as the ordinary user. No test installs a service or modifies Keychain/TCC.
 
+### Soak and fuzz checks
+
+The soak script repeats fresh authenticated rounds (login, STATUS with a
+concurrent health login every fourth round, PERMISSIONS and SHRED of a private
+random canary) and reports p50/p95/p99 latencies, failure categories and
+server-logged `connection_denied` phases. It never sends power commands.
+From `src/swiftguard`, after `cargo build`:
+
+```sh
+.venv-python315/bin/python -m scripts.helper_soak --rounds 200 --seed 1
+# Installed development helper; canaries are really shredded:
+.venv-python315/bin/python -m scripts.helper_soak --development
+```
+
+The default mode starts an unprivileged `--test-server` restricted to a new
+hidden home directory. The production helper accepts only the signed app, so
+use the app's Option-click **Check** self-test for installed releases.
+
+`fuzz/` holds `cargo-fuzz` targets for frame parsing, request decoding, the
+signed-request envelope and the privileged worker's input/report decoding.
+The hooks compile only under `cfg(fuzzing)`. Stable Rust needs `-s none`
+(no sanitizer):
+
+```sh
+cargo install cargo-fuzz --locked
+cd fuzz
+cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
+# Other targets: request, signed_request, worker_input, worker_report
+```
+
 ### Test coverage
 
 Install the coverage runner once (development tooling only):
