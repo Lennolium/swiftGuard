@@ -25,7 +25,7 @@ from pathlib import Path
 from random import Random
 from threading import Event
 from time import perf_counter
-from typing import TypeVar
+from typing import TypeVar, cast
 from uuid import uuid4
 
 from core.platform.helper_client import (
@@ -37,12 +37,21 @@ from core.platform.helper_client import (
 T = TypeVar("T")
 MAX_ROUNDS = 1000
 MAX_CONSECUTIVE_FAILURES = 5
-OVERLAP_EVERY = 4
+# Mirrors the helper's eight-socket limit in server.rs.
+HELPER_CONNECTIONS = 8
+# Installed helpers keep one slot for the app's health monitor and one
+# for an incident response, which connects once without retrying.
+RESERVED_CONNECTIONS = 2
+PRODUCTION_BURST = HELPER_CONNECTIONS - RESERVED_CONNECTIONS - 1
+SIMULATION_BURST = HELPER_CONNECTIONS - 1
+BURST_EVERY = 2
+# Lets the helper reap closed sockets before the next full burst.
+SETTLE_SECONDS = 0.25
 CANARY_BYTES = (4096, 65_536)
 STATUS_TIMEOUT_SECONDS = 10
 PERMISSIONS_TIMEOUT_SECONDS = 125
 SHRED_TIMEOUT_SECONDS = 125
-PHASES = ("connect", "status", "overlap", "permissions", "shred")
+PHASES = ("connect", "status", "overlap", "capacity", "permissions", "shred")
 
 
 @dataclass
@@ -281,21 +290,93 @@ async def _timed(
     return result
 
 
-async def _overlap(factory: Callable[[], HelperClient]) -> None:
+async def _settled(operations: list[Awaitable[object]]) -> list[object]:
     """
-    Hold a concurrent health-only login like the periodic probe.
+    Await every exchange before failing so no task outlives its socket.
+
+    :param operations: Concurrent exchanges wrapped by ``_timed``.
+    :type operations: list[Awaitable[object]]
+    :return: Results in operation order.
+    :rtype: list[object]
+    :raises _RoundFailed: If any exchange failed.
+    """
+
+    import asyncio
+
+    results = await asyncio.gather(*operations, return_exceptions=True)
+    if any(isinstance(result, BaseException) for result in results):
+        raise _RoundFailed
+    return results
+
+
+async def _refused(
+    factory: Callable[[], HelperClient], report: StressReport
+) -> None:
+    """
+    Require the helper to close a client beyond its socket limit.
 
     :param factory: Client factory for the tested endpoint.
     :type factory: Callable[[], HelperClient]
+    :param report: Shared run report.
+    :type report: StressReport
     :return: None.
     :rtype: None
+    :raises _RoundFailed: If the extra client logged in or hung.
     """
 
     client = factory()
+    started = perf_counter()
     try:
         await client.connect(health_only=True)
+    except TimeoutError:
+        report.fail("capacity", "TimeoutError")
+        raise _RoundFailed from None
+    except (OSError, EOFError, ProtocolError):
+        report.latencies.setdefault("capacity", []).append(
+            (perf_counter() - started) * 1000
+        )
+        return
     finally:
         client.close()
+    report.fail("capacity", "accepted")
+    raise _RoundFailed
+
+
+async def _burst(
+    factory: Callable[[], HelperClient],
+    report: StressReport,
+    size: int,
+    overflow: bool,
+) -> None:
+    """
+    Hold concurrent health-only logins like parallel app probes.
+
+    :param factory: Client factory for the tested endpoint.
+    :type factory: Callable[[], HelperClient]
+    :param report: Shared run report.
+    :type report: StressReport
+    :param size: Extra connections opened at the same time.
+    :type size: int
+    :param overflow: Also require one more client to be refused.
+    :type overflow: bool
+    :return: None.
+    :rtype: None
+    :raises _RoundFailed: If any login or the capacity check failed.
+    """
+
+    clients = [factory() for _ in range(size)]
+    try:
+        await _settled(
+            [
+                _timed(report, "overlap", client.connect(health_only=True))
+                for client in clients
+            ]
+        )
+        if overflow:
+            await _refused(factory, report)
+    finally:
+        for client in clients:
+            client.close()
 
 
 def _expect(
@@ -333,6 +414,8 @@ async def _round(
     workspace: Path | None,
     simulation: bool,
     rng: Random,
+    burst: int,
+    overflow: bool,
 ) -> None:
     """
     Authenticate, query and optionally delete one canary.
@@ -349,25 +432,35 @@ async def _round(
     :type simulation: bool
     :param rng: Deterministic size source.
     :type rng: random.Random
+    :param burst: Extra concurrent logins, cycling from one upwards.
+    :type burst: int
+    :param overflow: Probe the socket limit at the largest burst.
+    :type overflow: bool
     :return: None.
     :rtype: None
     :raises _RoundFailed: If any exchange failed.
     """
 
-    import asyncio
-
     client = factory()
     try:
         await _timed(report, "connect", client.connect())
-        status = client.request("STATUS", timeout=STATUS_TIMEOUT_SECONDS)
-        if index % OVERLAP_EVERY == OVERLAP_EVERY - 1:
+        status = _timed(
+            report,
+            "status",
+            client.request("STATUS", timeout=STATUS_TIMEOUT_SECONDS),
+        )
+        if burst and index % BURST_EVERY == BURST_EVERY - 1:
             # Concurrent peer verification caused the 1.0.0 denial.
-            response, _ = await asyncio.gather(
-                _timed(report, "status", status),
-                _timed(report, "overlap", _overlap(factory)),
+            size = 1 + index // BURST_EVERY % burst
+            results = await _settled(
+                [
+                    status,
+                    _burst(factory, report, size, overflow and size == burst),
+                ]
             )
+            response = cast(HelperResponse, results[0])
         else:
-            response = await _timed(report, "status", status)
+            response = await status
         try:
             filesystem, preemptible = _status(response, simulation)
         except ProtocolError as error:
@@ -442,6 +535,34 @@ async def _pause(seconds: float, cancelled: Event) -> None:
         await asyncio.sleep(min(remaining, 0.05))
 
 
+async def _interruptible(operation: Awaitable[None], cancelled: Event) -> bool:
+    """
+    Close an in-flight round's sockets as soon as a stop is requested.
+
+    :param operation: One round.
+    :type operation: Awaitable[None]
+    :param cancelled: Stop marker set by alarms or the user.
+    :type cancelled: threading.Event
+    :return: Whether the round was interrupted.
+    :rtype: bool
+    :raises _RoundFailed: If the round failed before any stop.
+    """
+
+    import asyncio
+    import contextlib
+
+    task = asyncio.ensure_future(operation)
+    while not task.done():
+        if cancelled.is_set():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, _RoundFailed):
+                await task
+            return True
+        await asyncio.wait({task}, timeout=0.05)
+    task.result()
+    return False
+
+
 async def run_stress(
     factory: Callable[[], HelperClient],
     rounds: int,
@@ -452,6 +573,8 @@ async def run_stress(
     interval: tuple[float, float] = (0.1, 2.0),
     seed: int | None = None,
     progress: Callable[[StressReport], None] | None = None,
+    burst: int = PRODUCTION_BURST,
+    overflow: bool = False,
 ) -> StressReport:
     """
     Repeat fresh authenticated rounds and never send power commands.
@@ -472,6 +595,11 @@ async def run_stress(
     :type seed: int or None
     :param progress: Called after every round.
     :type progress: Callable[[StressReport], None] or None
+    :param burst: Largest number of extra concurrent logins.
+    :type burst: int
+    :param overflow: Require a refused client beyond the socket limit;
+        only the simulation server may be filled completely.
+    :type overflow: bool
     :return: Sanitized results.
     :rtype: StressReport
     """
@@ -480,6 +608,14 @@ async def run_stress(
         raise ValueError("Invalid round count")
     if not 0 <= interval[0] <= interval[1] <= 60:
         raise ValueError("Invalid round interval")
+    if (
+        not 0
+        <= burst
+        <= (SIMULATION_BURST if simulation else PRODUCTION_BURST)
+    ):
+        raise ValueError("Burst would occupy reserved helper connections")
+    if overflow and (not simulation or burst != SIMULATION_BURST):
+        raise ValueError("Capacity probes need a full simulation burst")
     rng = Random(seed)  # noqa: S311 -- Reproducible pauses and sizes only.
     report = StressReport(rounds)
     consecutive = 0
@@ -489,7 +625,21 @@ async def run_stress(
             break
         report.attempted += 1
         try:
-            await _round(factory, report, index, workspace, simulation, rng)
+            if await _interruptible(
+                _round(
+                    factory,
+                    report,
+                    index,
+                    workspace,
+                    simulation,
+                    rng,
+                    burst,
+                    overflow,
+                ),
+                cancelled,
+            ):
+                report.cancelled = True
+                break
         except _RoundFailed:
             consecutive += 1
         else:
@@ -501,5 +651,8 @@ async def run_stress(
             report.cancelled = report.attempted < rounds
             break
         if index + 1 < rounds:
-            await _pause(rng.uniform(*interval), cancelled)
+            pause = rng.uniform(*interval)
+            if burst and index % BURST_EVERY == BURST_EVERY - 1:
+                pause = max(pause, SETTLE_SECONDS)
+            await _pause(pause, cancelled)
     return report

@@ -146,9 +146,12 @@ green means connected with all advertised action capabilities, yellow means
 unchecked/checking or connected with restricted capabilities, and red means
 unavailable. The tooltip lists helper capabilities. Check requests a read-only
 connection check. Option-click Check starts an authenticated self-test of 100
-canary rounds (login, status, permissions and shredding of app-created test
-files, never power actions); Check then reads Stop. Incidents and alarms
-cancel it, and the result is recorded in the event log. The adjacent button offers Stop when the helper process is
+canary rounds (login, status alongside up to five concurrent health logins,
+permissions and shredding of app-created test files, never power actions);
+Check then reads Stop. At most six of the helper's eight sockets are used, and
+incidents and alarms close them at once. The result is recorded in the event
+log; its notice opens the event log, and passed or stopped notices disappear
+after five minutes or when clicked, failures only when clicked. The adjacent button offers Stop when the helper process is
 known to be running, otherwise Start; for unknown state, Start is a recovery
 option, not proof that the helper is stopped. Maintenance requires explicit
 confirmation and macOS administrator approval. Background checks remain read-only.

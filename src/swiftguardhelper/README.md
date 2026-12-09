@@ -410,10 +410,15 @@ files as the ordinary user. No test installs a service or modifies Keychain/TCC.
 
 ### Soak and fuzz checks
 
-The soak script repeats fresh authenticated rounds (login, STATUS with a
-concurrent health login every fourth round, PERMISSIONS and SHRED of a private
-random canary) and reports p50/p95/p99 latencies, failure categories and
-server-logged `connection_denied` phases. It never sends power commands.
+The soak script repeats fresh authenticated rounds (login, STATUS alongside a
+burst of concurrent health logins every second round, PERMISSIONS and SHRED of
+a private random canary) and reports p50/p95/p99 latencies, failure categories
+and server-logged `connection_denied` phases. Against the test server the
+largest burst fills all eight sockets, a ninth client must be refused, and the
+logged `connection_capacity` count must match these probes. With
+`--development` and in the app's self-test, bursts hold at most six sockets so
+the health connection and an incident response keep a free slot. It never
+sends power commands.
 From `src/swiftguard`, after `cargo build`:
 
 ```sh
@@ -425,6 +430,9 @@ From `src/swiftguard`, after `cargo build`:
 The default mode starts an unprivileged `--test-server` restricted to a new
 hidden home directory. The production helper accepts only the signed app, so
 use the app's Option-click **Check** self-test for installed releases.
+
+Fuzz targets check parsers, not concurrency; the socket limit is covered by
+the soak script and the `server.rs` capacity test.
 
 `fuzz/` holds `cargo-fuzz` targets for frame parsing, request decoding, the
 signed-request envelope and the privileged worker's input/report decoding.

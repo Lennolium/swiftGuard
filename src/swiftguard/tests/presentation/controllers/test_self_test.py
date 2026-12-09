@@ -157,6 +157,90 @@ class SelfTestControllerTests(unittest.TestCase):
         self.assertEqual(event.result, "Passed")
         self.assertEqual(self.window.notification_target, "events")
 
+    def finish(self, report: StressReport) -> None:
+        """
+        Complete an authenticated run with a given report.
+
+        :param report: Final report.
+        :type report: StressReport
+        :return: None.
+        :rtype: None
+        """
+
+        self.option_click()
+        self.controller._authenticated(self.request.call_args.args[0], True)
+        self.window.session.helper.self_test_finished.emit(report)
+
+    def test_passed_and_stopped_notices_expire_or_hide_on_click(
+        self,
+    ) -> None:
+        """
+        Hide non-failure results after a timeout or when opened.
+
+        :return: None.
+        :rtype: None
+        """
+
+        reports = (
+            StressReport(1, completed=1, attempted=1),
+            StressReport(2, completed=1, attempted=1, cancelled=True),
+        )
+        for report in reports:
+            with self.subTest(passed=report.passed):
+                self.finish(report)
+                self.assertTrue(self.controller._expiry.isActive())
+                self.assertEqual(
+                    self.controller._expiry.interval(),
+                    self_test.NOTICE_SECONDS * 1000,
+                )
+                self.controller._expire()
+                self.assertEqual(self.window.notification_text, "")
+
+        self.finish(reports[1])
+        with patch.object(self.window, "toggle_box") as toggle:
+            self.window.open_notification()
+        toggle.assert_called_once_with("events")
+        self.assertEqual(self.window.notification_text, "")
+
+    def test_failed_notice_stays_until_opened(self) -> None:
+        """
+        Keep failures visible until the user opens the event log.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.finish(StressReport(1, attempted=1, failures={"shred:x": 1}))
+        self.assertFalse(self.controller._expiry.isActive())
+        text = self.window.notification_text
+        self.assertIn("failed", text)
+
+        self.app.processEvents()
+        self.assertEqual(self.window.notification_text, text)
+
+        with patch.object(self.window, "toggle_box") as toggle:
+            self.window.open_notification()
+        toggle.assert_called_once_with("events")
+        self.assertEqual(self.window.notification_text, "")
+
+    def test_expiry_keeps_newer_notices(self) -> None:
+        """
+        Never hide a notice that replaced the self-test result.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.finish(StressReport(1, completed=1, attempted=1))
+        self.window.set_notification("Newer notice")
+
+        self.controller._expire()
+
+        self.assertEqual(self.window.notification_text, "Newer notice")
+        with patch.object(self.window, "toggle_box"):
+            self.window.open_notification()
+        self.assertEqual(self.window.notification_text, "Newer notice")
+
     def test_failed_authentication_never_starts(self) -> None:
         """
         Deny the run when macOS authentication fails.

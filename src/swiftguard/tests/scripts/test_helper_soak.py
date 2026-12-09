@@ -17,9 +17,11 @@ __status__ = "Development"
 import io
 import os
 import unittest
+from collections import Counter
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from core.platform.helper_stress import StressReport
 from scripts import helper_soak
 
 BINARY = helper_soak.HELPER / "target/debug/swiftguardhelper"
@@ -42,10 +44,32 @@ class HelperSoakTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 helper_soak.arguments(values)
 
+    def test_capacity_refusals_must_match_probes(self) -> None:
+        """
+        Fail on missing, extra or unrelated server-side refusals.
+
+        :return: None.
+        :rtype: None
+        """
+
+        report = StressReport(
+            1, completed=1, attempted=1, latencies={"capacity": [1.0]}
+        )
+        capacity = helper_soak.CAPACITY
+
+        self.assertTrue(helper_soak.passed(report, Counter({capacity: 1})))
+        for denials in (
+            Counter(),
+            Counter({capacity: 2}),
+            Counter({capacity: 1, "peer_code": 1}),
+        ):
+            with self.subTest(denials=denials):
+                self.assertFalse(helper_soak.passed(report, denials))
+
     @unittest.skipUnless(BINARY.is_file(), "Helper test server not built")
     def test_simulation_passes_and_cleans_up(self) -> None:
         """
-        Pass without server denials and remove the canary directory.
+        Fill every socket, see the extra client refused and clean up.
 
         :return: None.
         :rtype: None
@@ -58,7 +82,7 @@ class HelperSoakTests(unittest.TestCase):
             status = helper_soak.main(
                 [
                     "--rounds",
-                    "6",
+                    "14",
                     "--min-interval",
                     "0",
                     "--max-interval",
@@ -70,6 +94,7 @@ class HelperSoakTests(unittest.TestCase):
 
         self.assertEqual(status, 0, output.getvalue())
         self.assertIn("PASS", output.getvalue())
+        self.assertIn("Server capacity refusals: 1", output.getvalue())
         self.assertEqual(set(Path.home().glob(".swiftguard-soak-*")), before)
 
 

@@ -948,6 +948,9 @@ fn log_ready(service: &Service, privileged: bool) {
     ));
 }
 
+/// Concurrent client sockets; further connections are closed unread.
+const MAX_CONNECTIONS: usize = 8;
+
 type Connections = Vec<(thread::JoinHandle<()>, UnixStream)>;
 
 /// Accept bounded concurrent clients until stopped or the listener fails.
@@ -979,7 +982,7 @@ fn start_connection(
     service: &Arc<Service>,
     connections: &mut Connections,
 ) -> Result<()> {
-    if connections.len() >= 8 {
+    if connections.len() >= MAX_CONNECTIONS {
         logging::event("connection_capacity");
         return Ok(());
     }
@@ -1596,6 +1599,42 @@ mod tests {
         shutdown_connections(&mut connections).unwrap();
         assert!(connections.is_empty());
         drop(client);
+    }
+
+    /// The ninth client is closed unread and capacity returns after a disconnect.
+    #[test]
+    fn connection_capacity_closes_extra_clients_until_a_slot_is_free() {
+        use std::io::Read;
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let service = Arc::new(simulation_service(directory.path(), false));
+        let mut connections = Connections::new();
+        let mut clients = Vec::new();
+        for _ in 0..MAX_CONNECTIONS {
+            let (client, server) = UnixStream::pair().unwrap();
+            start_connection(server, &service, &mut connections).unwrap();
+            clients.push(client);
+        }
+        assert_eq!(connections.len(), MAX_CONNECTIONS);
+
+        let (mut extra, server) = UnixStream::pair().unwrap();
+        extra
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        start_connection(server, &service, &mut connections).unwrap();
+        assert_eq!(connections.len(), MAX_CONNECTIONS);
+        assert_eq!(extra.read(&mut [0]).unwrap(), 0);
+
+        drop(clients.pop());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while connections.len() == MAX_CONNECTIONS {
+            assert!(Instant::now() < deadline, "closed client was not reaped");
+            thread::sleep(Duration::from_millis(10));
+            reap_connections(&mut connections).unwrap();
+        }
+        let (_replacement, server) = UnixStream::pair().unwrap();
+        start_connection(server, &service, &mut connections).unwrap();
+        assert_eq!(connections.len(), MAX_CONNECTIONS);
+        shutdown_connections(&mut connections).unwrap();
     }
 
     /// A socket remains in place when runtime teardown is not permitted to unlink it.

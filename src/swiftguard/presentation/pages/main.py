@@ -163,6 +163,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.notification_target = "settings"
     window.notification_context = "settings"
     window.notification_text = ""
+    window.notification_dismissible = False
     window.filevault_state = "enabled"
     window.filevault_preview = False
     footer.addWidget(window.notification, 1)

@@ -98,8 +98,8 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `tests/core/protection/test_incident.py`               | Window-free transitions, immutable context, fresh auth, ordered handoff and one-shot expiry |
 | `tests/core/protection/test_responses.py`              | Isolated dispatch, confirmation, simulation gate, deadlines and stale callbacks             |
 | `tests/scripts/test_reset_settings.py`                 | Isolated reset scope, refusal and Keychain failure checks                                   |
-| `tests/core/platform/test_helper_stress.py`            | Canary confirmation, journal guard, failure limits and cancellation                         |
-| `tests/presentation/controllers/test_self_test.py`     | Option-click self-test gating, authentication, cancellation and cleanup                     |
+| `tests/core/platform/test_helper_stress.py`            | Canary confirmation, burst limits, capacity probes, failure limits and cancellation         |
+| `tests/presentation/controllers/test_self_test.py`     | Option-click self-test gating, authentication, cancellation, cleanup and notice expiry      |
 
 Packages group code by responsibility rather than by individual classes or
 functions. Shared history policy lives in `core/config.py`; implementation-local

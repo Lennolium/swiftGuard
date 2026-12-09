@@ -1011,7 +1011,12 @@ class SwiftGuardWindow(Box):
         self.update_status_item()
         self.sync_open_buttons()
 
-    def set_notification(self, text: str, context: str = "settings") -> None:
+    def set_notification(
+        self,
+        text: str,
+        context: str = "settings",
+        dismissible: bool = False,
+    ) -> None:
         """
         Set the status notice and its destination panel.
 
@@ -1019,6 +1024,8 @@ class SwiftGuardWindow(Box):
         :type text: str
         :param context: Key of the panel opened by the notice.
         :type context: str
+        :param dismissible: Hide the notice once its panel is opened.
+        :type dismissible: bool
         :raises ValueError: If ``context`` is not a registered panel
             key.
         :return: None.
@@ -1029,6 +1036,7 @@ class SwiftGuardWindow(Box):
             raise ValueError(f"Unknown notification context: {context}")
         self.notification_context = context
         self.notification_text = text
+        self.notification_dismissible = dismissible
         self.refresh_notification()
 
     def set_filevault_warning(self, state: str) -> None:
@@ -1121,6 +1129,14 @@ class SwiftGuardWindow(Box):
             self.updates.show_notice()
             return
         self.toggle_box(self.notification_target)
+        # Keep the notice when a history warning was shown instead.
+        if (
+            self.notification_dismissible
+            and self.notification_target == self.notification_context
+            and not self.model.history_error
+        ):
+            self.set_notification("")
+            return
         if self.notification_target == "settings":
             bind(
                 self.settings_context,

@@ -22,7 +22,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core.platform.authentication import AuthenticationService
@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 ROUNDS = 100
+# Successful and cancelled results fade; failures stay until opened.
+NOTICE_SECONDS = 300
 WORKSPACE_PREFIX = ".swiftguard-self-test-"
 # Fragments of StressReport.summary() translated by display().
 SUMMARY_LABELS = (
@@ -71,6 +73,11 @@ class SelfTestController(QObject):
         self.workspace: Path | None = None
         self._serial = 0
         self._pending = False
+        self._result = ""
+        self._expiry = QTimer(self)
+        self._expiry.setSingleShot(True)
+        self._expiry.setInterval(NOTICE_SECONDS * 1000)
+        self._expiry.timeout.connect(self._expire)
         self.authentication = AuthenticationService(self)
         self.authentication.completed.connect(self._authenticated)
         self.authentication.active_changed.connect(
@@ -320,7 +327,7 @@ class SelfTestController(QObject):
             result=result,
             alert=bool(report.failures),
         )
-        self.notice(
+        self._result = (
             QT_TRANSLATE_NOOP("swiftGuard", "Helper self-test passed.")
             if report.passed
             else QT_TRANSLATE_NOOP(
@@ -330,10 +337,28 @@ class SelfTestController(QObject):
             else QT_TRANSLATE_NOOP(
                 "swiftGuard",
                 "Helper self-test failed. Details are in the event log.",
-            ),
-            "events",
+            )
         )
+        self.window.set_notification(self._result, "events", dismissible=True)
+        if report.failures:
+            self._expiry.stop()
+        else:
+            self._expiry.start()
         self.changed.emit()
+
+    def _expire(self) -> None:
+        """
+        Hide a non-failure result notice that nothing has replaced.
+
+        :return: None.
+        :rtype: None
+        """
+
+        if (
+            self.window.notification_text == self._result
+            and self.window.notification_context == "events"
+        ):
+            self.window.set_notification("")
 
     def _cleanup(self, workspace: Path) -> None:
         """
@@ -353,16 +378,14 @@ class SelfTestController(QObject):
         if leftovers:
             LOGGER.warning(f"Helper self-test leftovers removed: {leftovers}")
 
-    def notice(self, message: str, context: str = "settings") -> None:
+    def notice(self, message: str) -> None:
         """
-        Show a notice that opens the panel with its details.
+        Explain a refused start next to the helper settings.
 
         :param message: Static translatable message.
         :type message: str
-        :param context: Panel opened by the notice.
-        :type context: str
         :return: None.
         :rtype: None
         """
 
-        self.window.set_notification(message, context)
+        self.window.set_notification(message)

@@ -35,6 +35,8 @@ from core.platform.helper_identity import expected_helper
 from core.platform.helper_stress import (
     MAX_ROUNDS,
     PHASES,
+    PRODUCTION_BURST,
+    SIMULATION_BURST,
     StressReport,
     create_workspace,
     remove_workspace,
@@ -44,6 +46,7 @@ from core.platform.helper_stress import (
 HELPER = Path(__file__).resolve().parents[2] / "swiftguardhelper"
 POLICY = HELPER / "tests/fixtures/development-policy.test.json"
 DENIAL = re.compile(r"connection_denied phase=(\w+)")
+CAPACITY = "connection_capacity"
 
 
 def arguments(values: list[str] | None = None) -> argparse.Namespace:
@@ -142,13 +145,33 @@ async def wait_for_server(
                 client.close()
 
 
+def passed(report: StressReport, denials: Counter[str]) -> bool:
+    """
+    Require a clean run and exactly one refusal per capacity probe.
+
+    :param report: Finished run.
+    :type report: StressReport
+    :param denials: Server-logged denial phases and capacity refusals.
+    :type denials: collections.Counter[str]
+    :return: Whether the soak run passed.
+    :rtype: bool
+    """
+
+    probes = len(report.latencies.get("capacity", ()))
+    return (
+        report.passed
+        and denials[CAPACITY] == probes
+        and not any(key != CAPACITY for key in denials)
+    )
+
+
 def print_report(report: StressReport, denials: Counter[str]) -> None:
     """
     Show results grouped by phase.
 
     :param report: Finished run.
     :type report: StressReport
-    :param denials: Server-logged denial phases.
+    :param denials: Server-logged denial phases and capacity refusals.
     :type denials: collections.Counter[str]
     :return: None.
     :rtype: None
@@ -174,8 +197,11 @@ def print_report(report: StressReport, denials: Counter[str]) -> None:
     for key, count in sorted(report.failures.items()):
         print(f"  FAIL {key}: {count}")
     for phase, count in sorted(denials.items()):
-        print(f"  Server denial phase={phase}: {count}")
-    print("PASS" if report.passed and not denials else "FAIL")
+        if phase == CAPACITY:
+            print(f"  Server capacity refusals: {count}")
+        else:
+            print(f"  Server denial phase={phase}: {count}")
+    print("PASS" if passed(report, denials) else "FAIL")
 
 
 def progress(report: StressReport) -> None:
@@ -262,6 +288,13 @@ async def soak(options: argparse.Namespace) -> int:
                     interval=(options.min_interval, options.max_interval),
                     seed=options.seed,
                     progress=progress,
+                    # Only the private test server may be filled.
+                    burst=(
+                        PRODUCTION_BURST
+                        if options.development
+                        else SIMULATION_BURST
+                    ),
+                    overflow=not options.development,
                 )
             finally:
                 cancelled.set()
@@ -273,13 +306,16 @@ async def soak(options: argparse.Namespace) -> int:
                         process.kill()
                         await asyncio.to_thread(process.wait)
             if log.exists():
-                denials.update(DENIAL.findall(log.read_text(errors="replace")))
+                text = log.read_text(errors="replace")
+                denials.update(DENIAL.findall(text))
+                if count := text.count(CAPACITY):
+                    denials[CAPACITY] = count
     finally:
         leftovers = remove_workspace(workspace)
     if leftovers and options.development:
         print(f"\nRemoved {leftovers} canaries the helper left behind.")
     print_report(report, denials)
-    return 0 if report.passed and not denials else 1
+    return 0 if passed(report, denials) else 1
 
 
 def main(values: list[str] | None = None) -> int:

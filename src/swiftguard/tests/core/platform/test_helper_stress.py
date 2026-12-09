@@ -17,15 +17,22 @@ __status__ = "Development"
 import asyncio
 import os
 import tempfile
+import threading
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 from threading import Event
 from typing import cast
 
 from core.platform.helper_client import HelperClient, HelperResponse
 from core.platform.helper_stress import (
+    HELPER_CONNECTIONS,
     MAX_CONSECUTIVE_FAILURES,
     MAX_ROUNDS,
+    PRODUCTION_BURST,
+    RESERVED_CONNECTIONS,
+    SIMULATION_BURST,
     StressReport,
     create_workspace,
     remove_workspace,
@@ -51,6 +58,11 @@ class FakeHelper:
         self.delete = True
         self.filesystem = True
         self.journal_warning = False
+        self.simulation = False
+        self.hang = False
+        self.open = 0
+        self.peak = 0
+        self.refused = 0
 
     def client(self) -> HelperClient:
         """
@@ -79,18 +91,28 @@ class FakeClient:
         """
 
         self.helper = helper
+        self.connected = False
 
     async def connect(self, *, health_only: bool = False) -> HelperResponse:
         """
-        Accept every login.
+        Accept logins up to the helper's socket limit.
 
         :param health_only: Whether only health access is requested.
         :type health_only: bool
         :return: Successful login reply.
         :rtype: HelperResponse
+        :raises ConnectionResetError: If every socket is in use.
         """
 
+        if self.helper.open >= HELPER_CONNECTIONS:
+            self.helper.refused += 1
+            raise ConnectionResetError
+        self.helper.open += 1
+        self.connected = True
+        self.helper.peak = max(self.helper.peak, self.helper.open)
         self.helper.health_only += health_only
+        if health_only and self.helper.hang:
+            await asyncio.sleep(3600)
         return self._reply({})
 
     async def request(
@@ -120,7 +142,7 @@ class FakeClient:
         if command == "STATUS":
             return self._reply(
                 {
-                    "simulation": False,
+                    "simulation": self.helper.simulation,
                     "ready": True,
                     "capabilities": {
                         "filesystem": self.helper.filesystem,
@@ -129,6 +151,8 @@ class FakeClient:
                     "journal": {"warning": self.helper.journal_warning},
                 }
             )
+        if self.helper.simulation and command != "STATUS":
+            return self._reply({}, "simulated")
         if command == "SHRED" and self.helper.delete:
             for path in paths or ():
                 os.unlink(path)
@@ -136,26 +160,34 @@ class FakeClient:
 
     def close(self) -> None:
         """
-        Nothing to release.
+        Release this client's socket slot once.
 
         :return: None.
         :rtype: None
         """
 
+        if self.connected:
+            self.connected = False
+            self.helper.open -= 1
+
     @staticmethod
-    def _reply(data: dict[str, object]) -> HelperResponse:
+    def _reply(
+        data: dict[str, object], outcome: str = "completed"
+    ) -> HelperResponse:
         """
-        Build a completed successful reply.
+        Build a successful reply.
 
         :param data: Reply payload.
         :type data: dict[str, object]
+        :param outcome: Completed or simulated execution.
+        :type outcome: str
         :return: Protocol-shaped reply.
         :rtype: HelperResponse
         """
 
         return cast(
             HelperResponse,
-            {"outcome": "completed", "code": "ok", "data": data},
+            {"outcome": outcome, "code": "ok", "data": data},
         )
 
 
@@ -215,7 +247,9 @@ class HelperStressTests(unittest.TestCase):
 
         self.assertTrue(report.passed)
         self.assertEqual(report.shredded, 8)
-        self.assertEqual(self.helper.health_only, 2)
+        # Every second round adds one to four concurrent health logins.
+        self.assertEqual(self.helper.health_only, 1 + 2 + 3 + 4)
+        self.assertEqual(self.helper.open, 0)
         self.assertEqual(
             set(self.helper.commands), {"STATUS", "PERMISSIONS", "SHRED"}
         )
@@ -296,6 +330,120 @@ class HelperStressTests(unittest.TestCase):
         for rounds in (0, MAX_ROUNDS + 1):
             with self.assertRaises(ValueError):
                 self.run_rounds(rounds)
+
+    def test_production_bursts_keep_reserved_connections_free(self) -> None:
+        """
+        Never let an installed helper's incident slot be occupied.
+
+        :return: None.
+        :rtype: None
+        """
+
+        report = self.run_rounds(2 * PRODUCTION_BURST)
+
+        self.assertTrue(report.passed)
+        self.assertEqual(
+            self.helper.peak, HELPER_CONNECTIONS - RESERVED_CONNECTIONS
+        )
+        self.assertEqual(self.helper.refused, 0)
+        for burst, overflow in (
+            (PRODUCTION_BURST + 1, False),
+            (PRODUCTION_BURST, True),
+            (-1, False),
+        ):
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    run_stress(
+                        self.helper.client,
+                        1,
+                        workspace=None,
+                        simulation=False,
+                        cancelled=Event(),
+                        burst=burst,
+                        overflow=overflow,
+                    )
+                )
+
+    def test_simulation_fills_capacity_and_requires_refusal(self) -> None:
+        """
+        Probe the ninth client only against the private test server.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.helper.simulation = True
+        report = asyncio.run(
+            run_stress(
+                self.helper.client,
+                2 * SIMULATION_BURST,
+                workspace=self.workspace,
+                simulation=True,
+                cancelled=Event(),
+                interval=(0, 0),
+                burst=SIMULATION_BURST,
+                overflow=True,
+            )
+        )
+
+        self.assertTrue(report.passed)
+        self.assertEqual(self.helper.peak, HELPER_CONNECTIONS)
+        self.assertEqual(self.helper.refused, 1)
+        self.assertEqual(len(report.latencies["capacity"]), 1)
+        self.assertEqual(self.helper.open, 0)
+
+    def test_accepted_extra_client_fails_the_capacity_probe(self) -> None:
+        """
+        Report a helper that exceeds its socket limit.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.helper.simulation = True
+        with unittest.mock.patch(
+            f"{__name__}.HELPER_CONNECTIONS", HELPER_CONNECTIONS + 1
+        ):
+            report = asyncio.run(
+                run_stress(
+                    self.helper.client,
+                    2 * SIMULATION_BURST,
+                    workspace=self.workspace,
+                    simulation=True,
+                    cancelled=Event(),
+                    interval=(0, 0),
+                    burst=SIMULATION_BURST,
+                    overflow=True,
+                )
+            )
+
+        self.assertFalse(report.passed)
+        self.assertEqual(report.failures, {"capacity:accepted": 1})
+        self.assertEqual(self.helper.open, 0)
+
+    def test_stop_closes_in_flight_connections(self) -> None:
+        """
+        Release every socket at once when an alarm cancels a round.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.helper.hang = True
+        cancelled = Event()
+        timer = threading.Timer(0.2, cancelled.set)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        started = time.monotonic()
+
+        report = self.run_rounds(4, cancelled)
+
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertTrue(report.cancelled)
+        self.assertEqual(report.attempted, 2)
+        self.assertEqual(report.completed, 1)
+        self.assertEqual(report.failures, {})
+        self.assertEqual(self.helper.open, 0)
 
     def test_percentiles_use_nearest_rank(self) -> None:
         """
