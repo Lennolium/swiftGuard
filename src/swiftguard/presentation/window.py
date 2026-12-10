@@ -38,6 +38,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QCloseEvent,
+    QColor,
     QCursor,
     QDesktopServices,
     QFont,
@@ -119,9 +120,9 @@ from presentation.styling.icons import icon
 from presentation.styling.styles import style, stylesheet
 from presentation.styling.themes import (
     THEMES,
-    alarm_accent,
     normalize_appearance,
     resolve_theme,
+    tone_accent,
 )
 from presentation.views import history, status
 from presentation.views.integrity_alert import IntegrityAlert
@@ -164,7 +165,7 @@ class SwiftGuardWindow(Box):
     countdown_ring: TimeRing
     message_box: QFrame
     alarm_message: QLabel
-    alarm_tone: bool
+    brand_tone: str
     outcome_ack: FeedbackButton
     reaction_summary: QLabel
     separator: QFrame
@@ -489,7 +490,7 @@ class SwiftGuardWindow(Box):
         self.session.setParent(self)
         self.maintenance = MaintenanceController(self)
         self.self_test = SelfTestController(self)
-        self.alarm_tone = False
+        self.brand_tone = ""
         self.build_main_window()
         self.build_events()
         self.event_list.verticalScrollBar().valueChanged.connect(
@@ -977,7 +978,7 @@ class SwiftGuardWindow(Box):
 
     def render_brand(self) -> None:
         """
-        Tint the wordmark accent and window mist for the countdown.
+        Tint the wordmark accent and window mist for an incident.
 
         :return: None.
         :rtype: None
@@ -988,7 +989,9 @@ class SwiftGuardWindow(Box):
             banner_pixmap(
                 theme,
                 self.devicePixelRatioF(),
-                accent=alarm_accent(theme) if self.alarm_tone else None,
+                accent=tone_accent(theme, self.brand_tone)
+                if self.brand_tone
+                else None,
             )
         )
         self.update()
@@ -1758,7 +1761,6 @@ class SwiftGuardWindow(Box):
                 control.setChecked(self.box_open(key))
             control.update()
         if hasattr(self, "settings_button"):
-            theme = THEMES[self.theme]
             for key, button in (
                 ("settings", self.settings_button),
                 ("about", self.about_button),
@@ -1766,13 +1768,38 @@ class SwiftGuardWindow(Box):
                 button.setIcon(
                     icon(
                         button.property("symbol"),
-                        theme.accent
-                        if self.box_open(key) or button.underMouse()
-                        else theme.muted,
+                        self.corner_icon_color(key, button.underMouse()),
                         17,
                     )
                 )
             self.update_notification_style()
+
+    def corner_icon_color(self, key: str, hovered: bool) -> str:
+        """
+        Tint the settings or about icon by panel, hover and lock state.
+
+        :param key: Panel opened by the icon button.
+        :type key: str
+        :param hovered: Whether the pointer rests on the button.
+        :type hovered: bool
+        :return: Hex color for the icon.
+        :rtype: str
+        """
+
+        theme = THEMES[self.theme]
+        button = (
+            self.settings_button if key == "settings" else self.about_button
+        )
+        if not button.isEnabled():
+            # Fade toward the surface so the locked icon reads inactive.
+            muted = QColor(theme.muted)
+            surface = QColor(theme.background)
+            return QColor(
+                (muted.red() + 2 * surface.red()) // 3,
+                (muted.green() + 2 * surface.green()) // 3,
+                (muted.blue() + 2 * surface.blue()) // 3,
+            ).name()
+        return theme.accent if hovered or self.box_open(key) else theme.muted
 
     def update_notification_style(self, hovered: bool | None = None) -> None:
         """
@@ -2043,12 +2070,12 @@ class SwiftGuardWindow(Box):
             and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave)
         ):
             key = "settings" if watched is self.settings_button else "about"
-            theme = THEMES[self.theme]
-            active = event.type() == QEvent.Type.Enter or self.box_open(key)
             watched.setIcon(
                 icon(
                     watched.property("symbol"),
-                    theme.accent if active else theme.muted,
+                    self.corner_icon_color(
+                        key, event.type() == QEvent.Type.Enter
+                    ),
                     17,
                 )
             )

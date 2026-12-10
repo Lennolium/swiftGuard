@@ -74,9 +74,12 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.drag_title.setFixedHeight(35)
     bind(window.drag_title, "accessibleName", "swiftGuard")
     status = horizontal(15)
+    # Pin title and button to the top so the taller countdown ring
+    # extends the row downward instead of recentring its contents.
+    status_line = horizontal(15)
     window.mark = caption("", 20)
     window.mark.setFixedSize(44, 44)
-    status.addWidget(window.mark)
+    status_line.addWidget(window.mark)
     titles = QVBoxLayout()
     titles.setSpacing(3)
     window.status = caption("", 25, True, animated=True)
@@ -90,16 +93,21 @@ def build_main_window(window: SwiftGuardWindow) -> None:
         label.setProperty("elide", True)
     titles.addWidget(window.status)
     titles.addWidget(window.note)
-    status.addLayout(titles, 1)
+    status_line.addLayout(titles, 1)
     window.pause = action("", window.toggle_protection, "pause")
-    status.addWidget(window.pause)
+    status_line.addWidget(window.pause)
+    column = QVBoxLayout()
+    column.setSpacing(0)
+    column.addLayout(status_line)
+    column.addStretch(1)
+    status.addLayout(column, 1)
     window.body.addLayout(status)
     window.configuration_notice = caption("", 12, True)
     window.configuration_notice.setWordWrap(True)
     window.configuration_notice.hide()
     window.body.addWidget(window.configuration_notice)
     window.countdown_ring = TimeRing(window, editable=False)
-    status.insertWidget(0, window.countdown_ring)
+    status.insertWidget(0, window.countdown_ring, 0, Qt.AlignmentFlag.AlignTop)
     window.countdown_ring.hide()
     window.message_box = QFrame()
     window.message_box.setObjectName("incidentBanner")
@@ -196,7 +204,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
         "toolTip",
         QT_TRANSLATE_NOOP(
             "swiftGuard",
-            "Quit swiftGuard completely, including the menu bar icon",
+            "Quit swiftGuard completely; the privileged helper keeps running",
         ),
     )
     footer.addWidget(window.settings_button)

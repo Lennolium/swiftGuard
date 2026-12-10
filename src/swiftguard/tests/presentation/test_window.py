@@ -776,6 +776,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertIn("Defuse deadline expired", s.alarm_message.text())
         self.assertIn("Hibernate", s.alarm_message.text())
         self.assertIn("#ad3d3d", s.status.styleSheet())
+        self.assertEqual(s.brand_tone, "critical")
+        self.assertEqual(s.surface._glow_colors(), ("#dc4f4f",))
         s.model.set_sensor("Wi-Fi", False)
         s.appearance.setCurrentIndex(2)
         self.assertEqual(s.model.outcome, "critical")
@@ -786,6 +788,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
         QTest.mouseClick(s.outcome_ack, Qt.MouseButton.LeftButton)
         self.assertIsNone(s.model.outcome)
         self.assertEqual(s.status.text(), "Protection active")
+        self.assertEqual(s.brand_tone, "")
 
     def test_countdown_locks_tiles_and_tints_brand(self) -> None:
         """
@@ -798,9 +801,28 @@ class SwiftGuardWindowTests(unittest.TestCase):
 
         s = self.controller
         s.grace_ring.setValue(35)
+        s.layout().activate()
+        resting = [
+            (widget.mapTo(s, QPoint()).y(), widget.height())
+            for widget in (s.status, s.note, s.pause)
+        ]
         s.model.simulate("usb")
+        s.layout().activate()
         self.assertTrue(s.model.alarm)
-        self.assertTrue(s.alarm_tone)
+        self.assertEqual(
+            [
+                (widget.mapTo(s, QPoint()).y(), widget.height())
+                for widget in (s.status, s.note, s.pause)
+            ],
+            resting,
+        )
+        self.assertIn("#8f3f20", s.pause.styleSheet())
+        self.assertNotIn(THEMES[s.theme].selected, s.pause.styleSheet())
+        for button in (s.settings_button, s.about_button):
+            self.assertFalse(button.isEnabled())
+        QTest.mouseClick(s.settings_button, Qt.MouseButton.LeftButton)
+        self.assertFalse(s.boxes["settings"].isVisible())
+        self.assertEqual(s.brand_tone, "alarm")
         self.assertIsNotNone(s.pause.graphicsEffect())
         self.assertIn("border: 1px solid", s.message_box.styleSheet())
         for key, control in s.open_buttons.items():
@@ -823,8 +845,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertFalse(s.boxes["events"].isVisible())
         s.pause.click()
         self.assertFalse(s.model.alarm)
-        self.assertFalse(s.alarm_tone)
+        self.assertEqual(s.brand_tone, "")
         self.assertIsNone(s.pause.graphicsEffect())
+        for button in (s.settings_button, s.about_button):
+            self.assertTrue(button.isEnabled())
         for control in s.open_buttons.values():
             self.assertTrue(control.isEnabled())
             self.assertEqual(

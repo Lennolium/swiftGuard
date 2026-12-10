@@ -20,7 +20,7 @@ __status__ = "Development"
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QDate, QDateTime
+from PySide6.QtCore import QDate, QDateTime, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QGraphicsDropShadowEffect
 
@@ -284,19 +284,26 @@ def refresh_status(window: SwiftGuardWindow) -> None:
     )
     theme = THEMES[window.theme]
     emphasized = alarm or not window.model.armed
+    background = (
+        "#aa4d28" if alarm else theme.accent if emphasized else theme.card
+    )
     window.pause.setStyleSheet(
         style(
             "protection-button",
-            background="#aa4d28"
-            if alarm
-            else theme.accent
-            if emphasized
-            else theme.card,
+            background=background,
             ink="white" if emphasized else theme.ink,
-            border="none" if emphasized else f"1px solid {theme.line}",
-            accent=theme.accent,
-            selected=theme.selected,
-            theme_ink=theme.ink,
+            # A border in the fill color keeps the height steady across
+            # states so the button never shifts within its row.
+            border=f"1px solid {background}"
+            if emphasized
+            else f"1px solid {theme.line}",
+            # Keep the defuse button orange: lighter on hover, deeper
+            # while held, never the neutral selection tint.
+            hover="#b85a31" if alarm else background,
+            hover_border="#b85a31" if alarm else theme.accent,
+            pressed="#8f3f20" if alarm else theme.selected,
+            pressed_ink="white" if alarm else theme.ink,
+            pressed_border=f"1px solid {'#8f3f20' if alarm else theme.accent}",
         )
     )
     _render_defuse_glow(window, alarm)
@@ -323,8 +330,9 @@ def refresh_status(window: SwiftGuardWindow) -> None:
     )
     _render_incident(window, alarm, critical, defused)
     _render_navigation_lock(window, alarm)
-    if window.alarm_tone != alarm:
-        window.alarm_tone = alarm
+    tone = "alarm" if alarm else "critical" if critical else ""
+    if window.brand_tone != tone:
+        window.brand_tone = tone
         window.render_brand()
     _render_rule_summary(window)
     window.fit_timer.start(0)
@@ -359,7 +367,8 @@ def _render_defuse_glow(window: SwiftGuardWindow, alarm: bool) -> None:
 
 def _render_navigation_lock(window: SwiftGuardWindow, alarm: bool) -> None:
     """
-    Dim and disable panel tiles while a countdown runs.
+    Dim and disable panel tiles and the settings and about icons while
+    a countdown runs.
 
     :param window: Window owning the navigation tiles.
     :type window: SwiftGuardWindow
@@ -394,6 +403,16 @@ def _render_navigation_lock(window: SwiftGuardWindow, alarm: bool) -> None:
         if control.isEnabled() == alarm:
             control.setEnabled(not alarm)
         control.update()
+    corners = (window.settings_button, window.about_button)
+    if any(button.isEnabled() == alarm for button in corners):
+        for button in corners:
+            button.setEnabled(not alarm)
+            button.setCursor(
+                Qt.CursorShape.ArrowCursor
+                if alarm
+                else Qt.CursorShape.PointingHandCursor
+            )
+        window.sync_open_buttons()
 
 
 def _render_countdown_state(

@@ -431,8 +431,8 @@
     </message>
     <message>
         <location filename="../../presentation/pages/main.py" line="195"/>
-        <source>Quit swiftGuard completely, including the menu bar icon</source>
-        <translation>swiftGuard vollständig beenden – auch das Menüleisten-Icon</translation>
+        <source>Quit swiftGuard completely; the privileged helper keeps running</source>
+        <translation>swiftGuard vollständig beenden – der privilegierte Helper läuft im Hintergrund weiter</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/events.py" line="64"/>

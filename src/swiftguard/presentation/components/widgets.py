@@ -74,7 +74,7 @@ from presentation.i18n import (
 )
 from presentation.styling.graphics import global_point, grain_texture
 from presentation.styling.styles import style, stylesheet
-from presentation.styling.themes import ALARM_GLOW, THEMES
+from presentation.styling.themes import THEMES, TONE_GLOWS
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
@@ -293,8 +293,8 @@ class Surface(QFrame):
         """
 
         name = self.controller.theme
-        if self.controller.alarm_tone:
-            return (ALARM_GLOW,)
+        if self.controller.brand_tone:
+            return (TONE_GLOWS[self.controller.brand_tone],)
         if name == "default_light":
             return THEMES["graphite"].glow[:1]
         if name == "default_dark":

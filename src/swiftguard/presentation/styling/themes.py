@@ -190,18 +190,24 @@ THEMES["high_contrast_dark"] = replace(
 
 # Shared countdown tint for the wordmark, defuse glow and window mist.
 ALARM_GLOW = "#e2703f"
+# Incident tones for the window mist, keyed by brand tone.
+TONE_GLOWS = {"alarm": ALARM_GLOW, "critical": "#dc4f4f"}
 
 
-def alarm_accent(theme: Theme) -> str:
+def tone_accent(theme: Theme, tone: str) -> str:
     """
-    Choose the readable countdown orange for wordmark accents.
+    Choose the readable incident color for wordmark accents.
 
     :param theme: Active palette whose brightness selects the shade.
     :type theme: Theme
+    :param tone: Brand tone, either ``alarm`` or ``critical``.
+    :type tone: str
     :return: Hex color for the accent part of the wordmark.
     :rtype: str
     """
 
+    if tone == "critical":
+        return "#e46a6a" if theme.dark else "#ad3d3d"
     return "#e07a4a" if theme.dark else "#aa4d28"
 
 
