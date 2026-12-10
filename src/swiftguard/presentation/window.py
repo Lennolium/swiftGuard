@@ -1756,6 +1756,8 @@ class SwiftGuardWindow(Box):
         :rtype: None
         """
 
+        for launcher in self.launchers():
+            self.clear_stale_hover(launcher)
         for key, control in self.open_buttons.items():
             with QSignalBlocker(control):
                 control.setChecked(self.box_open(key))
@@ -1773,6 +1775,43 @@ class SwiftGuardWindow(Box):
                     )
                 )
             self.update_notification_style()
+
+    def launchers(self) -> list[QWidget]:
+        """
+        List the tiles and corner buttons that open panels.
+
+        :return: Panel launchers built so far.
+        :rtype: list[QWidget]
+        """
+
+        launchers: list[QWidget] = list(
+            getattr(self, "open_buttons", {}).values()
+        )
+        if hasattr(self, "settings_button"):
+            launchers += [self.settings_button, self.about_button]
+        return launchers
+
+    @staticmethod
+    def clear_stale_hover(widget: QWidget) -> bool:
+        """
+        Drop hover that Qt keeps or replays for a cursor elsewhere.
+
+        macOS skips Leave while a panel is active and replays Enter from
+        the last known position when the main window regains focus.
+
+        :param widget: Launcher to check against the real cursor.
+        :type widget: QWidget
+        :return: Whether a stale hover was removed.
+        :rtype: bool
+        """
+
+        if not widget.underMouse() or widget.rect().contains(
+            widget.mapFromGlobal(QCursor.pos())
+        ):
+            return False
+        widget.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+        widget.update()
+        return True
 
     def corner_icon_color(self, key: str, hovered: bool) -> str:
         """
@@ -2063,6 +2102,13 @@ class SwiftGuardWindow(Box):
             and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave)
         ):
             self.update_notification_style(event.type() == QEvent.Type.Enter)
+        if (
+            event.type() == QEvent.Type.Enter
+            and isinstance(watched, QWidget)
+            and watched in self.launchers()
+            and self.clear_stale_hover(watched)
+        ):
+            return True
         if (
             hasattr(self, "settings_button")
             and isinstance(watched, QPushButton)

@@ -269,9 +269,24 @@
         <translation>{title} · öffnet eine eigene Box</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="115"/>
-        <source>Open {title} in a separate panel</source>
-        <translation>{title} als eigene Box öffnen</translation>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Incidents, defusals and changes over time</source>
+        <translation>Vorfälle, Entschärfungen und Änderungen im Verlauf</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Monitored interfaces and their status</source>
+        <translation>Überwachte Schnittstellen und ihr Status</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>What happens during an alarm</source>
+        <translation>Was bei einem Alarm passiert</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Known devices, approvals and dead-man switches</source>
+        <translation>Bekannte Geräte, Freigaben und Dead-Man-Switches</translation>
     </message>
     <message>
         <location filename="../../presentation/components/delegates.py" line="135"/>
@@ -1578,11 +1593,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/views/history.py" line="509"/>
         <source>No response snapshot</source>
         <translation>Kein Reaktionssnapshot</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/views/history.py" line="511"/>
-        <source>Settings at the time of the event</source>
-        <translation>Einstellungen zum Zeitpunkt des Ereignisses</translation>
     </message>
     <message>
         <location filename="../../presentation/views/history.py" line="593"/>

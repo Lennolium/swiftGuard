@@ -278,6 +278,11 @@ class HelperStressTests(unittest.TestCase):
             remove_workspace(self.workspace), MAX_CONSECUTIVE_FAILURES
         )
         self.assertFalse(self.workspace.exists())
+        self.assertIn(
+            f"Failures: {MAX_CONSECUTIVE_FAILURES} "
+            f"(shred:still_present×{MAX_CONSECUTIVE_FAILURES})",
+            report.summary(),
+        )
 
     def test_low_journal_capacity_blocks_shredding(self) -> None:
         """

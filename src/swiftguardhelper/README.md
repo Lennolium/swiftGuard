@@ -416,9 +416,10 @@ a private random canary) and reports p50/p95/p99 latencies, failure categories
 and server-logged `connection_denied` phases. Against the test server the
 largest burst fills all eight sockets, a ninth client must be refused, and the
 logged `connection_capacity` count must match these probes. With
-`--development` and in the app's self-test, bursts hold at most six sockets so
-the health connection and an incident response keep a free slot. It never
-sends power commands.
+`--development` and in the app's self-test, the test holds at most six
+sockets, leaving capacity for health and incident connections. Those slots
+are not reserved and may be occupied by other connections. It never sends
+power commands.
 From `src/swiftguard`, after `cargo build`:
 
 ```sh

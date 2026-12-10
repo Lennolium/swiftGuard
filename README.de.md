@@ -291,7 +291,7 @@ Dateien. Der Build installiert die App nicht, sondern erstellt ein
 | **Jetzt** | **Als Nächstes** | **Später** |
 | --- | --- | --- |
 | Linux-Unterstützung hinzufügen | Weitere Übersetzungen hinzufügen | Unabhängige professionelle Sicherheitsprüfung |
-| Regressionstests und Fuzzing erweitern | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
+| Auf post-quantum-Verschlüsselung umstellen | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
 | Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Leistungsbenchmarks |
 
 &nbsp;

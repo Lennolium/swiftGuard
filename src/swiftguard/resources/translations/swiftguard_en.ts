@@ -269,9 +269,24 @@
         <translation>{title} · opens a separate panel</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="115"/>
-        <source>Open {title} in a separate panel</source>
-        <translation>Open {title} in a separate panel</translation>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Incidents, defusals and changes over time</source>
+        <translation>Incidents, defusals and changes over time</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Monitored interfaces and their status</source>
+        <translation>Monitored interfaces and their status</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>What happens during an alarm</source>
+        <translation>What happens during an alarm</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Known devices, approvals and dead-man switches</source>
+        <translation>Known devices, approvals and dead-man switches</translation>
     </message>
     <message>
         <location filename="../../presentation/components/delegates.py" line="135"/>
@@ -1578,11 +1593,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/views/history.py" line="509"/>
         <source>No response snapshot</source>
         <translation>No response snapshot</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/views/history.py" line="511"/>
-        <source>Settings at the time of the event</source>
-        <translation>Settings at the time of the event</translation>
     </message>
     <message>
         <location filename="../../presentation/views/history.py" line="593"/>

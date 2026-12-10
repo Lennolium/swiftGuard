@@ -430,8 +430,9 @@ the complete Python `unittest` discovery suite through
 Tests execute once per suite, with coverage instrumentation;
 Rust retains the release profile. After both suites pass, the build compiles
 the helper with its release flags (the signed build reuses this compilation)
-and runs `scripts.helper_soak` for 200 rounds without pauses against that
-binary's unprivileged test server. The soak fills all eight sockets, requires
+and runs `scripts.helper_soak` for 200 rounds without random pauses against
+that binary's unprivileged test server. Burst rounds retain a 0.25-second
+settling interval. The soak fills all eight sockets, requires
 a ninth client to be refused and shreds private canaries only; any failed
 round or unexpected server denial aborts the build. Its seed is printed for
 reproduction. The coverage summaries are visible with

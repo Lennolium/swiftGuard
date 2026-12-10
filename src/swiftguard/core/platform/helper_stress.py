@@ -116,6 +116,18 @@ class StressReport:
         key = f"{phase}:{category}"
         self.failures[key] = self.failures.get(key, 0) + 1
 
+    def failure_categories(self) -> str:
+        """
+        List failure categories with their counts for diagnosis.
+
+        :return: Sorted ``phase:category×count`` items, or "".
+        :rtype: str
+        """
+
+        return ", ".join(
+            f"{key}×{count}" for key, count in sorted(self.failures.items())
+        )
+
     def percentile(self, phase: str, fraction: float) -> float | None:
         """
         Use nearest-rank percentiles for small samples.
@@ -142,10 +154,10 @@ class StressReport:
         :rtype: str
         """
 
-        parts = [
-            f"Rounds: {self.completed}/{self.rounds}",
-            f"Failures: {sum(self.failures.values())}",
-        ]
+        failures = f"Failures: {sum(self.failures.values())}"
+        if self.failures:
+            failures += f" ({self.failure_categories()})"
+        parts = [f"Rounds: {self.completed}/{self.rounds}", failures]
         for phase in PHASES:
             median = self.percentile(phase, 0.5)
             tail = self.percentile(phase, 0.99)

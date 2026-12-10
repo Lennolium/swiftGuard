@@ -269,7 +269,7 @@ creates a `.pkg` installer in the `dist/` directory.
 | **Now** | **Next** | **Later** |
 | --- | --- | --- |
 | Add Linux support | Add more translations | Independent professional security review |
-| Expand regression coverage and improve fuzzing| Auto update/guided upgrading (currently: notifying)  | Apple Developer ID signing and notarization |
+| Switch to post quantum encryption | Auto update/guided upgrading (currently: notifying)  | Apple Developer ID signing and notarization |
 | Improve Code Quality| Add user defined local (counter) actions   | Performance benchmarks|
 
 &nbsp;

@@ -29,6 +29,7 @@ from PySide6.QtCore import (
     QRectF,
     QSize,
     Qt,
+    QTimer,
 )
 from PySide6.QtGui import (
     QCloseEvent,
@@ -576,6 +577,9 @@ class Box(QWidget):
 
         finish_window_reveal(self)
         super().hideEvent(event)
+        if self.key != "main_window":
+            # Runs after macOS reactivates the main window.
+            QTimer.singleShot(0, self.controller.sync_open_buttons)
 
     def moveEvent(self, event: QMoveEvent) -> None:
         """

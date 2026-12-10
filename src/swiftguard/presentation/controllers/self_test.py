@@ -318,7 +318,8 @@ class SelfTestController(QObject):
         )
         LOGGER.info(
             f"Helper self-test finished: result={result} "
-            f"rounds={report.completed}/{report.rounds}"
+            f"rounds={report.completed}/{report.rounds} "
+            f"failures={report.failure_categories() or 'none'}"
         )
         self.window.model.add_event(
             QT_TRANSLATE_NOOP("swiftGuard", "Helper self-test"),

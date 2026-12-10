@@ -52,12 +52,46 @@ _WORKER = ThreadPoolExecutor(
     max_workers=1, thread_name_prefix="helper-identity"
 )
 _SLOT = BoundedSemaphore(1)
+# A concurrent connection waits this long for the single native slot;
+# callers bound it further with their own connection deadlines.
+SLOT_WAIT_SECONDS = 5.0
+SLOT_POLL_SECONDS = 0.01
 
 
 class IdentityError(Exception):
     """
     Reject missing production identity or an unverified server.
     """
+
+
+async def acquire_slot(slot: BoundedSemaphore) -> bool:
+    """
+    Wait briefly for a native slot without blocking the event loop.
+
+    Polling keeps at most one native check running and never parks a
+    blocked thread. Waiting is cancellable and has a fixed deadline.
+
+    :param slot: Single-admission semaphore of one native worker.
+    :type slot: threading.BoundedSemaphore
+    :return: Whether the slot was acquired before the deadline.
+    :rtype: bool
+    """
+
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SLOT_WAIT_SECONDS
+    if slot.acquire(blocking=False):
+        return True
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(SLOT_POLL_SECONDS, remaining))
+        if loop.time() >= deadline:
+            return False
+        if slot.acquire(blocking=False):
+            return True
 
 
 async def authenticate_server(connection: socket.socket, digest: str) -> None:
@@ -74,7 +108,7 @@ async def authenticate_server(connection: socket.socket, digest: str) -> None:
 
     import asyncio
 
-    if not _SLOT.acquire(blocking=False):
+    if not await acquire_slot(_SLOT):
         raise IdentityError("Helper authentication worker is busy")
     try:
         duplicate = connection.dup()

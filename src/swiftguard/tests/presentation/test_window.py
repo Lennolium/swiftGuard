@@ -50,6 +50,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QAccessible,
     QColor,
+    QEnterEvent,
     QFocusEvent,
     QHelpEvent,
     QImage,
@@ -1346,9 +1347,9 @@ class SwiftGuardWindowTests(unittest.TestCase):
             s.model.events[-1].result,
             "Simulation · no local action executed",
         )
-        self.assertIn(
-            "Settings at the time", s.event_details(s.model.events[-1])
-        )
+        details = s.event_details(s.model.events[-1])
+        self.assertIn("Protection at the time", details)
+        self.assertNotIn("Settings at the time", details)
         trigger = s.model.incidents.current
         assert trigger is not None
         s.model.incidents.start(trigger.event, simulation=False)
@@ -1587,6 +1588,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
         details = s.event_details(incident)
         for text in ("Instant response", "Email enabled", "Webcam photo"):
             self.assertIn(text, details)
+        self.assertTrue(
+            details.endswith("Instant response · Email enabled · Webcam photo")
+        )
+        self.assertNotIn("Settings at the time", details)
         self.assertIn(
             "No response snapshot",
             s.event_details(replace(incident, rule=None)),
@@ -3368,6 +3373,80 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertFalse(s.boxes["devices"].isVisible())
         QTest.mouseClick(s.open_buttons["sensors"], Qt.MouseButton.LeftButton)
         self.assertFalse(s.boxes["sensors"].isVisible())
+
+    def test_collapse_clears_launcher_hover_left_behind(self) -> None:
+        """
+        Drop hover macOS never ended once the pointer reached a panel.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        theme = THEMES[s.theme]
+        for key, launcher in (
+            ("events", s.open_buttons["events"]),
+            ("settings", s.settings_button),
+        ):
+            with self.subTest(key=key):
+                s.reveal_box(key)
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                outside = launcher.mapToGlobal(QPoint(-50, -50))
+                with patch(
+                    "presentation.window.QCursor.pos", return_value=outside
+                ):
+                    QTest.mouseClick(
+                        s.boxes[key].collapse_button,
+                        Qt.MouseButton.LeftButton,
+                    )
+                self.assertFalse(launcher.underMouse())
+                self.assertFalse(launcher.isChecked())
+                if key == "settings":
+                    self.assertEqual(
+                        s.corner_icon_color(key, launcher.underMouse()),
+                        theme.muted,
+                    )
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                with patch(
+                    "presentation.window.QCursor.pos",
+                    return_value=launcher.mapToGlobal(QPoint(5, 5)),
+                ):
+                    s.sync_open_buttons()
+                self.assertTrue(launcher.underMouse())
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+
+    def test_replayed_enter_outside_launcher_keeps_it_plain(self) -> None:
+        """
+        Ignore Enter replayed from a stale cursor after a panel hides.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        for key, launcher in (
+            ("events", s.open_buttons["events"]),
+            ("about", s.about_button),
+        ):
+            with self.subTest(key=key):
+                s.reveal_box(key)
+                s.boxes[key].close()
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                local = QPointF(5, 5)
+                with patch(
+                    "presentation.window.QCursor.pos",
+                    return_value=launcher.mapToGlobal(QPoint(-50, -50)),
+                ):
+                    QApplication.sendEvent(
+                        launcher,
+                        QEnterEvent(
+                            local,
+                            local,
+                            launcher.mapToGlobal(local),
+                        ),
+                    )
+                self.assertFalse(launcher.underMouse())
+                self.assertFalse(launcher.isChecked())
 
     def test_quit_confirmation_no_preserves_alarm_yes_exits(self) -> None:
         """
@@ -7325,7 +7404,7 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(s.settings_button.toolTip(), "Settings")
         self.assertEqual(
             s.open_buttons["events"].toolTip(),
-            "Open Events in a separate panel",
+            "Incidents, defusals and changes over time",
         )
         self.assertEqual(s.notification.text(), "Update available")
         self.assertEqual(s.settings_context.text(), "Update available")
@@ -7431,9 +7510,9 @@ with tempfile.TemporaryDirectory() as directory:
             interface_text(s.model.events[-1].title),
             "Local protection response",
         )
-        self.assertIn(
-            "Settings at the time", s.event_details(s.model.events[-1])
-        )
+        details = s.event_details(s.model.events[-1])
+        self.assertIn("Protection at the time", details)
+        self.assertNotIn("Settings at the time", details)
 
     def test_english_group_history_search_and_quit_dialog(self) -> None:
         """

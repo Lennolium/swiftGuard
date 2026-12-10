@@ -589,13 +589,10 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
             f"{interface_text(event.detail)}\n{status}"
         )
     snapshot = response_snapshot(event.rule)
-    settings_note = translate(
-        "swiftGuard", "Settings at the time of the event"
-    )
     return (
         f"{timestamp} · {display(event.sensor)}\n"
         f"{interface_text(event.detail)}\n"
-        f"{status}{snapshot}\n{settings_note}"
+        f"{status}{snapshot}"
     )
 
 

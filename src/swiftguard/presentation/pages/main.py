@@ -138,28 +138,43 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.body.addWidget(window.separator)
     controls = horizontal(6)
     window.open_buttons = {}
-    for key, title, symbol, hint in (
+    for key, title, symbol, hint, tip in (
         (
             "events",
             QT_TRANSLATE_NOOP("swiftGuard", "Events"),
             "clock",
             QT_TRANSLATE_NOOP("swiftGuard", "View history"),
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Incidents, defusals and changes over time"
+            ),
         ),
-        ("sensors", QT_TRANSLATE_NOOP("swiftGuard", "Sensors"), "devices", ""),
+        (
+            "sensors",
+            QT_TRANSLATE_NOOP("swiftGuard", "Sensors"),
+            "devices",
+            "",
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Monitored interfaces and their status"
+            ),
+        ),
         (
             "responses",
             QT_TRANSLATE_NOOP("swiftGuard", "Responses"),
             "shield",
             QT_TRANSLATE_NOOP("swiftGuard", "Choose actions"),
+            QT_TRANSLATE_NOOP("swiftGuard", "What happens during an alarm"),
         ),
         (
             "devices",
             QT_TRANSLATE_NOOP("swiftGuard", "Devices"),
             "usb",
             QT_TRANSLATE_NOOP("swiftGuard", "Connections & approvals"),
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Known devices, approvals and dead-man switches"
+            ),
         ),
     ):
-        control = NavigationTile(window, key, title, symbol, hint)
+        control = NavigationTile(window, key, title, symbol, hint, tip)
         controls.addWidget(control, 1)
         window.open_buttons[key] = control
     window.body.addLayout(controls)

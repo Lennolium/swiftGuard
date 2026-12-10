@@ -50,6 +50,7 @@ class NavigationTile(FeedbackButton):
         title: str,
         symbol: str,
         hint: str,
+        tip: str,
     ) -> None:
         """
         Initialize a navigation tile and connect it to its panel.
@@ -66,6 +67,8 @@ class NavigationTile(FeedbackButton):
         :type symbol: str
         :param hint: Supporting text shown below the title.
         :type hint: str
+        :param tip: Translatable tooltip naming the panel's content.
+        :type tip: str
         :return: None.
         :rtype: None
         """
@@ -92,14 +95,7 @@ class NavigationTile(FeedbackButton):
             ),
             title=title,
         )
-        bind(
-            self,
-            "toolTip",
-            QT_TRANSLATE_NOOP(
-                "swiftGuard", "Open {title} in a separate panel"
-            ),
-            title=title,
-        )
+        bind(self, "toolTip", tip)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(lambda: controller.toggle_box(key))
 

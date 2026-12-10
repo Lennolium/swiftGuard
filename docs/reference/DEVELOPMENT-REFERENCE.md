@@ -305,9 +305,10 @@ Opening Settings normally resets its content to the top, including after
 focus restoration. "Configure email" instead aligns the Email delivery
 heading with the viewport's top edge and focuses the SMTP host field.
 
-Main and auxiliary panels fade in over 150 ms without moving, zooming or
-delaying focus and interaction. Dismissal is immediate. Hiding or shutdown
-retires unfinished reveals; reopening starts a fresh reveal. Alarms,
+The main window fades in over 220 ms. Auxiliary panels fade in over 220 ms
+while sliding down 12 pixels, and fade out over 150 ms while sliding back up.
+The transitions do not delay interaction. Hiding or shutdown retires
+unfinished reveals; reopening starts a fresh reveal. Alarms,
 critical outcomes and configuration failures bypass or cancel reveals so
 urgent information is fully visible immediately. macOS Reduce Motion
 disables the effect; unsupported offscreen/minimal/Wayland platforms use
@@ -385,6 +386,11 @@ immediately, so no outdated warning/success color lingers. Monitoring, access
 checks and protection actions never wait for animation.
 
 The countdown contains only the centered number; its banner names the device.
+During the countdown the navigation tiles and Settings/About buttons are
+disabled. The tiles show today's alert-marked event count, excluding defused
+entries, the connected-device count, or a locked label. The defuse button has
+an orange glow, and the colored brand text and background mist turn orange.
+A critical outcome turns them red until the outcome is dismissed.
 Critical outcomes persist until dismissed with X; pausing does not clear them.
 Defused outcomes also clear when protection is paused or superseded by a new
 incident. Beenden opens a theme-matched confirmation; Geschützt bleiben is
@@ -662,7 +668,8 @@ QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m
 ### Helper soak, fuzz and self-test
 
 The production build and both CI test jobs run a 200-round soak against the
-release-configured test server. CI also fuzzes each parser for 60 seconds in
+release-configured test server when tests are enabled. Documentation-only
+CI changes skip the test steps. CI also fuzzes each parser for 60 seconds in
 a separate job and uploads crashing inputs as the `fuzz-artifacts` artifact.
 The self-test stays manual. The default unittest suite only runs a short soak
 smoke test when `target/debug/swiftguardhelper` exists. For local runs, build
@@ -672,7 +679,7 @@ the soak script from `src/swiftguard`:
 ```bash
 # Unprivileged test server in a new hidden home directory (default):
 .venv-python315/bin/python -m scripts.helper_soak --rounds 200 --seed 1
-# No pauses between rounds; repeat a failing run with its printed seed:
+# No random pauses; burst rounds still have a 0.25 s settling interval:
 .venv-python315/bin/python -m scripts.helper_soak --rounds 300 --min-interval 0 --max-interval 0 --seed 2
 # Installed development helper; canaries are really shredded:
 .venv-python315/bin/python -m scripts.helper_soak --development
@@ -703,9 +710,19 @@ input under `fuzz/artifacts/`; replay it with
 
 Installed releases accept only the signed app, so they are checked with the
 in-app self-test: Option-click **Check** in Settings, confirm and
-authenticate. It runs 100 rounds with up to five concurrent health logins,
-keeps two of eight sockets free and stops on any incident or alarm. The
-result is recorded in the event log.
+authenticate. It runs up to 100 rounds with up to five concurrent health logins,
+using at most six of the helper's eight sockets for the test. The remaining
+capacity is not exclusively reserved: other connections can occupy it.
+A new incident or alarm requests cancellation. A sent helper operation may
+already be running. The result is recorded in the event log.
+`Rounds: 59/100` counts successful rounds out of those requested, not rounds
+attempted. `Failures` counts individual failed operations, so one burst
+round can add several. Production connections wait up to five seconds for a
+native identity or signing worker; each worker still handles only one
+operation at a time. Existing connection and request deadlines can end the
+wait sooner. A busy or stalled worker can still cause a connection or request
+to fail. Simulation soak tests do not establish that production identity and
+Keychain checks succeed under load.
 
 Cocoa checks require macOS. Previews composite only app-owned widgets, never
 desktop contents. Tests call `capture_cluster` directly with an explicit target;
