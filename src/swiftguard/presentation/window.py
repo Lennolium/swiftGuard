@@ -38,6 +38,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QCloseEvent,
+    QColor,
     QCursor,
     QDesktopServices,
     QFont,
@@ -80,8 +81,11 @@ from presentation.components.controls import (
     TimeRing,
 )
 from presentation.components.motion import (
+    dismiss_window,
     finish_window_reveal,
     increased_contrast_enabled,
+    retarget_window_reveal,
+    window_dismissing,
 )
 from presentation.components.widgets import (
     Box,
@@ -91,6 +95,7 @@ from presentation.components.widgets import (
 from presentation.controllers.autostart import AutostartController
 from presentation.controllers.maintenance import MaintenanceController
 from presentation.controllers.preferences import PreferencesController
+from presentation.controllers.self_test import SelfTestController
 from presentation.controllers.updates import UpdateController
 from presentation.i18n import (
     QT_TRANSLATE_NOOP,
@@ -117,6 +122,7 @@ from presentation.styling.themes import (
     THEMES,
     normalize_appearance,
     resolve_theme,
+    tone_accent,
 )
 from presentation.views import history, status
 from presentation.views.integrity_alert import IntegrityAlert
@@ -159,6 +165,7 @@ class SwiftGuardWindow(Box):
     countdown_ring: TimeRing
     message_box: QFrame
     alarm_message: QLabel
+    brand_tone: str
     outcome_ack: FeedbackButton
     reaction_summary: QLabel
     separator: QFrame
@@ -482,6 +489,8 @@ class SwiftGuardWindow(Box):
         super().__init__(self, "main_window", "swiftGuard", QSize(650, 310))
         self.session.setParent(self)
         self.maintenance = MaintenanceController(self)
+        self.self_test = SelfTestController(self)
+        self.brand_tone = ""
         self.build_main_window()
         self.build_events()
         self.event_list.verticalScrollBar().valueChanged.connect(
@@ -956,9 +965,7 @@ class SwiftGuardWindow(Box):
                 retranslate_widget(widget)
                 if isinstance(widget, DesignComboBox):
                     widget.retranslate()
-        self.drag_title.setPixmap(
-            banner_pixmap(THEMES[self.theme], self.devicePixelRatioF())
-        )
+        self.render_brand()
         self.event_cache = None
         self.event_search_text.clear()
         self.refresh()
@@ -968,6 +975,26 @@ class SwiftGuardWindow(Box):
         self.grace_ring.setValue(self.grace_ring.value)
         shredding.refresh_shredding(self)
         self.arrange()
+
+    def render_brand(self) -> None:
+        """
+        Tint the wordmark accent and window mist for an incident.
+
+        :return: None.
+        :rtype: None
+        """
+
+        theme = THEMES[self.theme]
+        self.drag_title.setPixmap(
+            banner_pixmap(
+                theme,
+                self.devicePixelRatioF(),
+                accent=tone_accent(theme, self.brand_tone)
+                if self.brand_tone
+                else None,
+            )
+        )
+        self.update()
 
     def build_about(self) -> None:
         """
@@ -1009,7 +1036,12 @@ class SwiftGuardWindow(Box):
         self.update_status_item()
         self.sync_open_buttons()
 
-    def set_notification(self, text: str, context: str = "settings") -> None:
+    def set_notification(
+        self,
+        text: str,
+        context: str = "settings",
+        dismissible: bool = False,
+    ) -> None:
         """
         Set the status notice and its destination panel.
 
@@ -1017,6 +1049,8 @@ class SwiftGuardWindow(Box):
         :type text: str
         :param context: Key of the panel opened by the notice.
         :type context: str
+        :param dismissible: Hide the notice once its panel is opened.
+        :type dismissible: bool
         :raises ValueError: If ``context`` is not a registered panel
             key.
         :return: None.
@@ -1027,6 +1061,7 @@ class SwiftGuardWindow(Box):
             raise ValueError(f"Unknown notification context: {context}")
         self.notification_context = context
         self.notification_text = text
+        self.notification_dismissible = dismissible
         self.refresh_notification()
 
     def set_filevault_warning(self, state: str) -> None:
@@ -1119,6 +1154,14 @@ class SwiftGuardWindow(Box):
             self.updates.show_notice()
             return
         self.toggle_box(self.notification_target)
+        # Keep the notice when a history warning was shown instead.
+        if (
+            self.notification_dismissible
+            and self.notification_target == self.notification_context
+            and not self.model.history_error
+        ):
+            self.set_notification("")
+            return
         if self.notification_target == "settings":
             bind(
                 self.settings_context,
@@ -1563,9 +1606,7 @@ class SwiftGuardWindow(Box):
 
         theme = THEMES[self.theme]
         self.separator.setStyleSheet(style("separator", color=theme.line))
-        self.drag_title.setPixmap(
-            banner_pixmap(theme, self.devicePixelRatioF())
-        )
+        self.render_brand()
         font = self.about_banner.font()
         bind(
             self.about_license,
@@ -1624,7 +1665,7 @@ class SwiftGuardWindow(Box):
         """
 
         box = self.boxes[key]
-        if box.isVisible():
+        if self.box_open(key):
             box.close()
         else:
             self.reveal_box(key)
@@ -1648,7 +1689,7 @@ class SwiftGuardWindow(Box):
             self.set_touch_id_availability(
                 self.model.authentication.touch_id_available()
             )
-        if key == "shredding" and not self.boxes[key].isVisible():
+        if key == "shredding" and not self.box_open(key):
             if (
                 self.preferences.critical_authentication_required()
                 and not self.preferences.critical_changes_allowed()
@@ -1661,7 +1702,9 @@ class SwiftGuardWindow(Box):
         if key != "developer":
             for other_key, box in self.boxes.items():
                 if other_key not in (key, "developer"):
-                    box.hide()
+                    dismiss_window(box, immediate=self.urgent_state())
+        # Cancel a fade-out still in flight so the panel reveals afresh.
+        finish_window_reveal(self.boxes[key])
         self.arrange((key,))
         self.boxes[key].show()
         self.boxes[key].activateWindow()
@@ -1677,6 +1720,34 @@ class SwiftGuardWindow(Box):
             self.event_list.doItemsLayout()
             self.event_list.scrollToTop()
 
+    def box_open(self, key: str) -> bool:
+        """
+        Report whether a panel is shown and not already fading out.
+
+        :param key: Identifier of the registered auxiliary panel.
+        :type key: str
+        :return: Whether the panel counts as open.
+        :rtype: bool
+        """
+
+        box = self.boxes[key]
+        return box.isVisible() and not window_dismissing(box)
+
+    def urgent_state(self) -> bool:
+        """
+        Report whether protection state must skip window transitions.
+
+        :return: Whether an alarm, critical outcome or configuration
+            error is pending.
+        :rtype: bool
+        """
+
+        return (
+            self.model.alarm
+            or self.model.outcome == "critical"
+            or bool(self.model.configuration_error)
+        )
+
     def sync_open_buttons(self) -> None:
         """
         Synchronize panel launcher checks and settings/about icons.
@@ -1685,12 +1756,13 @@ class SwiftGuardWindow(Box):
         :rtype: None
         """
 
+        for launcher in self.launchers():
+            self.clear_stale_hover(launcher)
         for key, control in self.open_buttons.items():
             with QSignalBlocker(control):
-                control.setChecked(self.boxes[key].isVisible())
+                control.setChecked(self.box_open(key))
             control.update()
         if hasattr(self, "settings_button"):
-            theme = THEMES[self.theme]
             for key, button in (
                 ("settings", self.settings_button),
                 ("about", self.about_button),
@@ -1698,13 +1770,75 @@ class SwiftGuardWindow(Box):
                 button.setIcon(
                     icon(
                         button.property("symbol"),
-                        theme.accent
-                        if self.boxes[key].isVisible() or button.underMouse()
-                        else theme.muted,
+                        self.corner_icon_color(key, button.underMouse()),
                         17,
                     )
                 )
             self.update_notification_style()
+
+    def launchers(self) -> list[QWidget]:
+        """
+        List the tiles and corner buttons that open panels.
+
+        :return: Panel launchers built so far.
+        :rtype: list[QWidget]
+        """
+
+        launchers: list[QWidget] = list(
+            getattr(self, "open_buttons", {}).values()
+        )
+        if hasattr(self, "settings_button"):
+            launchers += [self.settings_button, self.about_button]
+        return launchers
+
+    @staticmethod
+    def clear_stale_hover(widget: QWidget) -> bool:
+        """
+        Drop hover that Qt keeps or replays for a cursor elsewhere.
+
+        macOS skips Leave while a panel is active and replays Enter from
+        the last known position when the main window regains focus.
+
+        :param widget: Launcher to check against the real cursor.
+        :type widget: QWidget
+        :return: Whether a stale hover was removed.
+        :rtype: bool
+        """
+
+        if not widget.underMouse() or widget.rect().contains(
+            widget.mapFromGlobal(QCursor.pos())
+        ):
+            return False
+        widget.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+        widget.update()
+        return True
+
+    def corner_icon_color(self, key: str, hovered: bool) -> str:
+        """
+        Tint the settings or about icon by panel, hover and lock state.
+
+        :param key: Panel opened by the icon button.
+        :type key: str
+        :param hovered: Whether the pointer rests on the button.
+        :type hovered: bool
+        :return: Hex color for the icon.
+        :rtype: str
+        """
+
+        theme = THEMES[self.theme]
+        button = (
+            self.settings_button if key == "settings" else self.about_button
+        )
+        if not button.isEnabled():
+            # Fade toward the surface so the locked icon reads inactive.
+            muted = QColor(theme.muted)
+            surface = QColor(theme.background)
+            return QColor(
+                (muted.red() + 2 * surface.red()) // 3,
+                (muted.green() + 2 * surface.green()) // 3,
+                (muted.blue() + 2 * surface.blue()) // 3,
+            ).name()
+        return theme.accent if hovered or self.box_open(key) else theme.muted
 
     def update_notification_style(self, hovered: bool | None = None) -> None:
         """
@@ -1794,7 +1928,9 @@ class SwiftGuardWindow(Box):
             for key, box in self.boxes.items():
                 if key == "developer":
                     continue
-                if not box.isVisible() and key not in opening:
+                if window_dismissing(box) or (
+                    not box.isVisible() and key not in opening
+                ):
                     continue
                 top = self.geometry().bottom() + 2
                 preferred_height = box.sizeHint().height()
@@ -1822,7 +1958,10 @@ class SwiftGuardWindow(Box):
                 rect = clamp_rect(
                     QRect(self.x(), top, self.width(), max(180, height)), area
                 )
-                box.setGeometry(rect)
+                if retarget_window_reveal(box, rect.topLeft()):
+                    box.resize(rect.size())
+                else:
+                    box.setGeometry(rect)
         finally:
             self.positioning = False
         self.update_pointers()
@@ -1864,7 +2003,7 @@ class SwiftGuardWindow(Box):
             and self.isMinimized()
         ):
             self.restore_boxes: list[str] = [
-                key for key, box in self.boxes.items() if box.isVisible()
+                key for key in self.boxes if self.box_open(key)
             ]
             for box in self.boxes.values():
                 box.hide()
@@ -1964,21 +2103,25 @@ class SwiftGuardWindow(Box):
         ):
             self.update_notification_style(event.type() == QEvent.Type.Enter)
         if (
+            event.type() == QEvent.Type.Enter
+            and isinstance(watched, QWidget)
+            and watched in self.launchers()
+            and self.clear_stale_hover(watched)
+        ):
+            return True
+        if (
             hasattr(self, "settings_button")
             and isinstance(watched, QPushButton)
             and watched in (self.settings_button, self.about_button)
             and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave)
         ):
             key = "settings" if watched is self.settings_button else "about"
-            theme = THEMES[self.theme]
-            active = (
-                event.type() == QEvent.Type.Enter
-                or self.boxes[key].isVisible()
-            )
             watched.setIcon(
                 icon(
                     watched.property("symbol"),
-                    theme.accent if active else theme.muted,
+                    self.corner_icon_color(
+                        key, event.type() == QEvent.Type.Enter
+                    ),
                     17,
                 )
             )

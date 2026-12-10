@@ -74,9 +74,12 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.drag_title.setFixedHeight(35)
     bind(window.drag_title, "accessibleName", "swiftGuard")
     status = horizontal(15)
+    # Pin title and button to the top so the taller countdown ring
+    # extends the row downward instead of recentring its contents.
+    status_line = horizontal(15)
     window.mark = caption("", 20)
     window.mark.setFixedSize(44, 44)
-    status.addWidget(window.mark)
+    status_line.addWidget(window.mark)
     titles = QVBoxLayout()
     titles.setSpacing(3)
     window.status = caption("", 25, True, animated=True)
@@ -90,16 +93,21 @@ def build_main_window(window: SwiftGuardWindow) -> None:
         label.setProperty("elide", True)
     titles.addWidget(window.status)
     titles.addWidget(window.note)
-    status.addLayout(titles, 1)
+    status_line.addLayout(titles, 1)
     window.pause = action("", window.toggle_protection, "pause")
-    status.addWidget(window.pause)
+    status_line.addWidget(window.pause)
+    column = QVBoxLayout()
+    column.setSpacing(0)
+    column.addLayout(status_line)
+    column.addStretch(1)
+    status.addLayout(column, 1)
     window.body.addLayout(status)
     window.configuration_notice = caption("", 12, True)
     window.configuration_notice.setWordWrap(True)
     window.configuration_notice.hide()
     window.body.addWidget(window.configuration_notice)
     window.countdown_ring = TimeRing(window, editable=False)
-    status.insertWidget(0, window.countdown_ring)
+    status.insertWidget(0, window.countdown_ring, 0, Qt.AlignmentFlag.AlignTop)
     window.countdown_ring.hide()
     window.message_box = QFrame()
     window.message_box.setObjectName("incidentBanner")
@@ -130,42 +138,58 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.body.addWidget(window.separator)
     controls = horizontal(6)
     window.open_buttons = {}
-    for key, title, symbol, hint in (
+    for key, title, symbol, hint, tip in (
         (
             "events",
             QT_TRANSLATE_NOOP("swiftGuard", "Events"),
             "clock",
             QT_TRANSLATE_NOOP("swiftGuard", "View history"),
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Incidents, defusals and changes over time"
+            ),
         ),
-        ("sensors", QT_TRANSLATE_NOOP("swiftGuard", "Sensors"), "devices", ""),
+        (
+            "sensors",
+            QT_TRANSLATE_NOOP("swiftGuard", "Sensors"),
+            "devices",
+            "",
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Monitored interfaces and their status"
+            ),
+        ),
         (
             "responses",
             QT_TRANSLATE_NOOP("swiftGuard", "Responses"),
             "shield",
             QT_TRANSLATE_NOOP("swiftGuard", "Choose actions"),
+            QT_TRANSLATE_NOOP("swiftGuard", "What happens during an alarm"),
         ),
         (
             "devices",
             QT_TRANSLATE_NOOP("swiftGuard", "Devices"),
             "usb",
             QT_TRANSLATE_NOOP("swiftGuard", "Connections & approvals"),
+            QT_TRANSLATE_NOOP(
+                "swiftGuard", "Known devices, approvals and dead-man switches"
+            ),
         ),
     ):
-        control = NavigationTile(window, key, title, symbol, hint)
+        control = NavigationTile(window, key, title, symbol, hint, tip)
         controls.addWidget(control, 1)
         window.open_buttons[key] = control
     window.body.addLayout(controls)
     footer = horizontal(6)
     window.notification = action(
-        "", window.open_notification, "info", role="notice"
+        "", window.open_notification, "info", role="notice", elide=True
     )
     window.notification.setStyleSheet(style("notification"))
     window.notification_target = "settings"
     window.notification_context = "settings"
     window.notification_text = ""
+    window.notification_dismissible = False
     window.filevault_state = "enabled"
     window.filevault_preview = False
-    footer.addWidget(window.notification, 1)
+    footer.addWidget(window.notification)
     window.notification.hide()
     footer.addStretch(1)
     window.settings_button = action(
@@ -195,7 +219,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
         "toolTip",
         QT_TRANSLATE_NOOP(
             "swiftGuard",
-            "Quit swiftGuard completely, including the menu bar icon",
+            "Quit swiftGuard completely; the privileged helper keeps running",
         ),
     )
     footer.addWidget(window.settings_button)

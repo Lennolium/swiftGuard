@@ -806,7 +806,7 @@ def daemon_plist() -> bytes:
             "AssociatedBundleIdentifiers": ["dev.lennolium.swiftguard"],
             "ExitTimeOut": 40,
             "Umask": 63,
-            "ProcessType": "Background",
+            "ProcessType": "Standard",
         }
     )
 
@@ -827,7 +827,7 @@ def development_plist() -> bytes:
             "ThrottleInterval": 10,
             "ExitTimeOut": 40,
             "Umask": 63,
-            "ProcessType": "Background",
+            "ProcessType": "Standard",
         }
     )
 

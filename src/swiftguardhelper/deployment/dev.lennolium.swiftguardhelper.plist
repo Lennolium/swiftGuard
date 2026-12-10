@@ -24,6 +24,6 @@
     <key>Umask</key>
     <integer>63</integer>
     <key>ProcessType</key>
-    <string>Background</string>
+    <string>Standard</string>
 </dict>
 </plist>

@@ -645,7 +645,9 @@ fields do not accept JSON booleans. The client checks the root-owned socket ance
 socket properties and server UID. The helper checks kernel peer credentials
 and matches the service's verified user identity. In production, the app also
 authenticates the pinned helper, and the helper verifies the pinned app and
-signed requests. This is a local Unix socket, not TCP or an encrypted
+signed requests. The helper repeats the full app verification for every
+connection and request within an eight-second budget; an expired check is
+denied, never skipped. This is a local Unix socket, not TCP or an encrypted
 transport. An authenticated socket can be delegated; root and a malicious
 administrator are outside this boundary. In development, other processes
 trusted by the same-user identity are also outside it.
@@ -799,6 +801,11 @@ validate current login evidence; failed exchanges are not reconnected and
 replayed, and denied, unavailable or invalid results retire the socket.
 Service shutdown suppresses late callbacks and wakes idle retirement without
 blocking the UI. Other helper operations do not share this socket.
+The app's native helper-identity verification and Keychain signing each use
+a separate single-operation worker. Callers wait up to five seconds for a
+busy worker, subject to their enclosing deadlines. An in-flight native
+operation retains its slot after cancellation until it finishes. Timeouts
+remain failures; the wait does not replace or relax verification.
 The picker also logs DEBUG time to receipt of the access result and to the native
 dialog call, including any wait for application activation. These diagnostics
 contain no selected paths, signatures or key material. The native-call marker
@@ -1224,6 +1231,34 @@ the complete journal, and verify status without invoking real destructive
 or power actions. During an update, protection may be temporarily unavailable.
 Use disposable data for development. The launchd registration, local socket
 and persistent replay journal remain separate from application settings.
+
+The installed helper can be checked repeatedly with a **helper self-test**
+(Option-click **Check** in Settings). Every run requires Touch ID or the
+password, even when critical-settings authentication is off. It is refused
+during active incidents, alarms, maintenance and configuration errors. A new
+incident requests cancellation of a running test. A helper operation already
+sent may still complete. The test runs up to 100 rounds of fresh authenticated
+login and STATUS, every second round alongside one to five concurrent health
+logins. When the helper advertises filesystem scope, each successful round also
+shreds a 4–64 KiB random canary that the app creates with exclusive, owner-only
+permissions in a new hidden home directory. A permissions check precedes
+shredding when preemption is supported. A successful shred requires the helper's
+confirmed reply and the canary's absence on disk. If filesystem scope is not
+available, shredding is skipped and reported. Power commands are never sent.
+Low journal capacity fails the round; five consecutive failures stop the test.
+
+The helper accepts at most eight sockets, and the test holds at most six to
+leave capacity for health and incident connections. Other connections can
+occupy the remaining slots; they are not reserved. Cancellation does not undo
+a canary operation already dispatched or guarantee an immediately available
+helper action slot. Each SHRED consumes one journal record. Filling all eight
+sockets and refusal of a ninth are tested against the unprivileged test server
+and in the helper's Rust tests, not by the installed app's self-test. A passed
+or stopped result notice disappears after five minutes or when clicked; a
+failure notice stays until clicked. The notice opens the event log. The log
+records counts, failure categories and latency percentiles, never paths. Its
+round count is successful rounds out of requested rounds; one failed round
+can contain multiple failed operations.
 
 ### Release, installation and maintenance
 

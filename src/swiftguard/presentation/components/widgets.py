@@ -29,6 +29,7 @@ from PySide6.QtCore import (
     QRectF,
     QSize,
     Qt,
+    QTimer,
 )
 from PySide6.QtGui import (
     QCloseEvent,
@@ -59,10 +60,12 @@ from PySide6.QtWidgets import (
 
 from presentation.components.buttons import CollapseButton
 from presentation.components.controls import (
+    ElidedButton,
     FeedbackButton,
 )
 from presentation.components.motion import (
     TransitionLabel,
+    dismiss_window,
     finish_window_reveal,
     reveal_window,
 )
@@ -72,7 +75,7 @@ from presentation.i18n import (
 )
 from presentation.styling.graphics import global_point, grain_texture
 from presentation.styling.styles import style, stylesheet
-from presentation.styling.themes import THEMES
+from presentation.styling.themes import THEMES, TONE_GLOWS
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
@@ -156,6 +159,7 @@ def action(
     symbol: str | None = None,
     checkable: bool = False,
     role: str | None = None,
+    elide: bool = False,
 ) -> FeedbackButton:
     """
     Create a styled button with optional icon, callback, and check
@@ -173,11 +177,14 @@ def action(
     :type checkable: bool
     :param role: Optional style role used by the button stylesheet.
     :type role: str or None
+    :param elide: Whether long text ends in an ellipsis instead of
+        widening the layout.
+    :type elide: bool
     :return: The configured feedback button.
     :rtype: FeedbackButton
     """
 
-    widget = FeedbackButton()
+    widget = ElidedButton() if elide else FeedbackButton()
     bind(widget, "text", value)
     widget.setProperty("symbol", symbol)
     if symbol:
@@ -287,6 +294,8 @@ class Surface(QFrame):
         """
 
         name = self.controller.theme
+        if self.controller.brand_tone:
+            return (TONE_GLOWS[self.controller.brand_tone],)
         if name == "default_light":
             return THEMES["graphite"].glow[:1]
         if name == "default_dark":
@@ -549,12 +558,10 @@ class Box(QWidget):
         :rtype: None
         """
 
-        model = self.controller.model
         reveal_window(
             self,
-            immediate=model.alarm
-            or model.outcome == "critical"
-            or bool(model.configuration_error),
+            immediate=self.controller.urgent_state(),
+            slide=self.key != "main_window",
         )
         super().showEvent(event)
 
@@ -570,6 +577,9 @@ class Box(QWidget):
 
         finish_window_reveal(self)
         super().hideEvent(event)
+        if self.key != "main_window":
+            # Runs after macOS reactivates the main window.
+            QTimer.singleShot(0, self.controller.sync_open_buttons)
 
     def moveEvent(self, event: QMoveEvent) -> None:
         """
@@ -614,7 +624,7 @@ class Box(QWidget):
         """
 
         if self.key != "main_window":
-            self.hide()
+            dismiss_window(self, immediate=self.controller.urgent_state())
             self.controller.sync_open_buttons()
             self.controller.arrange()
             event.ignore()

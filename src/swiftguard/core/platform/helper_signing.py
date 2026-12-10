@@ -28,6 +28,8 @@ from concurrent.futures.thread import ThreadPoolExecutor
 from threading import BoundedSemaphore
 from typing import TypeVar
 
+from core.platform.helper_identity import acquire_slot
+
 DOMAIN = b"swiftGuard/helper-request/v1\0"
 KEY_LABEL = "swiftGuard Helper Request Signing"
 LOGGER = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ async def _off_loop(operation: Callable[[], _T]) -> _T:
 
     import asyncio
 
-    if not _SLOT.acquire(blocking=False):
+    if not await acquire_slot(_SLOT):
         raise SigningError("Helper signing worker is busy")
     try:
         future = _WORKER.submit(operation)

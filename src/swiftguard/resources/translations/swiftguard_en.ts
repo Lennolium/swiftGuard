@@ -269,9 +269,24 @@
         <translation>{title} · opens a separate panel</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="115"/>
-        <source>Open {title} in a separate panel</source>
-        <translation>Open {title} in a separate panel</translation>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Incidents, defusals and changes over time</source>
+        <translation>Incidents, defusals and changes over time</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Monitored interfaces and their status</source>
+        <translation>Monitored interfaces and their status</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>What happens during an alarm</source>
+        <translation>What happens during an alarm</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Known devices, approvals and dead-man switches</source>
+        <translation>Known devices, approvals and dead-man switches</translation>
     </message>
     <message>
         <location filename="../../presentation/components/delegates.py" line="135"/>
@@ -431,8 +446,8 @@
     </message>
     <message>
         <location filename="../../presentation/pages/main.py" line="195"/>
-        <source>Quit swiftGuard completely, including the menu bar icon</source>
-        <translation>Quit swiftGuard completely, including the menu bar icon</translation>
+        <source>Quit swiftGuard completely; the privileged helper keeps running</source>
+        <translation>Quit swiftGuard completely; the privileged helper keeps running</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/events.py" line="64"/>
@@ -1580,11 +1595,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>No response snapshot</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="511"/>
-        <source>Settings at the time of the event</source>
-        <translation>Settings at the time of the event</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/history.py" line="593"/>
         <source>Details collapsed</source>
         <translation>Details collapsed</translation>
@@ -1673,8 +1683,13 @@ and this sensor are active. Replaces approval.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/status.py" line="376"/>
-        <source>{reason} · Selected response: {action}.</source>
-        <translation>{reason} · Selected response: {action}.</translation>
+        <source>{reason} · {action}.</source>
+        <translation>{reason} · {action}.</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="376"/>
+        <source>{reason} · {action} · {problem}.</source>
+        <translation>{reason} · {action} · {problem}.</translation>
     </message>
     <message>
         <source>{reason} · Response triggered: {action}.</source>
@@ -1763,6 +1778,19 @@ and this sensor are active. Replaces approval.</translation>
         <translation>
             <numerusform>%n connected</numerusform>
             <numerusform>%n connected</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>Locked</source>
+        <translation>Locked</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>%n critical</source>
+        <translation>
+            <numerusform>%n critical</numerusform>
+            <numerusform>%n critical</numerusform>
         </translation>
     </message>
     <message>
@@ -3468,6 +3496,70 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <location filename="../../presentation/views/crash_report.py" line="195"/>
         <source>Could not open the reporting destination. Copy the report and contact swiftguard@lennolium.dev.</source>
         <translation>Could not open the reporting destination. Copy the report and contact swiftguard@lennolium.dev.</translation>
+    </message>
+    <message>
+        <source>Check helper connection. Option-click runs a self-test.</source>
+        <translation>Check helper connection. Option-click runs a self-test.</translation>
+    </message>
+    <message>
+        <source>Self-test running: {done} of {rounds} rounds</source>
+        <translation>Self-test running: {done} of {rounds} rounds</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Rounds</source>
+        <translation>Rounds</translation>
+    </message>
+    <message>
+        <source>Failures</source>
+        <translation>Failures</translation>
+    </message>
+    <message>
+        <source>Self-test unavailable: helper not ready or incident active.</source>
+        <translation>Self-test unavailable: helper not ready or incident active.</translation>
+    </message>
+    <message>
+        <source>Helper self-test</source>
+        <translation>Helper self-test</translation>
+    </message>
+    <message>
+        <source>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</source>
+        <translation>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</translation>
+    </message>
+    <message>
+        <source>Authenticate to run the helper self-test.</source>
+        <translation>Authenticate to run the helper self-test.</translation>
+    </message>
+    <message>
+        <source>The helper self-test could not start.</source>
+        <translation>The helper self-test could not start.</translation>
+    </message>
+    <message>
+        <source>Passed</source>
+        <translation>Passed</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Helper self-test passed.</source>
+        <translation>Helper self-test passed.</translation>
+    </message>
+    <message>
+        <source>Helper self-test stopped early.</source>
+        <translation>Helper self-test stopped early.</translation>
+    </message>
+    <message>
+        <source>Helper self-test failed. Details are in the event log.</source>
+        <translation>Helper self-test failed. Details are in the event log.</translation>
     </message>
 </context>
 </TS>

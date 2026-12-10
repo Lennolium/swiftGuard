@@ -85,6 +85,7 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `scripts/scanner_reports.py`                           | Structured scanner report validation                                                        |
 | `scripts/analysis/`                                    | Release scanner configurations and Pysa models                                              |
 | `scripts/reset_settings.py`                            | Preview-first, explicitly confirmed macOS settings reset                                    |
+| `scripts/helper_soak.py`                               | Repeated helper canary rounds against a test server or development helper                   |
 | `tests/presentation/test_window.py`                    | UI, model and native integration regression coverage                                        |
 | `tests/core/storage/test_event_store.py`               | Persistence, retention, recovery and error regressions                                      |
 | `tests/core/storage/test_history_writer.py`            | Blocked/failed storage, ordering, queue limits and nonblocking shutdown                     |
@@ -97,6 +98,8 @@ See the [app README](../../src/swiftguard/README.md) for environment setup.
 | `tests/core/protection/test_incident.py`               | Window-free transitions, immutable context, fresh auth, ordered handoff and one-shot expiry |
 | `tests/core/protection/test_responses.py`              | Isolated dispatch, confirmation, simulation gate, deadlines and stale callbacks             |
 | `tests/scripts/test_reset_settings.py`                 | Isolated reset scope, refusal and Keychain failure checks                                   |
+| `tests/core/platform/test_helper_stress.py`            | Canary confirmation, burst limits, capacity probes, failure limits and cancellation         |
+| `tests/presentation/controllers/test_self_test.py`     | Option-click self-test gating, authentication, cancellation, cleanup and notice expiry      |
 
 Packages group code by responsibility rather than by individual classes or
 functions. Shared history policy lives in `core/config.py`; implementation-local
@@ -302,9 +305,10 @@ Opening Settings normally resets its content to the top, including after
 focus restoration. "Configure email" instead aligns the Email delivery
 heading with the viewport's top edge and focuses the SMTP host field.
 
-Main and auxiliary panels fade in over 150 ms without moving, zooming or
-delaying focus and interaction. Dismissal is immediate. Hiding or shutdown
-retires unfinished reveals; reopening starts a fresh reveal. Alarms,
+The main window fades in over 220 ms. Auxiliary panels fade in over 220 ms
+while sliding down 12 pixels, and fade out over 150 ms while sliding back up.
+The transitions do not delay interaction. Hiding or shutdown retires
+unfinished reveals; reopening starts a fresh reveal. Alarms,
 critical outcomes and configuration failures bypass or cancel reveals so
 urgent information is fully visible immediately. macOS Reduce Motion
 disables the effect; unsupported offscreen/minimal/Wayland platforms use
@@ -382,6 +386,11 @@ immediately, so no outdated warning/success color lingers. Monitoring, access
 checks and protection actions never wait for animation.
 
 The countdown contains only the centered number; its banner names the device.
+During the countdown the navigation tiles and Settings/About buttons are
+disabled. The tiles show today's alert-marked event count, excluding defused
+entries, the connected-device count, or a locked label. The defuse button has
+an orange glow, and the colored brand text and background mist turn orange.
+A critical outcome turns them red until the outcome is dismissed.
 Critical outcomes persist until dismissed with X; pausing does not clear them.
 Defused outcomes also clear when protection is paused or superseded by a new
 incident. Beenden opens a theme-matched confirmation; Geschützt bleiben is
@@ -655,6 +664,65 @@ not enable the separate security rules.
 QT_QPA_PLATFORM=cocoa SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m unittest discover -s tests -t . -q
 QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m unittest discover -s tests -t . -q
 ```
+
+### Helper soak, fuzz and self-test
+
+The production build and both CI test jobs run a 200-round soak against the
+release-configured test server when tests are enabled. Documentation-only
+CI changes skip the test steps. CI also fuzzes each parser for 60 seconds in
+a separate job and uploads crashing inputs as the `fuzz-artifacts` artifact.
+The self-test stays manual. The default unittest suite only runs a short soak
+smoke test when `target/debug/swiftguardhelper` exists. For local runs, build
+the test server once from `src/swiftguardhelper` with `cargo build`, then run
+the soak script from `src/swiftguard`:
+
+```bash
+# Unprivileged test server in a new hidden home directory (default):
+.venv-python315/bin/python -m scripts.helper_soak --rounds 200 --seed 1
+# No random pauses; burst rounds still have a 0.25 s settling interval:
+.venv-python315/bin/python -m scripts.helper_soak --rounds 300 --min-interval 0 --max-interval 0 --seed 2
+# Installed development helper; canaries are really shredded:
+.venv-python315/bin/python -m scripts.helper_soak --development
+```
+
+`--rounds` accepts 1–1000 and intervals 0–60 seconds (defaults: 100 rounds,
+0.05–1.5 s). It prints its seed first; pass it with `--seed` to repeat a
+run. The script prints latency percentiles per phase, failure
+categories and server-side refusals, then `PASS` or `FAIL`; the exit status
+is nonzero on failure. Against the test server the largest burst fills all
+eight helper sockets and a ninth client must be refused. With `--development`
+at most six sockets are used. Power commands are never sent.
+
+The `cargo-fuzz` targets `frame`, `request`, `signed_request`,
+`worker_input` and `worker_report` cover the helper's parsers, not
+concurrency. Stable Rust needs `-s none`:
+
+```bash
+cargo install cargo-fuzz --locked
+cd ../swiftguardhelper/fuzz
+cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
+```
+
+`Done N runs` without a crash is a pass. A crash stops the run and saves the
+input under `fuzz/artifacts/`; replay it with
+`cargo fuzz run -s none <target> <artifact>`. `corpus/`, `artifacts/` and
+`target/` are git-ignored.
+
+Installed releases accept only the signed app, so they are checked with the
+in-app self-test: Option-click **Check** in Settings, confirm and
+authenticate. It runs up to 100 rounds with up to five concurrent health logins,
+using at most six of the helper's eight sockets for the test. The remaining
+capacity is not exclusively reserved: other connections can occupy it.
+A new incident or alarm requests cancellation. A sent helper operation may
+already be running. The result is recorded in the event log.
+`Rounds: 59/100` counts successful rounds out of those requested, not rounds
+attempted. `Failures` counts individual failed operations, so one burst
+round can add several. Production connections wait up to five seconds for a
+native identity or signing worker; each worker still handles only one
+operation at a time. Existing connection and request deadlines can end the
+wait sooner. A busy or stalled worker can still cause a connection or request
+to fail. Simulation soak tests do not establish that production identity and
+Keychain checks succeed under load.
 
 Cocoa checks require macOS. Previews composite only app-owned widgets, never
 desktop contents. Tests call `capture_cluster` directly with an explicit target;

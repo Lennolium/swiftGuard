@@ -2072,6 +2072,28 @@ class ProtectionModel(QObject):
             return QT_TRANSLATE_NOOP("swiftGuard", "Local response requested")
         return self._response_label(result)
 
+    @property
+    def local_response_problem(self) -> bool:
+        """
+        Report whether the current incident's local response went wrong.
+
+        :return: Whether execution failed, was unavailable, is unknown
+            or left shredding targets behind.
+        :rtype: bool
+        """
+
+        result = self.local_response
+        if (
+            result is None
+            or self.incidents.current is None
+            or result.request.incident.identifier
+            != self.incidents.current.identifier
+        ):
+            return False
+        return result.status in ("failed", "unavailable", "unknown") or (
+            result.component == "shred" and result.reason == "missing_targets"
+        )
+
     @staticmethod
     def _response_label(result: ResponseResult) -> str:
         """

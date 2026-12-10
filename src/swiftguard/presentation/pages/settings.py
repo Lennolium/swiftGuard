@@ -47,6 +47,7 @@ from presentation.controllers.maintenance import (
     MaintenanceOperation,
     available,
 )
+from presentation.controllers.self_test import ROUNDS
 from presentation.i18n import (
     LANGUAGES,
     QT_TRANSLATE_NOOP,
@@ -537,12 +538,15 @@ def _helper_and_update_settings(
     helper_row.addWidget(window.helper_status, 1)
     window.helper_check = action(
         QT_TRANSLATE_NOOP("swiftGuard", "Check"),
-        lambda: window.session.helper.probe(),
+        window.self_test.clicked,
     )
     bind(
         window.helper_check,
         "toolTip",
-        QT_TRANSLATE_NOOP("swiftGuard", "Check helper connection"),
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Check helper connection. Option-click runs a self-test.",
+        ),
     )
     helper_row.addWidget(window.helper_check)
     window.helper_toggle = action(
@@ -556,6 +560,7 @@ def _helper_and_update_settings(
     helper_row.addWidget(window.helper_toggle)
     layout.addLayout(helper_row)
     window.maintenance.changed.connect(lambda: refresh_helper(window))
+    window.self_test.changed.connect(lambda: refresh_helper(window))
     window.session.helper.changed.connect(lambda: refresh_helper(window))
     window.session.developer_arming_changed.connect(
         lambda: refresh_helper(window)
@@ -670,6 +675,15 @@ def _render_helper_indicator(
         text = QT_TRANSLATE_NOOP(
             "swiftGuard", "Waiting for administrator approval or maintenance…"
         )
+    label = translate("swiftGuard", text)
+    if window.self_test.running:
+        report = window.self_test.progress
+        label = translate(
+            "swiftGuard", "Self-test running: {done} of {rounds} rounds"
+        ).format(
+            done=report.attempted if report else 0,
+            rounds=report.rounds if report else ROUNDS,
+        )
     color = (
         "#c74747"
         if health.state == "unavailable"
@@ -687,11 +701,11 @@ def _render_helper_indicator(
     window.helper_dot.setStyleSheet(
         f"background-color: {color}; border-radius: 4px;"
     )
-    window.helper_dot.setAccessibleName(translate("swiftGuard", text))
+    window.helper_dot.setAccessibleName(label)
     window.helper_status.setProperty(
         "motionImmediate", health.state == "unavailable"
     )
-    window.helper_status.setText(translate("swiftGuard", text))
+    window.helper_status.setText(label)
 
 
 def _render_helper_controls(
@@ -708,10 +722,21 @@ def _render_helper_controls(
     :rtype: None
     """
 
+    testing = window.self_test.running
     window.helper_check.setEnabled(
-        window.session.helper.enabled
-        and not window.maintenance.busy
-        and health.state != "checking"
+        testing
+        or (
+            window.session.helper.enabled
+            and not window.maintenance.busy
+            and health.state != "checking"
+        )
+    )
+    bind(
+        window.helper_check,
+        "text",
+        QT_TRANSLATE_NOOP("swiftGuard", "Stop")
+        if testing
+        else QT_TRANSLATE_NOOP("swiftGuard", "Check"),
     )
     window.helper_toggle.setEnabled(
         available() and not window.maintenance.busy

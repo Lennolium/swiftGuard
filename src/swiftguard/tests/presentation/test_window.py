@@ -50,7 +50,9 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QAccessible,
     QColor,
+    QEnterEvent,
     QFocusEvent,
+    QHelpEvent,
     QImage,
     QMouseEvent,
     QPainter,
@@ -743,7 +745,9 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertEqual(s.model.outcome, "critical")
         self.assertIn("Critical", s.status.text())
         self.assertIn("Instant response", s.alarm_message.text())
-        self.assertIn("Selected response: Hibernate", s.alarm_message.text())
+        self.assertIn("· Hibernate.", s.alarm_message.text())
+        self.assertNotIn("Selected response", s.alarm_message.text())
+        self.assertNotIn("Local response", s.alarm_message.text())
         self.assertNotIn("simuliert", s.alarm_message.text())
         self.assertEqual(s.model.events[-1].rule.grace_seconds, 0)
         self.assertTrue(s.model.events[-1].alert)
@@ -773,6 +777,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertIn("Defuse deadline expired", s.alarm_message.text())
         self.assertIn("Hibernate", s.alarm_message.text())
         self.assertIn("#ad3d3d", s.status.styleSheet())
+        self.assertEqual(s.brand_tone, "critical")
+        self.assertEqual(s.surface._glow_colors(), ("#dc4f4f",))
         s.model.set_sensor("Wi-Fi", False)
         s.appearance.setCurrentIndex(2)
         self.assertEqual(s.model.outcome, "critical")
@@ -783,6 +789,72 @@ class SwiftGuardWindowTests(unittest.TestCase):
         QTest.mouseClick(s.outcome_ack, Qt.MouseButton.LeftButton)
         self.assertIsNone(s.model.outcome)
         self.assertEqual(s.status.text(), "Protection active")
+        self.assertEqual(s.brand_tone, "")
+
+    def test_countdown_locks_tiles_and_tints_brand(self) -> None:
+        """
+        A running countdown dims and locks the panel tiles, adds the
+        defuse glow and restores everything after defusal.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.grace_ring.setValue(35)
+        s.layout().activate()
+        resting = [
+            (widget.mapTo(s, QPoint()).y(), widget.height())
+            for widget in (s.status, s.note, s.pause)
+        ]
+        s.model.simulate("usb")
+        s.layout().activate()
+        self.assertTrue(s.model.alarm)
+        self.assertEqual(
+            [
+                (widget.mapTo(s, QPoint()).y(), widget.height())
+                for widget in (s.status, s.note, s.pause)
+            ],
+            resting,
+        )
+        self.assertIn("#8f3f20", s.pause.styleSheet())
+        self.assertNotIn(THEMES[s.theme].selected, s.pause.styleSheet())
+        for button in (s.settings_button, s.about_button):
+            self.assertFalse(button.isEnabled())
+        QTest.mouseClick(s.settings_button, Qt.MouseButton.LeftButton)
+        self.assertFalse(s.boxes["settings"].isVisible())
+        self.assertEqual(s.brand_tone, "alarm")
+        self.assertIsNotNone(s.pause.graphicsEffect())
+        self.assertIn("border: 1px solid", s.message_box.styleSheet())
+        for key, control in s.open_buttons.items():
+            self.assertFalse(control.isEnabled(), key)
+            self.assertEqual(
+                control.cursor().shape(), Qt.CursorShape.ArrowCursor
+            )
+        connected = sum(
+            device.connected for device in s.model.devices.values()
+        )
+        self.assertEqual(s.open_buttons["sensors"].locked_hint, "Locked")
+        self.assertEqual(s.open_buttons["responses"].locked_hint, "Locked")
+        self.assertEqual(
+            s.open_buttons["devices"].locked_hint, f"{connected} connected"
+        )
+        self.assertRegex(
+            s.open_buttons["events"].locked_hint, r"^[1-9]\d* critical$"
+        )
+        QTest.mouseClick(s.open_buttons["events"], Qt.MouseButton.LeftButton)
+        self.assertFalse(s.boxes["events"].isVisible())
+        s.pause.click()
+        self.assertFalse(s.model.alarm)
+        self.assertEqual(s.brand_tone, "")
+        self.assertIsNone(s.pause.graphicsEffect())
+        for button in (s.settings_button, s.about_button):
+            self.assertTrue(button.isEnabled())
+        for control in s.open_buttons.values():
+            self.assertTrue(control.isEnabled())
+            self.assertEqual(
+                control.cursor().shape(), Qt.CursorShape.PointingHandCursor
+            )
 
     def test_defused_is_positive_and_pause_is_immediate(self) -> None:
         """
@@ -1270,21 +1342,21 @@ class SwiftGuardWindowTests(unittest.TestCase):
         for _ in range(3):
             self.app.processEvents()
         self.assertIn("Simulation", s.note.text())
-        self.assertIn("no local action executed", s.alarm_message.text())
+        self.assertNotIn("no local action executed", s.alarm_message.text())
         self.assertEqual(
             s.model.events[-1].result,
             "Simulation · no local action executed",
         )
-        self.assertIn(
-            "Settings at the time", s.event_details(s.model.events[-1])
-        )
+        details = s.event_details(s.model.events[-1])
+        self.assertIn("Protection at the time", details)
+        self.assertNotIn("Settings at the time", details)
         trigger = s.model.incidents.current
         assert trigger is not None
         s.model.incidents.start(trigger.event, simulation=False)
         for _ in range(3):
             self.app.processEvents()
         self.assertIn("Local response unavailable", s.note.text())
-        self.assertIn("Selected response", s.alarm_message.text())
+        self.assertIn("· Local response unavailable.", s.alarm_message.text())
         self.assertEqual(
             s.model.events[-1].result, "Local response unavailable"
         )
@@ -1516,6 +1588,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
         details = s.event_details(incident)
         for text in ("Instant response", "Email enabled", "Webcam photo"):
             self.assertIn(text, details)
+        self.assertTrue(
+            details.endswith("Instant response · Email enabled · Webcam photo")
+        )
+        self.assertNotIn("Settings at the time", details)
         self.assertIn(
             "No response snapshot",
             s.event_details(replace(incident, rule=None)),
@@ -1863,6 +1939,41 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.set_notification("")
         self.assertFalse(s.notification.isVisible())
 
+    def test_long_notice_is_elided_without_widening_the_window(
+        self,
+    ) -> None:
+        """
+        Long notices keep the window width, end in an ellipsis, and
+        expose the full text as a tooltip.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        width = s.width()
+        text = "Helper self-test interrupted " * 6
+        s.set_notification(text, "events")
+        s.fit_main_window()
+        self.app.processEvents()
+
+        self.assertEqual(s.width(), width)
+        self.assertEqual(s.notification.text(), text)
+        self.assertTrue(s.notification.elided())
+        self.assertTrue(s.notification._option().text.endswith("…"))
+        position = s.notification.mapToGlobal(QPoint(4, 4))
+        with patch(
+            "presentation.components.controls.QToolTip.showText"
+        ) as show:
+            QApplication.sendEvent(
+                s.notification,
+                QHelpEvent(QEvent.Type.ToolTip, QPoint(4, 4), position),
+            )
+        show.assert_called_once_with(position, text, s.notification)
+        s.set_notification("Saved", "settings")
+        self.app.processEvents()
+        self.assertFalse(s.notification.elided())
+
     def test_footer_icons_tint_on_hover_and_remain_tinted_while_open(
         self,
     ) -> None:
@@ -2186,7 +2297,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 self.assertEqual(
                     s.note.height(), 2 * s.note.fontMetrics().lineSpacing()
                 )
-                self.assertEqual(s.note.toolTip(), s.note.text())
+                self.assertEqual(s.note.toolTip(), "")
 
     def test_initial_setup_hint_can_expand_without_eliding(self) -> None:
         """
@@ -2441,11 +2552,11 @@ class SwiftGuardWindowTests(unittest.TestCase):
             QColor(THEMES[s.theme].accent),
         )
 
-    def test_panel_reveal_hides_immediately_and_alarm_cancels_fade(
+    def test_panel_transitions_and_alarm_cancels_fade(
         self,
     ) -> None:
         """
-        Reveal panels without delaying alarm visibility.
+        Slide panels in and out without delaying alarm visibility.
 
         :return: None.
         :rtype: None
@@ -2468,12 +2579,23 @@ class SwiftGuardWindowTests(unittest.TestCase):
             assert animation is not None
             animation.setCurrentTime(75)
             panel.close()
+            origin = panel.pos()
+            self.assertEqual(panel.windowOpacity(), 1)
+            self.assertTrue(panel.isVisible())
+            self.assertFalse(s.box_open("sensors"))
+            self.assertFalse(s.open_buttons["sensors"].isChecked())
+            animation.setCurrentTime(animation.duration())
             self.assertFalse(panel.isVisible())
             self.assertEqual(panel.windowOpacity(), 1)
+            self.assertEqual(panel.pos(), origin)
             self.assertEqual(
                 animation.state(), QAbstractAnimation.State.Stopped
             )
             s.reveal_box("sensors")
+            s.reveal_box("devices")
+            self.assertTrue(panel.isVisible())
+            s.reveal_box("sensors")
+            self.assertTrue(s.box_open("sensors"))
             s.model.simulate("usb")
             for widget, fade in ((s, main), (panel, animation)):
                 self.assertEqual(widget.windowOpacity(), 1)
@@ -2482,11 +2604,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 )
             s.reveal_box("devices")
             self.assertEqual(s.boxes["devices"].windowOpacity(), 1)
-            self.assertIsNone(
-                s.boxes["devices"].findChild(
-                    QPropertyAnimation, "windowReveal"
+            for fade in s.boxes["devices"].findChildren(QPropertyAnimation):
+                self.assertEqual(
+                    fade.state(), QAbstractAnimation.State.Stopped
                 )
-            )
 
     def test_quick_resume_has_no_intermediate_main_status(self) -> None:
         """
@@ -2511,7 +2632,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
             self.assertTrue(s.model.observation_pending)
             self.assertEqual(s.status.text(), expected_title)
             self.assertEqual(s.note.text(), expected_note)
-            self.assertIn("USB", s.status.toolTip())
+            self.assertEqual(s.status.toolTip(), "")
+            self.assertIn("USB", s.status.accessibleDescription())
             self.assertEqual(
                 s.sensor_controls["USB"].observation_text(),
                 translate("swiftGuard", "Fetching data…"),
@@ -3251,6 +3373,80 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertFalse(s.boxes["devices"].isVisible())
         QTest.mouseClick(s.open_buttons["sensors"], Qt.MouseButton.LeftButton)
         self.assertFalse(s.boxes["sensors"].isVisible())
+
+    def test_collapse_clears_launcher_hover_left_behind(self) -> None:
+        """
+        Drop hover macOS never ended once the pointer reached a panel.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        theme = THEMES[s.theme]
+        for key, launcher in (
+            ("events", s.open_buttons["events"]),
+            ("settings", s.settings_button),
+        ):
+            with self.subTest(key=key):
+                s.reveal_box(key)
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                outside = launcher.mapToGlobal(QPoint(-50, -50))
+                with patch(
+                    "presentation.window.QCursor.pos", return_value=outside
+                ):
+                    QTest.mouseClick(
+                        s.boxes[key].collapse_button,
+                        Qt.MouseButton.LeftButton,
+                    )
+                self.assertFalse(launcher.underMouse())
+                self.assertFalse(launcher.isChecked())
+                if key == "settings":
+                    self.assertEqual(
+                        s.corner_icon_color(key, launcher.underMouse()),
+                        theme.muted,
+                    )
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                with patch(
+                    "presentation.window.QCursor.pos",
+                    return_value=launcher.mapToGlobal(QPoint(5, 5)),
+                ):
+                    s.sync_open_buttons()
+                self.assertTrue(launcher.underMouse())
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+
+    def test_replayed_enter_outside_launcher_keeps_it_plain(self) -> None:
+        """
+        Ignore Enter replayed from a stale cursor after a panel hides.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        for key, launcher in (
+            ("events", s.open_buttons["events"]),
+            ("about", s.about_button),
+        ):
+            with self.subTest(key=key):
+                s.reveal_box(key)
+                s.boxes[key].close()
+                launcher.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+                local = QPointF(5, 5)
+                with patch(
+                    "presentation.window.QCursor.pos",
+                    return_value=launcher.mapToGlobal(QPoint(-50, -50)),
+                ):
+                    QApplication.sendEvent(
+                        launcher,
+                        QEnterEvent(
+                            local,
+                            local,
+                            launcher.mapToGlobal(local),
+                        ),
+                    )
+                self.assertFalse(launcher.underMouse())
+                self.assertFalse(launcher.isChecked())
 
     def test_quit_confirmation_no_preserves_alarm_yes_exits(self) -> None:
         """
@@ -7208,7 +7404,7 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(s.settings_button.toolTip(), "Settings")
         self.assertEqual(
             s.open_buttons["events"].toolTip(),
-            "Open Events in a separate panel",
+            "Incidents, defusals and changes over time",
         )
         self.assertEqual(s.notification.text(), "Update available")
         self.assertEqual(s.settings_context.text(), "Update available")
@@ -7314,9 +7510,9 @@ with tempfile.TemporaryDirectory() as directory:
             interface_text(s.model.events[-1].title),
             "Local protection response",
         )
-        self.assertIn(
-            "Settings at the time", s.event_details(s.model.events[-1])
-        )
+        details = s.event_details(s.model.events[-1])
+        self.assertIn("Protection at the time", details)
+        self.assertNotIn("Settings at the time", details)
 
     def test_english_group_history_search_and_quit_dialog(self) -> None:
         """

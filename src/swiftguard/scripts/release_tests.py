@@ -20,6 +20,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+SOAK_ROUNDS = 200
+
 
 class Runner(Protocol):
     """
@@ -73,7 +75,7 @@ def run_release_tests(
     intel_rust_environment: Callable[[], dict[str, str]],
 ) -> None:
     """
-    Run isolated test suites and produce coverage reports.
+    Run isolated test suites, coverage reports and a helper soak.
 
     :param machine: Build host architecture.
     :type machine: str
@@ -178,4 +180,72 @@ def run_release_tests(
         ],
         root,
         overrides=coverage_env,
+    )
+    progress(machine, "Running helper soak against the test server")
+    run_helper_soak(machine, helper_root, target, root=root, run=run)
+    progress(
+        machine, "PASS: Helper soak against the test server", complete=True
+    )
+
+
+def run_helper_soak(
+    machine: str,
+    helper_root: Path,
+    target: str | None,
+    *,
+    root: Path,
+    run: Runner,
+) -> None:
+    """
+    Soak the release-configured helper in its unprivileged test mode.
+
+    The helper is built with the release flags, so the later signed
+    build reuses it. Its test server fills all sockets, requires the
+    extra client to be refused and shreds private canaries only.
+
+    :param machine: Build host architecture.
+    :type machine: str
+    :param helper_root: Sibling helper project root.
+    :type helper_root: Path
+    :param target: Optional Cargo target.
+    :type target: str or None
+    :param root: Application source root.
+    :type root: Path
+    :param run: Checked command runner.
+    :type run: Runner
+    :return: None.
+    :rtype: None
+    """
+
+    run(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--no-default-features",
+            *(["--target", target] if target else []),
+        ],
+        helper_root,
+    )
+    helper = helper_root / "target"
+    if target:
+        helper /= target
+    run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "scripts.helper_soak",
+            "--rounds",
+            str(SOAK_ROUNDS),
+            "--min-interval",
+            "0",
+            "--max-interval",
+            "0",
+            "--helper",
+            str(helper / "release/swiftguardhelper"),
+        ],
+        root,
+        stream=True,
     )

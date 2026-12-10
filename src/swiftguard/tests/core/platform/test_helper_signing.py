@@ -19,13 +19,14 @@ import json
 import struct
 import sys
 import unittest
-from threading import get_ident
+from threading import BoundedSemaphore, Event, get_ident
+from time import sleep
 from unittest.mock import AsyncMock, Mock, patch
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from core.platform import helper_client, helper_signing
+from core.platform import helper_client, helper_identity, helper_signing
 from core.platform.helper_signing import (
     DOMAIN,
     MAX_PAYLOAD,
@@ -367,7 +368,7 @@ class SignedSessionTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         """
-        Reject another call rather than queueing behind a native prompt.
+        Refuse another call after a bounded wait behind a native prompt.
 
         :return: None.
         :rtype: None
@@ -376,11 +377,85 @@ class SignedSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(
             await helper_signing._off_loop(get_ident), get_ident()
         )
-        with patch.object(helper_signing, "_SLOT") as slot:
+        with (
+            patch.object(helper_signing, "_SLOT") as slot,
+            patch.object(helper_identity, "SLOT_WAIT_SECONDS", 0.05),
+        ):
             slot.acquire.return_value = False
             with self.assertRaises(SigningError):
                 await helper_signing._off_loop(lambda: None)
             slot.release.assert_not_called()
+
+    async def test_concurrent_signing_waits_for_worker(self) -> None:
+        """
+        Serialize concurrent signing instead of rejecting it.
+
+        :return: None.
+        :rtype: None
+        """
+
+        active: list[int] = []
+        overlapping: list[bool] = []
+
+        def sign() -> None:
+            """
+            Record overlapping execution of the simulated signing work.
+
+            :return: None.
+            :rtype: None
+            """
+
+            active.append(1)
+            overlapping.append(len(active) > 1)
+            sleep(0.02)
+            active.pop()
+
+        await asyncio.gather(
+            *(helper_signing._off_loop(sign) for _ in range(5))
+        )
+        self.assertEqual(overlapping, [False] * 5)
+
+    async def test_cancelled_native_signing_keeps_its_slot(self) -> None:
+        """
+        A cancelled caller cannot free a still-running native operation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = Event()
+        slot = BoundedSemaphore(1)
+
+        def blocked_sign() -> None:
+            """
+            Hold the simulated native operation until released.
+
+            :return: None.
+            :rtype: None
+            """
+
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+
+        with patch.object(helper_signing, "_SLOT", slot):
+            first = asyncio.create_task(helper_signing._off_loop(blocked_sign))
+            second = None
+            try:
+                await asyncio.wait_for(started.wait(), 1)
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+                second = asyncio.create_task(
+                    helper_signing._off_loop(lambda: "done")
+                )
+                await asyncio.sleep(helper_identity.SLOT_POLL_SECONDS * 2)
+                self.assertFalse(second.done())
+            finally:
+                release.set()
+            assert second is not None
+            self.assertEqual(await asyncio.wait_for(second, 2), "done")
 
     async def test_invalid_sizes_fail_before_private_key_use(self) -> None:
         """

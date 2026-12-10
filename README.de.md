@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-132.5%20MiB-yellow?style=flat-square" alt="App size: 132.5 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-130.8%20MiB-yellow?style=flat-square" alt="App size: 130.8 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -291,7 +291,7 @@ Dateien. Der Build installiert die App nicht, sondern erstellt ein
 | **Jetzt** | **Als Nächstes** | **Später** |
 | --- | --- | --- |
 | Linux-Unterstützung hinzufügen | Weitere Übersetzungen hinzufügen | Unabhängige professionelle Sicherheitsprüfung |
-| Regressionstests und Fuzzing erweitern | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
+| Auf post-quantum-Verschlüsselung umstellen | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
 | Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Leistungsbenchmarks |
 
 &nbsp;

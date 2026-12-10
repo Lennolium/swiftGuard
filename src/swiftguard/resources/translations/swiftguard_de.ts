@@ -269,9 +269,24 @@
         <translation>{title} · öffnet eine eigene Box</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="115"/>
-        <source>Open {title} in a separate panel</source>
-        <translation>{title} als eigene Box öffnen</translation>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Incidents, defusals and changes over time</source>
+        <translation>Vorfälle, Entschärfungen und Änderungen im Verlauf</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Monitored interfaces and their status</source>
+        <translation>Überwachte Schnittstellen und ihr Status</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>What happens during an alarm</source>
+        <translation>Was bei einem Alarm passiert</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/pages/main.py" line="140"/>
+        <source>Known devices, approvals and dead-man switches</source>
+        <translation>Bekannte Geräte, Freigaben und Dead-Man-Switches</translation>
     </message>
     <message>
         <location filename="../../presentation/components/delegates.py" line="135"/>
@@ -431,8 +446,8 @@
     </message>
     <message>
         <location filename="../../presentation/pages/main.py" line="195"/>
-        <source>Quit swiftGuard completely, including the menu bar icon</source>
-        <translation>swiftGuard vollständig beenden – auch das Menüleisten-Icon</translation>
+        <source>Quit swiftGuard completely; the privileged helper keeps running</source>
+        <translation>swiftGuard vollständig beenden – der privilegierte Helper läuft im Hintergrund weiter</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/events.py" line="64"/>
@@ -1580,11 +1595,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Kein Reaktionssnapshot</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="511"/>
-        <source>Settings at the time of the event</source>
-        <translation>Einstellungen zum Zeitpunkt des Ereignisses</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/history.py" line="593"/>
         <source>Details collapsed</source>
         <translation>Details eingeklappt</translation>
@@ -1673,8 +1683,13 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/status.py" line="376"/>
-        <source>{reason} · Selected response: {action}.</source>
-        <translation>{reason} · Ausgewählte Reaktion: {action}.</translation>
+        <source>{reason} · {action}.</source>
+        <translation>{reason} · {action}.</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="376"/>
+        <source>{reason} · {action} · {problem}.</source>
+        <translation>{reason} · {action} · {problem}.</translation>
     </message>
     <message>
         <source>{reason} · Response triggered: {action}.</source>
@@ -1763,6 +1778,19 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>
             <numerusform>%n verbunden</numerusform>
             <numerusform>%n verbunden</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>Locked</source>
+        <translation>Gesperrt</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>%n critical</source>
+        <translation>
+            <numerusform>%n kritisch</numerusform>
+            <numerusform>%n kritisch</numerusform>
         </translation>
     </message>
     <message>
@@ -3468,6 +3496,70 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <location filename="../../presentation/views/crash_report.py" line="195"/>
         <source>Could not open the reporting destination. Copy the report and contact swiftguard@lennolium.dev.</source>
         <translation>Das Meldeziel konnte nicht geöffnet werden. Kopiere den Bericht und kontaktiere swiftguard@lennolium.dev.</translation>
+    </message>
+    <message>
+        <source>Check helper connection. Option-click runs a self-test.</source>
+        <translation>Helper-Verbindung prüfen. Mit Wahltaste-Klick startest du einen Selbsttest.</translation>
+    </message>
+    <message>
+        <source>Self-test running: {done} of {rounds} rounds</source>
+        <translation>Selbsttest läuft: {done} von {rounds} Runden</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stoppen</translation>
+    </message>
+    <message>
+        <source>Rounds</source>
+        <translation>Runden</translation>
+    </message>
+    <message>
+        <source>Failures</source>
+        <translation>Fehler</translation>
+    </message>
+    <message>
+        <source>Self-test unavailable: helper not ready or incident active.</source>
+        <translation>Selbsttest nicht möglich: Helper nicht bereit oder Vorfall aktiv.</translation>
+    </message>
+    <message>
+        <source>Helper self-test</source>
+        <translation>Helper-Selbsttest</translation>
+    </message>
+    <message>
+        <source>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</source>
+        <translation>100 Runden Verbindungs-, Status- und Schredderprüfungen gegen den installierten Helper ausführen? swiftGuard erstellt und schreddert nur eigene Testdateien. Energieaktionen werden nie gesendet. Ein Alarm stoppt den Test sofort. Eine Authentifizierung ist erforderlich.</translation>
+    </message>
+    <message>
+        <source>Authenticate to run the helper self-test.</source>
+        <translation>Authentifiziere dich, um den Helper-Selbsttest auszuführen.</translation>
+    </message>
+    <message>
+        <source>The helper self-test could not start.</source>
+        <translation>Der Helper-Selbsttest konnte nicht starten.</translation>
+    </message>
+    <message>
+        <source>Passed</source>
+        <translation>Bestanden</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Abgebrochen</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>Helper self-test passed.</source>
+        <translation>Helper-Selbsttest bestanden.</translation>
+    </message>
+    <message>
+        <source>Helper self-test stopped early.</source>
+        <translation>Helper-Selbsttest vorzeitig beendet.</translation>
+    </message>
+    <message>
+        <source>Helper self-test failed. Details are in the event log.</source>
+        <translation>Helper-Selbsttest fehlgeschlagen. Details findest du im Ereignisprotokoll.</translation>
     </message>
 </context>
 </TS>

@@ -1,0 +1,55 @@
+[package]
+name = "swiftguardhelper-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+swiftguardhelper = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signed_request"
+path = "fuzz_targets/signed_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "worker_input"
+path = "fuzz_targets/worker_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "worker_report"
+path = "fuzz_targets/worker_report.rs"
+test = false
+doc = false
+bench = false

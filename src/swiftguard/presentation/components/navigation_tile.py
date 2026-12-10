@@ -19,7 +19,7 @@ __status__ = "Development"
 # Imports.
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -50,6 +50,7 @@ class NavigationTile(FeedbackButton):
         title: str,
         symbol: str,
         hint: str,
+        tip: str,
     ) -> None:
         """
         Initialize a navigation tile and connect it to its panel.
@@ -66,6 +67,8 @@ class NavigationTile(FeedbackButton):
         :type symbol: str
         :param hint: Supporting text shown below the title.
         :type hint: str
+        :param tip: Translatable tooltip naming the panel's content.
+        :type tip: str
         :return: None.
         :rtype: None
         """
@@ -78,6 +81,7 @@ class NavigationTile(FeedbackButton):
             symbol,
             hint,
         )
+        self.locked_hint = ""
         self.setProperty("role", "navigation")
         self.setCheckable(True)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -91,16 +95,27 @@ class NavigationTile(FeedbackButton):
             ),
             title=title,
         )
-        bind(
-            self,
-            "toolTip",
-            QT_TRANSLATE_NOOP(
-                "swiftGuard", "Open {title} in a separate panel"
-            ),
-            title=title,
-        )
+        bind(self, "toolTip", tip)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(lambda: controller.toggle_box(key))
+
+    def changeEvent(self, event: QEvent) -> None:
+        """
+        Drop the link cursor while the tile cannot open its panel.
+
+        :param event: Qt state-change event for this widget.
+        :type event: QEvent
+        :return: None.
+        :rtype: None
+        """
+
+        if event.type() == QEvent.Type.EnabledChange:
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor
+                if self.isEnabled()
+                else Qt.CursorShape.ArrowCursor
+            )
+        super().changeEvent(event)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """
@@ -116,6 +131,8 @@ class NavigationTile(FeedbackButton):
         theme = THEMES[self.controller.theme]
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(0.4)
         if self.isChecked():
             path = QPainterPath()
             path.addRoundedRect(
@@ -159,7 +176,7 @@ class NavigationTile(FeedbackButton):
         painter.drawText(
             QRect(13, 64, self.width() - 25, 16),
             Qt.AlignmentFlag.AlignLeft,
-            display(self.hint),
+            display(self.hint if self.isEnabled() else self.locked_hint),
         )
 
 

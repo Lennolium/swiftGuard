@@ -517,15 +517,62 @@ class ProductionBuildTests(unittest.TestCase):
             ):
                 build.run_release_tests("arm64", helper, None)
             calls = run.call_args_list
-            self.assertEqual(len(calls), 5)
+            self.assertEqual(len(calls), 7)
             coverage = repository / "build/coverage/python"
-            for call in calls[1:]:
+            for call in calls[1:5]:
                 self.assertEqual(
                     call.kwargs["overrides"]["COVERAGE_FILE"],
                     str(coverage / ".coverage"),
                 )
             self.assertIn(str(coverage / "coverage.json"), calls[3].args[0])
             self.assertIn(str(coverage / "html"), calls[4].args[0])
+            self.assertEqual(
+                calls[5].args,
+                (
+                    [
+                        "cargo",
+                        "build",
+                        "--locked",
+                        "--release",
+                        "--no-default-features",
+                    ],
+                    helper,
+                ),
+            )
+            soak = calls[6].args[0]
+            self.assertEqual(soak[1:4], ["-B", "-m", "scripts.helper_soak"])
+            self.assertEqual(
+                soak[soak.index("--helper") + 1],
+                str(helper / "target/release/swiftguardhelper"),
+            )
+            self.assertEqual(calls[6].args[1], root)
+
+    def test_release_soak_targets_the_intel_helper(self) -> None:
+        """
+        Soak the cross-compiled helper that the signed build reuses.
+
+        :return: None.
+        :rtype: None
+        """
+
+        helper = Path("/fixture/swiftguardhelper")
+        with patch.object(build, "run") as run:
+            build.release_tests.run_helper_soak(
+                "x86_64",
+                helper,
+                "x86_64-apple-darwin",
+                root=Path("/fixture/swiftguard"),
+                run=run,
+            )
+
+        cargo, soak = (call.args[0] for call in run.call_args_list)
+        self.assertEqual(cargo[-2:], ["--target", "x86_64-apple-darwin"])
+        self.assertEqual(
+            soak[soak.index("--helper") + 1],
+            str(
+                helper / "target/x86_64-apple-darwin/release/swiftguardhelper"
+            ),
+        )
 
     def test_release_coverage_intel_target_and_failure(self) -> None:
         """

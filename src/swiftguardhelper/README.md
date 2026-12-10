@@ -408,6 +408,51 @@ Tests must **not** run as root. Power commands are only exercised through the
 simulation server; real overwrite/deletion tests use synthetic, private temporary
 files as the ordinary user. No test installs a service or modifies Keychain/TCC.
 
+### Soak and fuzz checks
+
+The soak script repeats fresh authenticated rounds (login, STATUS alongside a
+burst of concurrent health logins every second round, PERMISSIONS and SHRED of
+a private random canary) and reports p50/p95/p99 latencies, failure categories
+and server-logged `connection_denied` phases. Against the test server the
+largest burst fills all eight sockets, a ninth client must be refused, and the
+logged `connection_capacity` count must match these probes. With
+`--development` and in the app's self-test, the test holds at most six
+sockets, leaving capacity for health and incident connections. Those slots
+are not reserved and may be occupied by other connections. It never sends
+power commands.
+From `src/swiftguard`, after `cargo build`:
+
+```sh
+.venv-python315/bin/python -m scripts.helper_soak --rounds 200 --seed 1
+# Installed development helper; canaries are really shredded:
+.venv-python315/bin/python -m scripts.helper_soak --development
+```
+
+The default mode starts an unprivileged `--test-server` restricted to a new
+hidden home directory. The production helper accepts only the signed app, so
+use the app's Option-click **Check** self-test for installed releases.
+
+Fuzz targets check parsers, not concurrency; the socket limit is covered by
+the soak script and the `server.rs` capacity test.
+
+`fuzz/` holds `cargo-fuzz` targets for frame parsing, request decoding, the
+signed-request envelope and the privileged worker's input/report decoding.
+The hooks compile only under `cfg(fuzzing)`. Stable Rust needs `-s none`
+(no sanitizer):
+
+```sh
+cargo install cargo-fuzz --locked
+cd fuzz
+cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
+# Other targets: request, signed_request, worker_input, worker_report
+```
+
+`Done N runs` without a crash is a pass; a crash stops the run and saves the
+input under `fuzz/artifacts/`. The production build and CI run a 200-round
+soak; CI also fuzzes each target for 60 seconds. See the
+[development reference](../../docs/reference/DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test)
+for options and result interpretation.
+
 ### Test coverage
 
 Install the coverage runner once (development tooling only):
@@ -592,6 +637,14 @@ DYLD exceptions remain required. The app and helper have separate fixed profiles
 the helper additionally requires explicit restrict/library-validation flags and
 rejects all library-validation exceptions. Only the app has the narrowly
 approved exception below.
+The daemon repeats this full peer verification for each connection and each
+request, within an eight-second cooperative budget per check. Expiry and
+service stop are logged as `verification_deadline` and `verification_stopped`
+and fail closed. The app allows ten seconds for each identity-checked
+challenge and request. The launchd job uses `ProcessType` `Standard`:
+`Background` throttling slowed nested validation of the full bundle about
+2.7-fold and caused denials during incidents. The release audit fails when the
+app's nested `codesign` verification takes more than four seconds.
 The production profiles reject ad-hoc signatures and require the dedicated
 self-signed certificate profile. No Developer ID is required. This
 authenticates one locally approved build, **not a publisher**,

@@ -96,6 +96,14 @@ includes server work as well as transport. The helper's
 `request_timing` DEBUG system-log events split signature validation, client identity
 verification and dispatch. Periodic health remains a sampled snapshot and is
 not used to authorize the picker; other flows retain their status requests.
+
+Production identity verification and Keychain signing each use a separate
+single-operation worker. A caller waits up to five seconds for a busy worker,
+subject to the enclosing connection or request deadline. A native operation
+already running keeps its worker slot until it finishes, even if its caller
+is cancelled. Timeouts and verification failures remain errors; waiting does
+not bypass identity or signature checks.
+
 All these timing-only app messages are DEBUG rather than INFO. Helper timing
 events use syslog's DEBUG priority without unconditional stderr output.
 Normal errors, security failures and action evidence retain their normal
@@ -145,8 +153,18 @@ directly above Updates, provides a compact dot/text connection status:
 green means connected with all advertised action capabilities, yellow means
 unchecked/checking or connected with restricted capabilities, and red means
 unavailable. The tooltip lists helper capabilities. Check requests a read-only
-connection check. The adjacent button offers Stop when the helper process is
-known to be running, otherwise Start; for unknown state, Start is a recovery
+connection check. Option-click Check starts an authenticated self-test of up to
+100 rounds (login, status alongside up to five concurrent health logins and,
+when supported, permissions and shredding of app-created test files; never
+power actions). Check then reads Stop. The test uses at most six of the
+helper's eight sockets; the remaining slots are not exclusively reserved.
+New incidents and alarms request cancellation, but an operation already sent
+to the helper may still complete. The event log reports successful rounds out
+of those requested and counts failed operations, which can exceed failed
+rounds. Its notice opens the event log; passed or stopped notices disappear
+after five minutes or when clicked, failures only when clicked. The adjacent
+button offers Stop when the helper process is known to be running, otherwise
+Start; for unknown state, Start is a recovery
 option, not proof that the helper is stopped. Maintenance requires explicit
 confirmation and macOS administrator approval. Background checks remain read-only.
 Installation uses the PKG; complete removal is in About. An unavailable helper

@@ -4,7 +4,7 @@ line-length = 79
 fix = true
 
 [tool.ruff.lint]
-external = ["S314", "S603"]
+external = ["S108", "S311", "S314", "S603"]
 extend-select = ["E501", "W505"]
 extend-ignore = ["EXE001"]
 

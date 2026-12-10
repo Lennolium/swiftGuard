@@ -24,7 +24,8 @@ import struct
 import sys
 import unittest
 from pathlib import Path
-from threading import get_ident
+from threading import BoundedSemaphore, get_ident
+from time import sleep
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -474,11 +475,11 @@ class ProductionConnectTests(unittest.IsolatedAsyncioTestCase):
     Never open real helper sockets or send helper requests.
     """
 
-    async def test_native_worker_is_off_loop_and_has_no_waiting_queue(
+    async def test_native_worker_is_off_loop_and_admission_is_bounded(
         self,
     ) -> None:
         """
-        Avoid Qt's lazy executor export and reject concurrent work.
+        Avoid Qt's lazy executor export and bound concurrent work.
 
         :return: None.
         :rtype: None
@@ -513,12 +514,123 @@ class ProductionConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(worker_threads), 1)
         self.assertNotEqual(worker_threads[0], owner_thread)
         peer.dup.return_value.close.assert_called_once()
-        with patch.object(identity, "_SLOT") as slot:
+        with (
+            patch.object(identity, "_SLOT") as slot,
+            patch.object(identity, "SLOT_WAIT_SECONDS", 0.05),
+        ):
             slot.acquire.return_value = False
             with self.assertRaises(identity.IdentityError):
                 await identity.authenticate_server(peer, PIN)
             slot.release.assert_not_called()
+            self.assertGreater(slot.acquire.call_count, 1)
         peer.dup.assert_called_once()
+
+    async def test_overlapping_connection_waits_for_the_native_slot(
+        self,
+    ) -> None:
+        """
+        Delay a second connection until the running check releases.
+
+        :return: None.
+        :rtype: None
+        """
+
+        slot = BoundedSemaphore(1)
+        slot.acquire()
+        asyncio.get_running_loop().call_later(0.05, slot.release)
+        self.assertTrue(await identity.acquire_slot(slot))
+        self.assertFalse(slot.acquire(blocking=False))
+        with patch.object(identity, "SLOT_WAIT_SECONDS", 0.05):
+            self.assertFalse(await identity.acquire_slot(slot))
+
+    async def test_connection_burst_verifies_every_server(self) -> None:
+        """
+        Serialize a self-test burst instead of refusing all but one.
+
+        :return: None.
+        :rtype: None
+        """
+
+        active: list[int] = []
+        overlapped: list[bool] = []
+
+        def verify(connection: Mock, digest: str) -> None:
+            """
+            Simulate a short native check and record any overlap.
+
+            :param connection: Owned inert socket duplicate.
+            :type connection: unittest.mock.Mock
+            :param digest: Expected helper pin.
+            :type digest: str
+            :return: None.
+            :rtype: None
+            """
+
+            active.append(1)
+            overlapped.append(len(active) > 1)
+            sleep(0.02)
+            active.pop()
+            connection.close()
+
+        with patch.object(identity, "verify_server", side_effect=verify):
+            await asyncio.gather(
+                *(identity.authenticate_server(Mock(), PIN) for _ in range(5))
+            )
+        self.assertEqual(overlapped, [False] * 5)
+
+    async def test_cancelled_slot_wait_never_starts_verification(self) -> None:
+        """
+        A cancelled connection cannot use a later available slot.
+
+        :return: None.
+        :rtype: None
+        """
+
+        slot = BoundedSemaphore(1)
+        slot.acquire()
+        peer = Mock()
+        with patch.object(identity, "_SLOT", slot):
+            task = asyncio.create_task(identity.authenticate_server(peer, PIN))
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            slot.release()
+            await asyncio.sleep(identity.SLOT_POLL_SECONDS * 2)
+            peer.dup.assert_not_called()
+            self.assertTrue(slot.acquire(blocking=False))
+            slot.release()
+
+    async def test_expired_slot_wait_does_not_acquire_late(self) -> None:
+        """
+        A delayed event loop cannot admit work after the deadline.
+
+        :return: None.
+        :rtype: None
+        """
+
+        slot = BoundedSemaphore(1)
+        slot.acquire()
+
+        def delayed_release() -> None:
+            """
+            Release the slot after blocking the loop past its deadline.
+
+            :return: None.
+            :rtype: None
+            """
+
+            sleep(0.03)
+            slot.release()
+
+        with patch.object(identity, "SLOT_WAIT_SECONDS", 0.01):
+            task = asyncio.create_task(identity.acquire_slot(slot))
+            await asyncio.sleep(0)
+            asyncio.get_running_loop().call_later(0.001, delayed_release)
+            self.assertFalse(await task)
+        self.assertTrue(slot.acquire(blocking=False))
+        slot.release()
 
     async def test_concurrent_request_cannot_skip_authentication(self) -> None:
         """

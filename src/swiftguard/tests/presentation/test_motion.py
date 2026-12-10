@@ -25,6 +25,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (
     QAbstractAnimation,
+    QPoint,
     QPropertyAnimation,
     QVariantAnimation,
 )
@@ -42,12 +43,15 @@ from presentation.components.motion import (
     FadingSnapshot,
     InlineReveal,
     TransitionLabel,
+    dismiss_window,
     fade_device_row,
     finish_window_reveal,
     motion_enabled,
+    retarget_window_reveal,
     reveal_notice,
     reveal_window,
     transition_label_color,
+    window_dismissing,
 )
 
 
@@ -114,6 +118,7 @@ class MotionTests(unittest.TestCase):
             motion.finish_window_reveal, window_motion.finish_window_reveal
         )
         self.assertIs(motion.reveal_window, window_motion.reveal_window)
+        self.assertIs(motion.dismiss_window, window_motion.dismiss_window)
         self.assertIs(motion.fade_device_row, device_motion.fade_device_row)
         self.assertIs(motion.FadingSnapshot, label_motion.FadingSnapshot)
         self.assertIs(motion.clear_snapshot, label_motion.clear_snapshot)
@@ -193,7 +198,7 @@ class MotionTests(unittest.TestCase):
                 self.host.findChild(QPropertyAnimation, "windowReveal"),
                 animation,
             )
-            animation.setCurrentTime(150)
+            animation.setCurrentTime(window_motion.REVEAL_MS)
             self.assertEqual(self.host.windowOpacity(), 1)
 
     def test_window_reveal_respects_urgency_and_reduced_motion(self) -> None:
@@ -225,6 +230,72 @@ class MotionTests(unittest.TestCase):
                 animation.state(), QAbstractAnimation.State.Stopped
             )
             self.assertEqual(self.host.windowOpacity(), 1)
+
+    def test_window_slide_glides_down_and_retargets(self) -> None:
+        """
+        Slide panels into place and follow layout moves mid-flight.
+
+        :return: None.
+        :rtype: None
+        """
+
+        origin = self.host.pos()
+        with patch(
+            "presentation.components.window_motion.QApplication.platformName",
+            return_value="xcb",
+        ):
+            reveal_window(self.host, slide=True)
+            glide = self.host.findChild(QPropertyAnimation, "windowSlide")
+            assert glide is not None
+            glide.setCurrentTime(0)
+            self.assertEqual(
+                self.host.pos(), origin - QPoint(0, window_motion.SLIDE_PX)
+            )
+            target = origin + QPoint(40, 20)
+            self.assertTrue(retarget_window_reveal(self.host, target))
+            self.assertEqual(glide.endValue(), target)
+            finish_window_reveal(self.host)
+            self.assertEqual(self.host.pos(), target)
+            self.assertEqual(self.host.windowOpacity(), 1)
+            self.assertEqual(glide.state(), QAbstractAnimation.State.Stopped)
+            self.assertFalse(retarget_window_reveal(self.host, origin))
+
+    def test_window_dismissal_fades_hides_and_cancels(self) -> None:
+        """
+        Fade panels out before hiding, restoring their resting place.
+
+        :return: None.
+        :rtype: None
+        """
+
+        origin = self.host.pos()
+        with patch(
+            "presentation.components.window_motion.QApplication.platformName",
+            return_value="xcb",
+        ):
+            dismiss_window(self.host)
+            self.assertTrue(window_dismissing(self.host))
+            self.assertTrue(self.host.isVisible())
+            fade = self.host.findChild(QPropertyAnimation, "windowReveal")
+            assert fade is not None
+            fade.setCurrentTime(75)
+            self.assertLess(self.host.windowOpacity(), 1)
+            fade.setCurrentTime(window_motion.DISMISS_MS)
+            self.assertFalse(self.host.isVisible())
+            self.assertFalse(window_dismissing(self.host))
+            self.assertEqual(self.host.pos(), origin)
+            self.assertEqual(self.host.windowOpacity(), 1)
+            self.host.show()
+            dismiss_window(self.host, immediate=True)
+            self.assertFalse(self.host.isVisible())
+            self.host.show()
+            with patch(
+                "presentation.components.window_motion.motion_enabled",
+                return_value=False,
+            ):
+                dismiss_window(self.host)
+            self.assertFalse(self.host.isVisible())
+            self.assertFalse(window_dismissing(self.host))
 
     def test_hidden_and_reduced_motion_text_updates_are_immediate(
         self,

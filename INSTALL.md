@@ -44,9 +44,22 @@ helper.
    release provides separate checksum files for each architecture, do not mix
    files from different packages.
 
-![Illustration of the three release files needed for verification](docs/installation/release-files.svg)
+Each file vouches for the next, so the whole chain rests on the key's
+independently checked fingerprint:
 
-*Illustration: filenames and release layouts can vary. Check the release notes.*
+```mermaid
+flowchart LR
+    accTitle: Release files and how they verify each other
+    key["Public GPG key<br/>fingerprint checked separately"]
+    subgraph release["Files from one GitHub release"]
+        asc["SHA256SUMS.asc<br/>signature"]
+        sums["SHA256SUMS<br/>checksum list"]
+        pkg["swiftGuard-arm64.pkg<br/>or swiftGuard-x86_64.pkg"]
+    end
+    key -->|checks| asc
+    asc -->|vouches for| sums
+    sums -->|vouches for| pkg
+```
 
 ## Guided download script
 
@@ -183,9 +196,30 @@ notarization checks and does not guarantee that the software is safe.
 5. In Finder, open **Applications → swiftGuard**. The Applications entry is a
    link to the protected installed app. The helper is installed separately.
 
-![Illustration of the install and first-setup sequence](docs/installation/install-flow.svg)
+```mermaid
+flowchart LR
+    accTitle: From download to active protection
+    subgraph verify["1 · Verify"]
+        direction TB
+        download["Download PKG,<br/>SHA256SUMS and .asc"] --> check["Check signature<br/>and checksum"]
+        check -.->|fails| stop["Stop, do not install"]
+    end
+    subgraph install["2 · Install"]
+        direction TB
+        open["Open the PKG"] --> warning["Handle a macOS<br/>security warning, if shown"]
+        warning --> admin["Approve administrator<br/>authorization"]
+    end
+    subgraph setup["3 · Set up"]
+        direction TB
+        launch["Launch swiftGuard,<br/>allow Keychain access"] --> review["Approve devices, choose<br/>sensors and responses"]
+    end
+    enable(["Enable protection"])
+    verify -->|OK| install
+    install --> setup
+    setup --> enable
+```
 
-*Illustration: macOS dialogs and their wording differ by version and policy.*
+macOS dialogs and their wording differ by version and policy.
 
 ## macOS security warnings
 
