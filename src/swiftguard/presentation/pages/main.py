@@ -448,6 +448,7 @@ def build_about(window: SwiftGuardWindow) -> None:
         QSize(560, 440),
     )
     window.acknowledgements_text = QTextBrowser()
+    window.acknowledgements_text.setObjectName("acknowledgementsText")
     window.acknowledgements_text.setOpenLinks(False)
     window.acknowledgements_text.setOpenExternalLinks(False)
     bind(

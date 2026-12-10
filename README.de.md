@@ -174,7 +174,7 @@ Für den manuellen Download und die Prüfung:
    shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   Der Schlüsseldateiname ist ein Beispiel. Prüfe, ob die Signatur zum
+   Prüfe, ob die Signatur zum
    unabhängig authentifizierten Schlüssel gehört und dein ausgewähltes Paket
    `OK` meldet; die Prüfsummendatei kann beide Architekturen enthalten.
    Schlägt die Prüfung fehl oder lässt sich der Schlüssel nicht
@@ -187,8 +187,7 @@ Für den manuellen Download und die Prüfung:
    das überprüfte PKG oder die App blockiert, lies die Warnung und suche unter
    **Systemeinstellungen → Datenschutz & Sicherheit** nach **Dennoch öffnen**.
    PKG und App benötigen möglicherweise separate Freigaben. Siehe die
-   [Anleitung zum sicheren Öffnen](INSTALL.md#macos-security-warnings); umgehe
-   keine Warnungen über Malware, widerrufene, beschädigte oder veränderte Dateien.
+   [Anleitung zum sicheren Öffnen](INSTALL.md#macos-security-warnings).
 4. **Öffnen:** Starte swiftGuard aus dem Programme-Ordner.
 5. **Einrichten:** Folge der [Anleitung für den ersten Start](INSTALL.md#first-launch-and-setup).
    Prüfe Geräte, Sensoren und Reaktionen, bevor du den Schutz aktivierst:
