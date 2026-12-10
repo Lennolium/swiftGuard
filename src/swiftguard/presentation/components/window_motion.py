@@ -20,65 +20,209 @@ __status__ = "Development"
 # Imports.
 import sys
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
+REVEAL_MS = 220
+DISMISS_MS = 150
+# Vertical travel of panels sliding out from under the main window.
+SLIDE_PX = 12
 
-def reveal_window(window: QWidget, *, immediate: bool = False) -> None:
+
+def reveal_window(
+    window: QWidget, *, immediate: bool = False, slide: bool = False
+) -> None:
     """
-    Fade a newly shown panel without moving it or delaying interaction.
+    Fade a newly shown panel in, optionally sliding it into place,
+    without delaying interaction.
 
     :param window: Top-level panel whose show event is being delivered.
     :type window: QWidget
     :param immediate: Skip motion for alarms and other urgent feedback.
     :type immediate: bool
+    :param slide: Glide down into place instead of fading in place.
+    :type slide: bool
     :return: None.
     :rtype: None
     """
 
     finish_window_reveal(window)
-    if (
-        immediate
-        or not motion_enabled()
-        or QApplication.platformName() in ("offscreen", "minimal", "wayland")
-    ):
+    if immediate or not _animated():
         return
-    animation = window.findChild(
+    fade, glide = _animations(window)
+    fade.setDuration(REVEAL_MS)
+    fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+    fade.setStartValue(0.0)
+    fade.setEndValue(1.0)
+    window.setWindowOpacity(0.0)
+    if slide:
+        origin = window.pos()
+        window.setProperty("revealOrigin", origin)
+        glide.setDuration(REVEAL_MS)
+        glide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        glide.setStartValue(origin - QPoint(0, SLIDE_PX))
+        glide.setEndValue(origin)
+        glide.start()
+    fade.start()
+
+
+def dismiss_window(window: QWidget, *, immediate: bool = False) -> None:
+    """
+    Fade a panel out, sliding it back up, before hiding it.
+
+    :param window: Visible top-level panel to retire.
+    :type window: QWidget
+    :param immediate: Hide at once for alarms and other urgent state.
+    :type immediate: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if window_dismissing(window):
+        return
+    finish_window_reveal(window)
+    if immediate or not window.isVisible() or not _animated():
+        window.hide()
+        return
+    fade, glide = _animations(window)
+    window.setProperty("windowDismissing", True)
+    fade.setDuration(DISMISS_MS)
+    fade.setEasingCurve(QEasingCurve.Type.InCubic)
+    fade.setStartValue(1.0)
+    fade.setEndValue(0.0)
+    origin = window.pos()
+    window.setProperty("revealOrigin", origin)
+    glide.setDuration(DISMISS_MS)
+    glide.setEasingCurve(QEasingCurve.Type.InCubic)
+    glide.setStartValue(origin)
+    glide.setEndValue(origin - QPoint(0, SLIDE_PX))
+    glide.start()
+    fade.start()
+
+
+def window_dismissing(window: QWidget) -> bool:
+    """
+    Report whether a panel is fading out and only nominally visible.
+
+    :param window: Top-level panel to inspect.
+    :type window: QWidget
+    :return: Whether a dismissal animation is running.
+    :rtype: bool
+    """
+
+    return bool(window.property("windowDismissing"))
+
+
+def retarget_window_reveal(window: QWidget, origin: QPoint) -> bool:
+    """
+    Move a running slide to a new resting place instead of snapping.
+
+    :param window: Top-level panel that may be sliding.
+    :type window: QWidget
+    :param origin: New resting position chosen by the layout.
+    :type origin: QPoint
+    :return: Whether a running slide adopted the new position.
+    :rtype: bool
+    """
+
+    glide = window.findChild(
         QPropertyAnimation,
-        "windowReveal",
+        "windowSlide",
         Qt.FindChildOption.FindDirectChildrenOnly,
     )
-    if animation is None:
-        animation = QPropertyAnimation(window, b"windowOpacity", window)
-        animation.setObjectName("windowReveal")
-        animation.setDuration(150)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        animation.finished.connect(lambda: finish_window_reveal(window))
-    window.setWindowOpacity(0.0)
-    animation.start()
+    previous = window.property("revealOrigin")
+    if (
+        glide is None
+        or previous is None
+        or glide.state() != QPropertyAnimation.State.Running
+    ):
+        return False
+    delta = origin - previous
+    glide.setStartValue(glide.startValue() + delta)
+    glide.setEndValue(glide.endValue() + delta)
+    window.setProperty("revealOrigin", origin)
+    return True
 
 
 def finish_window_reveal(window: QWidget) -> None:
     """
-    Restore full opacity immediately for dismissal or urgent state.
+    Jump to the end state immediately for dismissal or urgent state.
 
-    :param window: Top-level panel owning its optional reveal animation.
+    A running reveal leaves the panel fully opaque in place; a running
+    dismissal leaves it hidden.
+
+    :param window: Top-level panel owning its optional animations.
     :type window: QWidget
     :return: None.
     :rtype: None
     """
 
-    animation = window.findChild(
+    for name in ("windowReveal", "windowSlide"):
+        animation = window.findChild(
+            QPropertyAnimation,
+            name,
+            Qt.FindChildOption.FindDirectChildrenOnly,
+        )
+        if animation is not None:
+            animation.stop()
+    if window_dismissing(window):
+        window.setProperty("windowDismissing", False)
+        window.hide()
+    origin = window.property("revealOrigin")
+    if origin is not None:
+        window.setProperty("revealOrigin", None)
+        if window.pos() != origin:
+            window.move(origin)
+    if window.windowOpacity() != 1.0:
+        window.setWindowOpacity(1.0)
+
+
+def _animated() -> bool:
+    """
+    Check that Reduce Motion is off and the platform composites
+    per-window opacity.
+
+    :return: Whether window transitions may run.
+    :rtype: bool
+    """
+
+    return motion_enabled() and QApplication.platformName() not in (
+        "offscreen",
+        "minimal",
+        "wayland",
+    )
+
+
+def _animations(
+    window: QWidget,
+) -> tuple[QPropertyAnimation, QPropertyAnimation]:
+    """
+    Create or reuse the fade and slide animations owned by a panel.
+
+    :param window: Top-level panel to animate.
+    :type window: QWidget
+    :return: Opacity animation and position animation.
+    :rtype: tuple[QPropertyAnimation, QPropertyAnimation]
+    """
+
+    fade = window.findChild(
         QPropertyAnimation,
         "windowReveal",
         Qt.FindChildOption.FindDirectChildrenOnly,
     )
-    if animation is not None:
-        animation.stop()
-    if window.windowOpacity() != 1.0:
-        window.setWindowOpacity(1.0)
+    if fade is None:
+        fade = QPropertyAnimation(window, b"windowOpacity", window)
+        fade.setObjectName("windowReveal")
+        fade.finished.connect(lambda: finish_window_reveal(window))
+    glide = window.findChild(
+        QPropertyAnimation,
+        "windowSlide",
+        Qt.FindChildOption.FindDirectChildrenOnly,
+    )
+    if glide is None:
+        glide = QPropertyAnimation(window, b"pos", window)
+        glide.setObjectName("windowSlide")
+    return fade, glide
 
 
 def motion_enabled() -> bool:

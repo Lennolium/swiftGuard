@@ -35,6 +35,7 @@ QWidget { font-family: ".AppleSystemUIFont", "Segoe UI", "DejaVu Sans";
     QPushButton:focus, QComboBox:focus, QLineEdit:focus {
       border: 2px solid $accent; }
     QPushButton:disabled { color: $muted; background: $background; }
+    QPushButton[role="navigation"]:disabled { background: $background; border: 1px solid $line; }
     QComboBox, QLineEdit { background: $card;
       border: 1px solid $line; border-radius: 8px; padding: 8px;
       placeholder-text-color: $muted; }

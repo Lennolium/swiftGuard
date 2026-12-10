@@ -128,7 +128,10 @@ def normal_tray_icon(dark: bool = False) -> QIcon:
 
 @lru_cache(maxsize=16)
 def banner_pixmap(
-    theme: Theme, device_ratio: float, width: int = 84
+    theme: Theme,
+    device_ratio: float,
+    width: int = 84,
+    accent: str | None = None,
 ) -> QPixmap:
     """
     Render the two-color brand banner at the requested device scale.
@@ -139,6 +142,8 @@ def banner_pixmap(
     :type device_ratio: float
     :param width: Banner width in logical pixels.
     :type width: int
+    :param accent: Optional color replacing the theme accent.
+    :type accent: str or None
     :return: A transparent, theme-colored banner pixmap.
     :rtype: QPixmap
     :raises RuntimeError: If the banner SVG cannot be rendered.
@@ -155,7 +160,10 @@ def banner_pixmap(
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     viewbox = renderer.viewBoxF()
-    for element, color in (("swift", theme.ink), ("guard", theme.accent)):
+    for element, color in (
+        ("swift", theme.ink),
+        ("guard", accent or theme.accent),
+    ):
         bounds = renderer.boundsOnElement(element)
         target = QRectF(
             (bounds.x() - viewbox.x()) * width / viewbox.width(),

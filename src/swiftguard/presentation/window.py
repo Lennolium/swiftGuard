@@ -80,8 +80,11 @@ from presentation.components.controls import (
     TimeRing,
 )
 from presentation.components.motion import (
+    dismiss_window,
     finish_window_reveal,
     increased_contrast_enabled,
+    retarget_window_reveal,
+    window_dismissing,
 )
 from presentation.components.widgets import (
     Box,
@@ -116,6 +119,7 @@ from presentation.styling.icons import icon
 from presentation.styling.styles import style, stylesheet
 from presentation.styling.themes import (
     THEMES,
+    alarm_accent,
     normalize_appearance,
     resolve_theme,
 )
@@ -160,6 +164,7 @@ class SwiftGuardWindow(Box):
     countdown_ring: TimeRing
     message_box: QFrame
     alarm_message: QLabel
+    alarm_tone: bool
     outcome_ack: FeedbackButton
     reaction_summary: QLabel
     separator: QFrame
@@ -484,6 +489,7 @@ class SwiftGuardWindow(Box):
         self.session.setParent(self)
         self.maintenance = MaintenanceController(self)
         self.self_test = SelfTestController(self)
+        self.alarm_tone = False
         self.build_main_window()
         self.build_events()
         self.event_list.verticalScrollBar().valueChanged.connect(
@@ -958,9 +964,7 @@ class SwiftGuardWindow(Box):
                 retranslate_widget(widget)
                 if isinstance(widget, DesignComboBox):
                     widget.retranslate()
-        self.drag_title.setPixmap(
-            banner_pixmap(THEMES[self.theme], self.devicePixelRatioF())
-        )
+        self.render_brand()
         self.event_cache = None
         self.event_search_text.clear()
         self.refresh()
@@ -970,6 +974,24 @@ class SwiftGuardWindow(Box):
         self.grace_ring.setValue(self.grace_ring.value)
         shredding.refresh_shredding(self)
         self.arrange()
+
+    def render_brand(self) -> None:
+        """
+        Tint the wordmark accent and window mist for the countdown.
+
+        :return: None.
+        :rtype: None
+        """
+
+        theme = THEMES[self.theme]
+        self.drag_title.setPixmap(
+            banner_pixmap(
+                theme,
+                self.devicePixelRatioF(),
+                accent=alarm_accent(theme) if self.alarm_tone else None,
+            )
+        )
+        self.update()
 
     def build_about(self) -> None:
         """
@@ -1581,9 +1603,7 @@ class SwiftGuardWindow(Box):
 
         theme = THEMES[self.theme]
         self.separator.setStyleSheet(style("separator", color=theme.line))
-        self.drag_title.setPixmap(
-            banner_pixmap(theme, self.devicePixelRatioF())
-        )
+        self.render_brand()
         font = self.about_banner.font()
         bind(
             self.about_license,
@@ -1642,7 +1662,7 @@ class SwiftGuardWindow(Box):
         """
 
         box = self.boxes[key]
-        if box.isVisible():
+        if self.box_open(key):
             box.close()
         else:
             self.reveal_box(key)
@@ -1666,7 +1686,7 @@ class SwiftGuardWindow(Box):
             self.set_touch_id_availability(
                 self.model.authentication.touch_id_available()
             )
-        if key == "shredding" and not self.boxes[key].isVisible():
+        if key == "shredding" and not self.box_open(key):
             if (
                 self.preferences.critical_authentication_required()
                 and not self.preferences.critical_changes_allowed()
@@ -1679,7 +1699,9 @@ class SwiftGuardWindow(Box):
         if key != "developer":
             for other_key, box in self.boxes.items():
                 if other_key not in (key, "developer"):
-                    box.hide()
+                    dismiss_window(box, immediate=self.urgent_state())
+        # Cancel a fade-out still in flight so the panel reveals afresh.
+        finish_window_reveal(self.boxes[key])
         self.arrange((key,))
         self.boxes[key].show()
         self.boxes[key].activateWindow()
@@ -1695,6 +1717,34 @@ class SwiftGuardWindow(Box):
             self.event_list.doItemsLayout()
             self.event_list.scrollToTop()
 
+    def box_open(self, key: str) -> bool:
+        """
+        Report whether a panel is shown and not already fading out.
+
+        :param key: Identifier of the registered auxiliary panel.
+        :type key: str
+        :return: Whether the panel counts as open.
+        :rtype: bool
+        """
+
+        box = self.boxes[key]
+        return box.isVisible() and not window_dismissing(box)
+
+    def urgent_state(self) -> bool:
+        """
+        Report whether protection state must skip window transitions.
+
+        :return: Whether an alarm, critical outcome or configuration
+            error is pending.
+        :rtype: bool
+        """
+
+        return (
+            self.model.alarm
+            or self.model.outcome == "critical"
+            or bool(self.model.configuration_error)
+        )
+
     def sync_open_buttons(self) -> None:
         """
         Synchronize panel launcher checks and settings/about icons.
@@ -1705,7 +1755,7 @@ class SwiftGuardWindow(Box):
 
         for key, control in self.open_buttons.items():
             with QSignalBlocker(control):
-                control.setChecked(self.boxes[key].isVisible())
+                control.setChecked(self.box_open(key))
             control.update()
         if hasattr(self, "settings_button"):
             theme = THEMES[self.theme]
@@ -1717,7 +1767,7 @@ class SwiftGuardWindow(Box):
                     icon(
                         button.property("symbol"),
                         theme.accent
-                        if self.boxes[key].isVisible() or button.underMouse()
+                        if self.box_open(key) or button.underMouse()
                         else theme.muted,
                         17,
                     )
@@ -1812,7 +1862,9 @@ class SwiftGuardWindow(Box):
             for key, box in self.boxes.items():
                 if key == "developer":
                     continue
-                if not box.isVisible() and key not in opening:
+                if window_dismissing(box) or (
+                    not box.isVisible() and key not in opening
+                ):
                     continue
                 top = self.geometry().bottom() + 2
                 preferred_height = box.sizeHint().height()
@@ -1840,7 +1892,10 @@ class SwiftGuardWindow(Box):
                 rect = clamp_rect(
                     QRect(self.x(), top, self.width(), max(180, height)), area
                 )
-                box.setGeometry(rect)
+                if retarget_window_reveal(box, rect.topLeft()):
+                    box.resize(rect.size())
+                else:
+                    box.setGeometry(rect)
         finally:
             self.positioning = False
         self.update_pointers()
@@ -1882,7 +1937,7 @@ class SwiftGuardWindow(Box):
             and self.isMinimized()
         ):
             self.restore_boxes: list[str] = [
-                key for key, box in self.boxes.items() if box.isVisible()
+                key for key in self.boxes if self.box_open(key)
             ]
             for box in self.boxes.values():
                 box.hide()
@@ -1989,10 +2044,7 @@ class SwiftGuardWindow(Box):
         ):
             key = "settings" if watched is self.settings_button else "about"
             theme = THEMES[self.theme]
-            active = (
-                event.type() == QEvent.Type.Enter
-                or self.boxes[key].isVisible()
-            )
+            active = event.type() == QEvent.Type.Enter or self.box_open(key)
             watched.setIcon(
                 icon(
                     watched.property("symbol"),

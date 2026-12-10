@@ -188,6 +188,23 @@ THEMES["high_contrast_dark"] = replace(
 )
 
 
+# Shared countdown tint for the wordmark, defuse glow and window mist.
+ALARM_GLOW = "#e2703f"
+
+
+def alarm_accent(theme: Theme) -> str:
+    """
+    Choose the readable countdown orange for wordmark accents.
+
+    :param theme: Active palette whose brightness selects the shade.
+    :type theme: Theme
+    :return: Hex color for the accent part of the wordmark.
+    :rtype: str
+    """
+
+    return "#e07a4a" if theme.dark else "#aa4d28"
+
+
 def normalize_appearance(mode: str) -> str:
     """
     Normalize stored Classic palette names to their adaptive mode.

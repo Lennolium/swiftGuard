@@ -64,6 +64,7 @@ from presentation.components.controls import (
 )
 from presentation.components.motion import (
     TransitionLabel,
+    dismiss_window,
     finish_window_reveal,
     reveal_window,
 )
@@ -73,7 +74,7 @@ from presentation.i18n import (
 )
 from presentation.styling.graphics import global_point, grain_texture
 from presentation.styling.styles import style, stylesheet
-from presentation.styling.themes import THEMES
+from presentation.styling.themes import ALARM_GLOW, THEMES
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
@@ -292,6 +293,8 @@ class Surface(QFrame):
         """
 
         name = self.controller.theme
+        if self.controller.alarm_tone:
+            return (ALARM_GLOW,)
         if name == "default_light":
             return THEMES["graphite"].glow[:1]
         if name == "default_dark":
@@ -554,12 +557,10 @@ class Box(QWidget):
         :rtype: None
         """
 
-        model = self.controller.model
         reveal_window(
             self,
-            immediate=model.alarm
-            or model.outcome == "critical"
-            or bool(model.configuration_error),
+            immediate=self.controller.urgent_state(),
+            slide=self.key != "main_window",
         )
         super().showEvent(event)
 
@@ -619,7 +620,7 @@ class Box(QWidget):
         """
 
         if self.key != "main_window":
-            self.hide()
+            dismiss_window(self, immediate=self.controller.urgent_state())
             self.controller.sync_open_buttons()
             self.controller.arrange()
             event.ignore()

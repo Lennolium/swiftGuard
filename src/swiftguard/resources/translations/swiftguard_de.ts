@@ -1673,8 +1673,13 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/status.py" line="376"/>
-        <source>{reason} · Selected response: {action}.</source>
-        <translation>{reason} · Ausgewählte Reaktion: {action}.</translation>
+        <source>{reason} · {action}.</source>
+        <translation>{reason} · {action}.</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="376"/>
+        <source>{reason} · {action} · {problem}.</source>
+        <translation>{reason} · {action} · {problem}.</translation>
     </message>
     <message>
         <source>{reason} · Response triggered: {action}.</source>
@@ -1763,6 +1768,19 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>
             <numerusform>%n verbunden</numerusform>
             <numerusform>%n verbunden</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>Locked</source>
+        <translation>Gesperrt</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../../presentation/views/status.py" line="1"/>
+        <source>%n critical</source>
+        <translation>
+            <numerusform>%n kritisch</numerusform>
+            <numerusform>%n kritisch</numerusform>
         </translation>
     </message>
     <message>

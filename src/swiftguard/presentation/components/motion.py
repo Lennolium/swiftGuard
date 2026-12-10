@@ -33,10 +33,13 @@ from presentation.components.notice_motion import (
     reveal_notice,
 )
 from presentation.components.window_motion import (
+    dismiss_window,
     finish_window_reveal,
     increased_contrast_enabled,
     motion_enabled,
+    retarget_window_reveal,
     reveal_window,
+    window_dismissing,
 )
 
 __all__ = [
@@ -45,11 +48,14 @@ __all__ = [
     "QApplication",
     "TransitionLabel",
     "clear_snapshot",
+    "dismiss_window",
     "fade_device_row",
     "finish_window_reveal",
     "increased_contrast_enabled",
     "motion_enabled",
+    "retarget_window_reveal",
     "reveal_notice",
     "reveal_window",
     "transition_label_color",
+    "window_dismissing",
 ]

@@ -20,6 +20,11 @@ __status__ = "Development"
 
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import QDate, QDateTime
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QGraphicsDropShadowEffect
+
+from presentation.components.controls import event_tone
 from presentation.components.motion import (
     finish_window_reveal,
     transition_label_color,
@@ -32,7 +37,7 @@ from presentation.i18n import (
 )
 from presentation.styling.icons import icon, icon_pixmap
 from presentation.styling.styles import style
-from presentation.styling.themes import THEMES
+from presentation.styling.themes import ALARM_GLOW, THEMES
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
@@ -195,10 +200,8 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         if brief_acquisition
         else display(window.model.status)
     )
-    window.status.setToolTip(
-        sensor_observation_note(window)
-        if brief_acquisition
-        else window.status.text()
+    window.status.setAccessibleDescription(
+        sensor_observation_note(window) if brief_acquisition else ""
     )
     window.note.setProperty("elide", not window.model.setup_required)
     window.note.setWordWrap(window.model.setup_required)
@@ -248,7 +251,6 @@ def refresh_status(window: SwiftGuardWindow) -> None:
             count=window.model.ready_count
         )
     )
-    window.note.setToolTip(window.note.text())
     window.note.setAccessibleDescription(window.note.text())
     window.pause.setText(
         translate("swiftGuard", "Defuse now")
@@ -297,6 +299,7 @@ def refresh_status(window: SwiftGuardWindow) -> None:
             theme_ink=theme.ink,
         )
     )
+    _render_defuse_glow(window, alarm)
     window.pause.setIcon(
         icon(
             symbol,
@@ -319,9 +322,78 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         )
     )
     _render_incident(window, alarm, critical, defused)
+    _render_navigation_lock(window, alarm)
+    if window.alarm_tone != alarm:
+        window.alarm_tone = alarm
+        window.render_brand()
     _render_rule_summary(window)
     window.fit_timer.start(0)
     window.update_status_item()
+
+
+def _render_defuse_glow(window: SwiftGuardWindow, alarm: bool) -> None:
+    """
+    Surround the countdown's defuse button with a soft orange glow.
+
+    :param window: Window owning the protection button.
+    :type window: SwiftGuardWindow
+    :param alarm: Whether an incident countdown is active.
+    :type alarm: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if not alarm:
+        if window.pause.graphicsEffect() is not None:
+            window.pause.setGraphicsEffect(None)  # type: ignore[arg-type]
+        return
+    if window.pause.graphicsEffect() is None:
+        glow = QGraphicsDropShadowEffect(window.pause)
+        color = QColor(ALARM_GLOW)
+        color.setAlpha(150)
+        glow.setColor(color)
+        glow.setBlurRadius(26)
+        glow.setOffset(0, 3)
+        window.pause.setGraphicsEffect(glow)
+
+
+def _render_navigation_lock(window: SwiftGuardWindow, alarm: bool) -> None:
+    """
+    Dim and disable panel tiles while a countdown runs.
+
+    :param window: Window owning the navigation tiles.
+    :type window: SwiftGuardWindow
+    :param alarm: Whether an incident countdown is active.
+    :type alarm: bool
+    :return: None.
+    :rtype: None
+    """
+
+    if alarm:
+        today = QDate.currentDate()
+        critical = sum(
+            event_tone(event) == "alarm"
+            and QDateTime(event.time).date() == today
+            for event in window.model.events
+        )
+        connected = sum(
+            device.connected for device in window.model.devices.values()
+        )
+        locked = translate("swiftGuard", "Locked")
+        hints = {
+            "events": translate("swiftGuard", "%n critical", None, critical),
+            "sensors": locked,
+            "responses": locked,
+            "devices": translate(
+                "swiftGuard", "%n connected", None, connected
+            ),
+        }
+        for key, control in window.open_buttons.items():
+            control.locked_hint = hints[key]
+    for control in window.open_buttons.values():
+        if control.isEnabled() == alarm:
+            control.setEnabled(not alarm)
+        control.update()
 
 
 def _render_countdown_state(
@@ -383,15 +455,15 @@ def _render_incident(
         alarm or critical or defused or window.model.response_unacknowledged
     )
     _render_incident_message(window, alarm, critical)
-    background, message_color = (
-        ("#f9e6db", "#8e4027")
+    background, border, message_color = (
+        ("#f9e6db", "#efcdba", "#8e4027")
         if alarm
-        else ("#f9e5e5", "#9c3333")
+        else ("#f9e5e5", "#eec8c8", "#9c3333")
         if critical
-        else ("#e6f1e9", "#2f6150")
+        else ("#e6f1e9", "#c8ded0", "#2f6150")
     )
     window.message_box.setStyleSheet(
-        style("incident-banner", background=background)
+        style("incident-banner", background=background, border=border)
     )
     window.alarm_message.setStyleSheet(
         style("incident-message", color=message_color)
@@ -426,7 +498,10 @@ def _render_incident_message(
         ).format(device=device_name)
         if alarm
         else translate(
-            "swiftGuard", "{reason} · Selected response: {action}."
+            "swiftGuard",
+            "{reason} · {action} · {problem}."
+            if window.model.local_response_problem
+            else "{reason} · {action}.",
         ).format(
             reason=display(
                 translate("swiftGuard", "Instant response without delay")
@@ -434,17 +509,13 @@ def _render_incident_message(
                 else translate("swiftGuard", "Defuse deadline expired")
             ),
             action=display(window.model.active_rule.action),
+            problem=display(window.model.local_response_text),
         )
         if critical
         else translate(
             "swiftGuard", "Defused · the planned response was prevented."
         )
     )
-    if critical:
-        window.alarm_message.setText(
-            f"{window.alarm_message.text()} "
-            f"· {display(window.model.local_response_text)}"
-        )
 
 
 def _render_rule_summary(window: SwiftGuardWindow) -> None:
