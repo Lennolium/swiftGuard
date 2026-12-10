@@ -39,6 +39,7 @@ from PySide6.QtCore import (
     QPointF,
     QRectF,
     QSignalBlocker,
+    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -50,6 +51,7 @@ from PySide6.QtGui import (
     QAccessibleValueInterface,
     QColor,
     QFont,
+    QHelpEvent,
     QHideEvent,
     QIntValidator,
     QKeyEvent,
@@ -74,6 +76,11 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
+    QToolTip,
     QWidget,
 )
 from shiboken6 import Shiboken
@@ -163,6 +170,111 @@ class FeedbackButton(QPushButton):
         self.style().unpolish(self)
         self.style().polish(self)
         self.update()
+
+
+class ElidedButton(FeedbackButton):
+    """
+    Shorten long labels with an ellipsis so the text never sets the
+    layout width, and show the full label as a tooltip.
+    """
+
+    def __init__(self, text: str = "") -> None:
+        """
+        Let the layout shrink the button below its full label width.
+
+        :param text: Initial button label.
+        :type text: str
+        :return: None.
+        :rtype: None
+        """
+
+        super().__init__(text)
+        policy = self.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Preferred)
+        self.setSizePolicy(policy)
+
+    def _option(self) -> QStyleOptionButton:
+        """
+        Build the style option with the label elided to the free width.
+
+        :return: Button option holding the painted label.
+        :rtype: PySide6.QtWidgets.QStyleOptionButton
+        """
+
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        area = self.style().subElementRect(
+            QStyle.SubElement.SE_PushButtonContents, option, self
+        )
+        room = area.width()
+        if not option.icon.isNull():
+            room -= option.iconSize.width() + 4
+        option.text = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, max(0, room)
+        )
+        return option
+
+    def elided(self) -> bool:
+        """
+        Report whether the painted label is shorter than the full text.
+
+        :return: Whether the label currently ends in an ellipsis.
+        :rtype: bool
+        """
+
+        return self._option().text != self.text()
+
+    def minimumSizeHint(self) -> QSize:
+        """
+        Allow shrinking to the icon and an ellipsis.
+
+        :return: Width without the label plus one ellipsis.
+        :rtype: PySide6.QtCore.QSize
+        """
+
+        hint = super().minimumSizeHint()
+        metrics = self.fontMetrics()
+        width = (
+            hint.width()
+            - metrics.horizontalAdvance(self.text())
+            + metrics.horizontalAdvance("…")
+        )
+        return QSize(min(hint.width(), max(0, width)), hint.height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """
+        Paint the styled button with the elided label.
+
+        :param event: Paint request; the complete button is repainted.
+        :type event: PySide6.QtGui.QPaintEvent
+        :return: None.
+        :rtype: None
+        """
+
+        painter = QStylePainter(self)
+        painter.drawControl(
+            QStyle.ControlElement.CE_PushButton, self._option()
+        )
+
+    def event(self, event: QEvent) -> bool:
+        """
+        Show the full label when it is elided and no tooltip is bound.
+
+        :param event: Widget event; tooltip requests may be answered.
+        :type event: PySide6.QtCore.QEvent
+        :return: Whether the event was handled.
+        :rtype: bool
+        """
+
+        if (
+            event.type() == QEvent.Type.ToolTip
+            and isinstance(event, QHelpEvent)
+            and not self.toolTip()
+            and self.elided()
+        ):
+            QToolTip.showText(event.globalPos(), self.text(), self)
+            return True
+        return super().event(event)
 
 
 class DesignComboBox(QComboBox):

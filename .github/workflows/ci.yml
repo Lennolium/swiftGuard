@@ -103,6 +103,14 @@ jobs:
           llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
           export LLVM_COV="$llvm_bin/llvm-cov" LLVM_PROFDATA="$llvm_bin/llvm-profdata"
           sh scripts/coverage.sh --release
+      - name: Soak the helper test server
+        if: needs.scope.outputs.code_changed != 'false'
+        working-directory: src/swiftguard
+        timeout-minutes: 10
+        run: |
+          (cd ../swiftguardhelper && cargo build --locked --release --no-default-features)
+          python -B -m scripts.helper_soak --rounds 200 --min-interval 0 --max-interval 0 \
+            --helper ../swiftguardhelper/target/release/swiftguardhelper
       - name: Save coverage reports
         if: always() && needs.scope.outputs.code_changed != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,6 +121,38 @@ jobs:
             build/coverage/rust/coverage.json
             build/coverage/rust/summary.txt
           if-no-files-found: warn
+          retention-days: 14
+
+  fuzz:
+    name: Helper parser fuzzing
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Fuzz each parser for 60 seconds
+        working-directory: src/swiftguardhelper/fuzz
+        run: |
+          for target in frame request signed_request worker_input worker_report; do
+            echo "::group::$target"
+            cargo fuzz run -s none -O "$target" -- -max_total_time=60 -max_len=70000
+            echo "::endgroup::"
+          done
+      - name: Save crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: src/swiftguardhelper/fuzz/artifacts
+          if-no-files-found: ignore
           retention-days: 14
 
   analysis:

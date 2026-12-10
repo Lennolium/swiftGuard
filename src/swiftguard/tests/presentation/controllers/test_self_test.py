@@ -266,7 +266,7 @@ class SelfTestControllerTests(unittest.TestCase):
         with patch.object(self.controller, "blocked", return_value=True):
             self.controller.request()
         self.assertIsNone(self.controller.dialog)
-        self.assertIn("self-test", self.window.notification.text())
+        self.assertIn("Self-test unavailable", self.window.notification.text())
         self.assertEqual(self.window.notification_target, "settings")
 
         self.option_click()
@@ -277,6 +277,26 @@ class SelfTestControllerTests(unittest.TestCase):
 
         self.controller.stop()
         self.assertEqual(self.cancel.call_count, 2)
+
+    def test_defused_incident_no_longer_blocks(self) -> None:
+        """
+        Block during the countdown but not after a finished defusal.
+
+        :return: None.
+        :rtype: None
+        """
+
+        model = self.window.model
+        model.set_armed(True)
+        model.simulate("usb")
+        self.assertTrue(self.controller.blocked())
+        model.defuse()
+        self.assertFalse(model.alarm)
+        self.assertIsNotNone(model.incidents.current)
+        self.assertFalse(self.controller.blocked())
+        self.window.acknowledge_outcome()
+
+        self.assertFalse(self.controller.blocked())
 
     def test_authentication_is_rechecked_against_state(self) -> None:
         """

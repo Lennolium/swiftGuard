@@ -3490,8 +3490,8 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <translation>Failures</translation>
     </message>
     <message>
-        <source>The helper self-test needs a ready helper and no active incident.</source>
-        <translation>The helper self-test needs a ready helper and no active incident.</translation>
+        <source>Self-test unavailable: helper not ready or incident active.</source>
+        <translation>Self-test unavailable: helper not ready or incident active.</translation>
     </message>
     <message>
         <source>Helper self-test</source>

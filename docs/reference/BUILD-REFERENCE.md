@@ -410,8 +410,9 @@ model fixture and details.
 Hypothesis property tests run inside the unittest/coverage suite, using
 bounded generated protocol outcomes and countdown schedules with inert
 services and simulated incidents.
-Helper soak runs, `cargo-fuzz` targets and the in-app helper self-test are
-not part of the build or CI; see
+Fuzzing is not part of the build: it needs `cargo-fuzz`, its findings are
+not reproducible per run and parser behavior does not differ between
+architectures. CI fuzzes every parser instead; see
 [helper soak, fuzz and self-test](DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test).
 After each architecture's package and checksum signature are verified, the
 builder updates the version badge in the English and German root READMEs. An
@@ -427,7 +428,13 @@ runs the isolated helper tests through `scripts/coverage.sh --release` and
 the complete Python `unittest` discovery suite through
 `coverage run -m unittest discover -s tests -t . -q -b`.
 Tests execute once per suite, with coverage instrumentation;
-Rust retains the release profile. The coverage summaries are visible with
+Rust retains the release profile. After both suites pass, the build compiles
+the helper with its release flags (the signed build reuses this compilation)
+and runs `scripts.helper_soak` for 200 rounds without pauses against that
+binary's unprivileged test server. The soak fills all eight sockets, requires
+a ninth client to be refused and shreds private canaries only; any failed
+round or unexpected server denial aborts the build. Its seed is printed for
+reproduction. The coverage summaries are visible with
 `--verbose`; on failure, captured diagnostics are shown in either mode.
 Python coverage data and HTML/JSON reports are saved under
 `../../build/coverage/python/`; Rust HTML, JSON, LCOV and text reports are
@@ -444,7 +451,7 @@ system language. The test-only Qt handler suppresses exactly the offscreen
 plugin's unsupported `raise()` and `propagateSizeHints()` warnings; all other
 Qt diagnostics remain visible and native-platform handlers are unchanged.
 Any nonzero test exit prints the captured diagnostics and aborts the build
-without retrying. `--skip-tests` skips both suites and coverage, but artifact verification
+without retrying. `--skip-tests` skips both suites, coverage and the soak, but artifact verification
 and signing still run for each build. Use `--intel` without `--skip-tests` to
 exercise the suites on Intel explicitly.
 

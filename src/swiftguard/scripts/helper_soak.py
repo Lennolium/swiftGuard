@@ -21,6 +21,7 @@ import asyncio
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -206,7 +207,7 @@ def print_report(report: StressReport, denials: Counter[str]) -> None:
 
 def progress(report: StressReport) -> None:
     """
-    Print one compact progress line per round.
+    Update one terminal line, or log every 50 rounds to a pipe.
 
     :param report: Running report.
     :type report: StressReport
@@ -215,11 +216,11 @@ def progress(report: StressReport) -> None:
     """
 
     failed = sum(report.failures.values())
-    print(
-        f"\r{report.attempted}/{report.rounds} rounds, {failed} failures",
-        end="",
-        flush=True,
-    )
+    text = f"{report.attempted}/{report.rounds} rounds, {failed} failures"
+    if sys.stdout.isatty():
+        print(f"\r{text}", end="", flush=True)
+    elif report.attempted % 50 == 0 or report.attempted == report.rounds:
+        print(text, flush=True)
 
 
 async def soak(options: argparse.Namespace) -> int:
@@ -240,6 +241,10 @@ async def soak(options: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    seed = (
+        options.seed if options.seed is not None else secrets.randbelow(2**32)
+    )
+    print(f"Seed: {seed}", flush=True)
     workspace = create_workspace(Path.home(), ".swiftguard-soak-")
     cancelled = Event()
     denials: Counter[str] = Counter()
@@ -286,7 +291,7 @@ async def soak(options: argparse.Namespace) -> int:
                     simulation=not options.development,
                     cancelled=cancelled,
                     interval=(options.min_interval, options.max_interval),
-                    seed=options.seed,
+                    seed=seed,
                     progress=progress,
                     # Only the private test server may be filled.
                     burst=(

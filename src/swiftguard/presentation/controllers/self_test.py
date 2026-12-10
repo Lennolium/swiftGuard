@@ -118,7 +118,6 @@ class SelfTestController(QObject):
             or helper.health.state != "ready"
             or window.maintenance.busy
             or model.alarm
-            or model.incidents.current is not None
             or model.incidents.response_committed
             or model.incidents.authentication_pending
             or model.outcome == "critical"
@@ -157,8 +156,8 @@ class SelfTestController(QObject):
             self.notice(
                 QT_TRANSLATE_NOOP(
                     "swiftGuard",
-                    "The helper self-test needs a ready helper and no "
-                    "active incident.",
+                    "Self-test unavailable: helper not ready or incident "
+                    "active.",
                 )
             )
             return

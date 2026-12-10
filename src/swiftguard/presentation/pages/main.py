@@ -157,7 +157,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.body.addLayout(controls)
     footer = horizontal(6)
     window.notification = action(
-        "", window.open_notification, "info", role="notice"
+        "", window.open_notification, "info", role="notice", elide=True
     )
     window.notification.setStyleSheet(style("notification"))
     window.notification_target = "settings"
@@ -166,7 +166,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     window.notification_dismissible = False
     window.filevault_state = "enabled"
     window.filevault_preview = False
-    footer.addWidget(window.notification, 1)
+    footer.addWidget(window.notification)
     window.notification.hide()
     footer.addStretch(1)
     window.settings_button = action(

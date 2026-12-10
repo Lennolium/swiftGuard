@@ -661,10 +661,13 @@ QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m
 
 ### Helper soak, fuzz and self-test
 
-These checks are manual. Neither CI nor the build runs them; the default
-suite only runs a short soak smoke test when `target/debug/swiftguardhelper`
-exists. Build the test server once from `src/swiftguardhelper` with
-`cargo build`, then run the soak script from `src/swiftguard`:
+The production build and both CI test jobs run a 200-round soak against the
+release-configured test server. CI also fuzzes each parser for 60 seconds in
+a separate job and uploads crashing inputs as the `fuzz-artifacts` artifact.
+The self-test stays manual. The default unittest suite only runs a short soak
+smoke test when `target/debug/swiftguardhelper` exists. For local runs, build
+the test server once from `src/swiftguardhelper` with `cargo build`, then run
+the soak script from `src/swiftguard`:
 
 ```bash
 # Unprivileged test server in a new hidden home directory (default):
@@ -676,7 +679,8 @@ exists. Build the test server once from `src/swiftguardhelper` with
 ```
 
 `--rounds` accepts 1–1000 and intervals 0–60 seconds (defaults: 100 rounds,
-0.05–1.5 s). The script prints latency percentiles per phase, failure
+0.05–1.5 s). It prints its seed first; pass it with `--seed` to repeat a
+run. The script prints latency percentiles per phase, failure
 categories and server-side refusals, then `PASS` or `FAIL`; the exit status
 is nonzero on failure. Against the test server the largest burst fills all
 eight helper sockets and a ninth client must be refused. With `--development`

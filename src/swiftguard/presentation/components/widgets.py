@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
 
 from presentation.components.buttons import CollapseButton
 from presentation.components.controls import (
+    ElidedButton,
     FeedbackButton,
 )
 from presentation.components.motion import (
@@ -156,6 +157,7 @@ def action(
     symbol: str | None = None,
     checkable: bool = False,
     role: str | None = None,
+    elide: bool = False,
 ) -> FeedbackButton:
     """
     Create a styled button with optional icon, callback, and check
@@ -173,11 +175,14 @@ def action(
     :type checkable: bool
     :param role: Optional style role used by the button stylesheet.
     :type role: str or None
+    :param elide: Whether long text ends in an ellipsis instead of
+        widening the layout.
+    :type elide: bool
     :return: The configured feedback button.
     :rtype: FeedbackButton
     """
 
-    widget = FeedbackButton()
+    widget = ElidedButton() if elide else FeedbackButton()
     bind(widget, "text", value)
     widget.setProperty("symbol", symbol)
     if symbol:

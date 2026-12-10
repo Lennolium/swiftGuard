@@ -3490,8 +3490,8 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation>Fehler</translation>
     </message>
     <message>
-        <source>The helper self-test needs a ready helper and no active incident.</source>
-        <translation>Der Helper-Selbsttest braucht einen bereiten Helper und darf nicht während eines Vorfalls laufen.</translation>
+        <source>Self-test unavailable: helper not ready or incident active.</source>
+        <translation>Selbsttest nicht möglich: Helper nicht bereit oder Vorfall aktiv.</translation>
     </message>
     <message>
         <source>Helper self-test</source>

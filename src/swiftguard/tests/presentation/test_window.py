@@ -51,6 +51,7 @@ from PySide6.QtGui import (
     QAccessible,
     QColor,
     QFocusEvent,
+    QHelpEvent,
     QImage,
     QMouseEvent,
     QPainter,
@@ -1862,6 +1863,41 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertTrue(s.quit_button.icon().isNull())
         s.set_notification("")
         self.assertFalse(s.notification.isVisible())
+
+    def test_long_notice_is_elided_without_widening_the_window(
+        self,
+    ) -> None:
+        """
+        Long notices keep the window width, end in an ellipsis, and
+        expose the full text as a tooltip.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        width = s.width()
+        text = "Helper self-test interrupted " * 6
+        s.set_notification(text, "events")
+        s.fit_main_window()
+        self.app.processEvents()
+
+        self.assertEqual(s.width(), width)
+        self.assertEqual(s.notification.text(), text)
+        self.assertTrue(s.notification.elided())
+        self.assertTrue(s.notification._option().text.endswith("…"))
+        position = s.notification.mapToGlobal(QPoint(4, 4))
+        with patch(
+            "presentation.components.controls.QToolTip.showText"
+        ) as show:
+            QApplication.sendEvent(
+                s.notification,
+                QHelpEvent(QEvent.Type.ToolTip, QPoint(4, 4), position),
+            )
+        show.assert_called_once_with(position, text, s.notification)
+        s.set_notification("Saved", "settings")
+        self.app.processEvents()
+        self.assertFalse(s.notification.elided())
 
     def test_footer_icons_tint_on_hover_and_remain_tinted_while_open(
         self,
