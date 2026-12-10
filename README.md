@@ -168,7 +168,7 @@ To download and verify manually:
    shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   The key filename is an example. Check that the signature belongs to the
+   Check that the signature belongs to the
    independently authenticated key and that your selected package reports
    `OK`; the checksum file can list both architectures.
    If verification fails or the key cannot be authenticated, do not install.
@@ -179,8 +179,7 @@ To download and verify manually:
    self-signed. If macOS blocks the verified PKG or app, review the warning
    and look for **Open Anyway** under **System Settings → Privacy & Security**.
    The PKG and app may require separate approval. See
-   [how to open it safely](INSTALL.md#macos-security-warnings); do not override
-   malware, revoked, damaged or modified-file warnings.
+   [how to open it safely](INSTALL.md#macos-security-warnings).
 4. **Open:** Start swiftGuard from Applications.
 5. **Set up:** Follow the [first-launch guide](INSTALL.md#first-launch-and-setup).
    Review your devices, sensors and responses before enabling protection:

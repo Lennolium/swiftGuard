@@ -1233,6 +1233,36 @@ class SwiftGuardWindowTests(unittest.TestCase):
             "Drittanbieter-Bibliotheken und Lizenzen",
         )
 
+    def test_acknowledgements_horizontal_scrollbar_matches_vertical(
+        self,
+    ) -> None:
+        """
+        Keep long notices scrollable with the themed narrow scrollbar.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("acknowledgements")
+        browser = s.acknowledgements_text
+        browser.setHtml("<pre>" + ("wide text " * 200) + "</pre>")
+        for appearance in ("light", "dark"):
+            with self.subTest(appearance=appearance):
+                s.appearance.setCurrentIndex(s.appearance.findData(appearance))
+                self.app.processEvents()
+                horizontal = browser.horizontalScrollBar()
+                vertical = browser.verticalScrollBar()
+                self.assertEqual(
+                    browser.horizontalScrollBarPolicy(),
+                    Qt.ScrollBarPolicy.ScrollBarAsNeeded,
+                )
+                self.assertGreater(horizontal.maximum(), 0)
+                self.assertEqual(horizontal.sizeHint().height(), 6)
+                self.assertEqual(vertical.sizeHint().width(), 6)
+                horizontal.setValue(horizontal.maximum())
+                self.assertEqual(horizontal.value(), horizontal.maximum())
+
     def test_about_license_link_opens_bundled_full_text(self) -> None:
         """
         Open the local license through an accessible inline link.
