@@ -449,7 +449,8 @@ cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
 
 `Done N runs` without a crash is a pass; a crash stops the run and saves the
 input under `fuzz/artifacts/`. The production build and CI run a 200-round
-soak; CI also fuzzes each target for 60 seconds. See the
+soak when tests are enabled. CI fuzzes each target for 60 seconds on
+code-changing pull requests, manual runs and weekly scheduled runs. See the
 [development reference](../../docs/reference/DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test)
 for options and result interpretation.
 

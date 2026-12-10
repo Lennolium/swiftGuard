@@ -210,8 +210,9 @@ closing file-blocking apps, and the three authentication switches. Selected
 paths, SMTP fields and unrelated preferences are never included in this audit.
 
 The badge workflow publishes changed coverage and analysis counts through a
-pull request after a successful full CI run on `main`. It validates that only
-the four generated CI marker sections in `README.md` and `README.de.md` changed.
+pull request after a successful CI push run on `main` with ARM coverage and
+analysis. It validates that only the four generated CI marker sections in
+`README.md` and `README.de.md` changed.
 `BADGE_UPDATE_TOKEN` must be a fine-grained PAT restricted to this repository
 with Contents and Pull requests read/write permissions. Store it as an Actions
 repository secret and renew it before expiry. The token is used only for
@@ -667,10 +668,13 @@ QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m
 
 ### Helper soak, fuzz and self-test
 
-The production build and both CI test jobs run a 200-round soak against the
-release-configured test server when tests are enabled. Documentation-only
-CI changes skip the test steps. CI also fuzzes each parser for 60 seconds in
-a separate job and uploads crashing inputs as the `fuzz-artifacts` artifact.
+The production build and CI test jobs run a 200-round soak against the
+release-configured test server when tests are enabled. CI runs both
+architectures for code-changing pull requests and manual runs, but only ARM on
+pushes to `main`. Documentation-only changes skip the test steps. CI fuzzes
+each parser for 60 seconds on code-changing pull requests, manual runs and
+weekly scheduled runs, and uploads crashing inputs as the `fuzz-artifacts`
+artifact. Scheduled CI runs do not run the soak or source analysis.
 The self-test stays manual. The default unittest suite only runs a short soak
 smoke test when `target/debug/swiftguardhelper` exists. For local runs, build
 the test server once from `src/swiftguardhelper` with `cargo build`, then run

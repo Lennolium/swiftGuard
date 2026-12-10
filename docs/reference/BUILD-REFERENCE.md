@@ -142,7 +142,10 @@ exposing secret matches and flooding the console.
 ### GitHub Actions and draft releases
 
 The `CI` workflow runs isolated Python and Rust tests with coverage on ARM and
-Intel macOS, plus Python lint and type checks and Rust formatting and Clippy.
+Intel macOS for code-changing pull requests and manual runs, plus Python lint
+and type checks and Rust formatting and Clippy. On pushes to `main`, including
+direct pushes, only the ARM test job runs these checks; the Intel check reports
+an informational result on Linux. Release builds still test both architectures.
 A separate ARM job runs the existing advisory source and dependency analysis.
 When source analysis is enabled, Ruff security (`S`) findings are blocking in
 both the CI analysis job and the release build. Semgrep, Gitleaks, Pysa, PMD
@@ -157,16 +160,18 @@ Pushes and pull requests changing only documentation skip the expensive
 CI, CodeQL and Codacy jobs. This includes Markdown under `docs/` and `.github/`,
 the root READMEs, `CHANGELOG.md`, `INSTALL.md`, `WHITEPAPER.md`, and the two
 source-directory READMEs. `ACKNOWLEDGEMENTS.md` is embedded and rendered by
-the app, so it still requires full checks. Other Markdown in source or resource
-paths also requires full checks; add documentation-only paths to the shared
-allowlist only after checking that no code consumes them.
+the app, so it still requires the applicable code checks. Other Markdown in
+source or resource paths also requires code checks; add documentation-only
+paths to the shared allowlist only after checking that no code consumes them.
 A shared Linux scope job compares the actual
 changed paths, not the branch name or author. Matrix jobs report each required
 check through a lightweight Linux job without installing tools or running
 tests; non-matrix analysis jobs are skipped. This preserves all required check
-names without allocating macOS runners. Other paths, manual runs and
-scheduled scans retain full checks. If scope detection fails,
-the dependent jobs run their full checks instead of skipping.
+names without allocating macOS runners. Code-changing pull requests and manual
+runs retain both architectures. CI fuzzing runs on those events and weekly,
+not on pushes; the weekly CI run does not run the test or analysis jobs.
+CodeQL and Codacy keep their own scheduled and `main` scans. If scope
+detection fails, the applicable jobs run instead of skipping.
 The badge workflow leaves existing snapshots untouched when CI skipped
 analysis, avoiding missing-artifact downloads and badge update loops.
 The opt-in helper development feature has separate CLI and privilege-gate tests;
