@@ -6,12 +6,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 2"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +23,7 @@ jobs:
   tests:
     name: Tests and checks (${{ matrix.arch }})
     needs: scope
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +32,7 @@ jobs:
             runner: macos-15
           - arch: x86_64
             runner: macos-15-intel
-    runs-on: ${{ needs.scope.outputs.code_changed == 'false' && 'ubuntu-latest' || matrix.runner }}
+    runs-on: ${{ (needs.scope.outputs.code_changed == 'false' || (github.event_name == 'push' && matrix.arch == 'x86_64')) && 'ubuntu-latest' || matrix.runner }}
     timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
@@ -38,53 +40,57 @@ jobs:
       PYTHONFAULTHANDLER: "1"
       RUST_BACKTRACE: "1"
       HYPOTHESIS_STORAGE_DIRECTORY: ${{ github.workspace }}/build/hypothesis
+      RUN_CHECKS: ${{ needs.scope.outputs.code_changed != 'false' && (github.event_name != 'push' || matrix.arch != 'x86_64') }}
     steps:
       - name: Documentation-only change
         if: needs.scope.outputs.code_changed == 'false'
         run: echo "Only documentation files changed; full tests are not needed."
+      - name: Intel checks run on pull requests and releases
+        if: needs.scope.outputs.code_changed != 'false' && github.event_name == 'push' && matrix.arch == 'x86_64'
+        run: echo "Intel checks are omitted on main pushes."
       - name: Check out source
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Python 3.15
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
           allow-prereleases: true
       - name: Install Python test tools
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         run: python -m pip install -r requirements-dev.txt
       - name: Check formatting and lint
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         run: |
           python -m ruff check --no-fix core presentation development scripts tests main.py ui.py resources/__init__.py
           python -m ruff format --check core presentation development scripts tests main.py ui.py resources/__init__.py
       - name: Check types
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         run: python -m mypy --no-incremental
       - name: Check Rust formatting and Clippy
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguardhelper
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
       - name: Check the opt-in helper development service
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguardhelper
         run: |
           cargo clippy --locked --all-targets --no-default-features --features development-service -- -D warnings
           cargo test --locked --no-default-features --features development-service --bin swiftguardhelper --test metadata
       - name: Check loopback SMTP worker
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         run: python -B -m unittest tests.core.notifications.test_mail.MailTests.test_worker_submits_to_local_verified_tls_server -v -b
       - name: Run Python tests with branch coverage
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         timeout-minutes: 25
         run: |
@@ -92,19 +98,19 @@ jobs:
           python -B -m coverage report
           python -B -m coverage json
       - name: Set up Rust coverage tools
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         run: |
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked
       - name: Run Rust helper tests with coverage
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguardhelper
         run: |
           llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
           export LLVM_COV="$llvm_bin/llvm-cov" LLVM_PROFDATA="$llvm_bin/llvm-profdata"
           sh scripts/coverage.sh --release
       - name: Soak the helper test server
-        if: needs.scope.outputs.code_changed != 'false'
+        if: env.RUN_CHECKS == 'true'
         working-directory: src/swiftguard
         timeout-minutes: 10
         run: |
@@ -112,7 +118,7 @@ jobs:
           python -B -m scripts.helper_soak --rounds 200 --min-interval 0 --max-interval 0 \
             --helper ../swiftguardhelper/target/release/swiftguardhelper
       - name: Save coverage reports
-        if: always() && needs.scope.outputs.code_changed != 'false'
+        if: always() && env.RUN_CHECKS == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.arch }}
@@ -126,7 +132,7 @@ jobs:
   fuzz:
     name: Helper parser fuzzing
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' && github.event_name != 'push' }}
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -158,7 +164,7 @@ jobs:
   analysis:
     name: Security and duplication analysis
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.code_changed != 'false' && github.event_name != 'schedule' }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
