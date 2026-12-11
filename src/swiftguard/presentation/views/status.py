@@ -35,7 +35,7 @@ from presentation.i18n import (
     interface_text,
     translate,
 )
-from presentation.styling.icons import icon, icon_pixmap
+from presentation.styling.icons import icon
 from presentation.styling.styles import style
 from presentation.styling.themes import ALARM_GLOW, THEMES
 
@@ -316,17 +316,27 @@ def refresh_status(window: SwiftGuardWindow) -> None:
             17,
         )
     )
-    window.mark.setPixmap(
-        icon_pixmap(
-            "alert"
-            if helper_unavailable
-            else "pause"
-            if not window.model.armed
-            else "shield",
-            color,
-            38,
-            window.devicePixelRatioF(),
-        )
+    mark_symbol = (
+        "alert"
+        if helper_unavailable
+        else "pause"
+        if not window.model.armed
+        else "shield"
+    )
+    window.mark.set_status(
+        mark_symbol,
+        color,
+        pulse=bool(
+            window.model.armed
+            and window.model.ready_count
+            and not (
+                immediate
+                or pending
+                or window.model.setup_required
+                or window.model.configuration_error
+            )
+        ),
+        animate=not immediate and not previous_immediate,
     )
     _render_incident(window, alarm, critical, defused)
     _render_navigation_lock(window, alarm)

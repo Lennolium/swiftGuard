@@ -80,6 +80,13 @@ signature phase includes decoding/schema validation; dispatch includes
 snapshot and worker work where applicable. These events go to the helper's
 system log at DEBUG priority, not stderr or the app log. Client-side signing
 and round-trip timings are logged by the app.
+The helper also logs `identity_timing` for `immutable_installation` and
+`code_signatures` separately, including success or failure. These cover the
+installation path/tree checks and the dynamic and strict nested signature
+checks respectively; they do not include every identity-verification step.
+The `dynamic_signature` and `static_signature` records subdivide the latter
+phase; their durations overlap `code_signatures` and must not be added to it.
+The records contain no path, hash or request data.
 The app may retain a dedicated privacy-only connection for ten seconds after
 login and at most 16 probes, with closure after ten idle seconds. Every probe
 still traverses the existing signed-request and native client-identity checks;
@@ -381,6 +388,12 @@ advisory locks. Socket readiness polling also uses rustix; it retains the
 absolute deadline, millisecond rounding and retry-on-interruption behavior.
 Readiness from a hangup or error still leads to the ordinary nonblocking socket
 operation rather than being treated as a successful exchange.
+The listener waits for connections, termination signals and worker-completion
+notifications instead of sleeping every 20 ms while idle. A one-second fallback
+checks the stop flag if a wakeup fails; a recently completed worker is rechecked
+at 20-ms intervals until its thread can be joined. Completion wakeup failures
+are logged and stop the service. Finished workers are still joined and a panic
+still fails the service; the eight-connection limit remains unchanged.
 Runtime/state creation retains descriptor-relative `mkdirat`
 and its existing-entry validation; socket ownership changes retain pathname
 `chown` semantics within the root-controlled runtime directory. Journal flushing
@@ -420,6 +433,9 @@ logged `connection_capacity` count must match these probes. With
 sockets, leaving capacity for health and incident connections. Those slots
 are not reserved and may be occupied by other connections. It never sends
 power commands.
+The app's self-test replaces one burst login with a separate action-style
+login and fresh STATUS. This read-only readiness probe does not exercise an
+incident or action, or establish priority over concurrent work.
 From `src/swiftguard`, after `cargo build`:
 
 ```sh

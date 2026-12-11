@@ -786,9 +786,11 @@ check validates fresh authenticated LOGIN health; later checks send STATUS,
 retaining full helper-side app identity verification, signed sequence checks
 and fresh readiness/capability validation for every request. The client
 authenticates the helper natively at each connection establishment, not by
-trusting its name or PID. Transport rotates after ten monotonic minutes or
-16 probes and closes after 75 seconds without work. Failed exchanges are
-not replayed; a later probe may establish a new authenticated connection.
+trusting its name or PID. Transport rotates nine monotonic minutes after
+connection setup begins or after 16 probes, leaving a margin before the
+helper's ten-minute limit, and closes after 75 seconds without work. Failed
+exchanges are not replayed; a later probe may establish a new authenticated
+connection.
 Closing the service wakes the worker for asynchronous cleanup. Action flows
 use separate connections and retain their own fresh capability checks.
 Explicit privacy probes may reuse one dedicated authenticated socket on its
@@ -817,6 +819,10 @@ native client identity verification and dispatch. The round trip includes
 server work. Timing-only helper events use the system-log DEBUG channel, not
 unconditional stderr output; only fixed
 command/phase names, durations and success flags are added.
+Separate helper `identity_timing` records measure the immutable installation
+check and code-signature checks. Dynamic and static signature subphase times
+are included in the enclosing signature time. They omit paths and identity
+material and do not cache or replace any verification.
 
 ### Installed binary identities
 
@@ -1236,10 +1242,14 @@ The installed helper can be checked repeatedly with a **helper self-test**
 (Option-click **Check** in Settings). Every run requires Touch ID or the
 password, even when critical-settings authentication is off. It is refused
 during active incidents, alarms, maintenance and configuration errors. A new
-incident requests cancellation of a running test. A helper operation already
-sent may still complete. The test runs up to 100 rounds of fresh authenticated
-login and STATUS, every second round alongside one to five concurrent health
-logins. When the helper advertises filesystem scope, each successful round also
+incident or loss of confirmed helper readiness requests cancellation of a
+running test. A helper operation already sent may still complete. The test runs
+up to 100 rounds of fresh authenticated
+login and STATUS. Every second round runs one to five additional connections:
+one action-style login and fresh STATUS without an action, with the remaining
+connections using health-only logins. Its readiness latency does not measure
+an actual incident or action. When the helper advertises filesystem scope,
+each successful round also
 shreds a 4–64 KiB random canary that the app creates with exclusive, owner-only
 permissions in a new hidden home directory. A permissions check precedes
 shredding when preemption is supported. A successful shred requires the helper's

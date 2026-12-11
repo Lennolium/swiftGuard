@@ -5,6 +5,7 @@ use crate::journal::{Journal, full_sync};
 use crate::policy::{Policy, RUNTIME, STATE, ValidatedPolicy};
 use crate::protocol::{self, Command, Outcome, Request, Response};
 use crate::{Error, Result, actions, identity, logging};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FlockOperation, Mode};
 use rustix::process::{Gid, Uid};
 use serde_json::json;
@@ -13,9 +14,10 @@ use std::ffi::{CString, OsStr};
 use std::fs::{File, Permissions};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -852,8 +854,28 @@ fn run(
         privileged,
     )?;
     let stop = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(signal_hook::consts::SIGTERM, stop.clone())?;
-    signal_hook::flag::register(signal_hook::consts::SIGINT, stop.clone())?;
+    let mut signals = SignalHandlers(Vec::new());
+    signals.0.push(signal_hook::flag::register(
+        signal_hook::consts::SIGTERM,
+        stop.clone(),
+    )?);
+    signals.0.push(signal_hook::flag::register(
+        signal_hook::consts::SIGINT,
+        stop.clone(),
+    )?);
+    let (signal_read, signal_write) = UnixStream::pair()?;
+    signals.0.push(signal_hook::low_level::pipe::register(
+        signal_hook::consts::SIGTERM,
+        signal_write.try_clone()?,
+    )?);
+    signals.0.push(signal_hook::low_level::pipe::register(
+        signal_hook::consts::SIGINT,
+        signal_write,
+    )?);
+    let (wake_read, wake_write) = UnixDatagram::pair()?;
+    wake_read.set_nonblocking(true)?;
+    wake_write.set_nonblocking(true)?;
+    let (completion_send, completion_receive) = mpsc::channel();
     let service = Arc::new(Service {
         policy,
         session,
@@ -864,12 +886,30 @@ fn run(
     });
     let mut connections = Vec::new();
     log_ready(&service, privileged);
-    let accepting = accept_connections(&listener, &service, &mut connections);
+    let events = ListenerEvents {
+        signal: &signal_read,
+        wake_read: &wake_read,
+        wake_write: &wake_write,
+        sender: &completion_send,
+        receiver: &completion_receive,
+    };
+    let accepting = accept_connections(&listener, &service, &mut connections, &events);
     service.stop.store(true, Ordering::Release);
     logging::event(&format!("stopping clients={}", connections.len()));
     shutdown_connections(&mut connections)?;
     logging::event("stopped");
     accepting
+}
+
+/// Deregister signal handlers and close their wakeup descriptors on every exit.
+struct SignalHandlers(Vec<signal_hook::SigId>);
+
+impl Drop for SignalHandlers {
+    fn drop(&mut self) {
+        for id in self.0.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+    }
 }
 
 /// Validate the privilege mode and immutable service policy.
@@ -953,21 +993,122 @@ const MAX_CONNECTIONS: usize = 8;
 
 type Connections = Vec<(thread::JoinHandle<()>, UnixStream)>;
 
+/// Wakeup and completion channels owned by the listener's service run.
+struct ListenerEvents<'a> {
+    signal: &'a UnixStream,
+    wake_read: &'a UnixDatagram,
+    wake_write: &'a UnixDatagram,
+    sender: &'a Sender<thread::ThreadId>,
+    receiver: &'a Receiver<thread::ThreadId>,
+}
+
+/// Notify the listener even if a connection thread unwinds.
+struct Completion {
+    sender: Sender<thread::ThreadId>,
+    wake: UnixDatagram,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Completion {
+    fn drop(&mut self) {
+        if self.sender.send(thread::current().id()).is_err() {
+            if !self.stop.load(Ordering::Acquire) {
+                logging::error("connection_completion_channel_failed");
+                self.stop.store(true, Ordering::Release);
+            }
+            return;
+        }
+        if let Err(error) = self.wake.send(&[1])
+            && error.kind() != io::ErrorKind::WouldBlock
+        {
+            logging::error("connection_completion_wakeup_failed");
+            self.stop.store(true, Ordering::Release);
+        }
+    }
+}
+
 /// Accept bounded concurrent clients until stopped or the listener fails.
 fn accept_connections(
     listener: &UnixListener,
     service: &Arc<Service>,
     connections: &mut Connections,
+    events: &ListenerEvents<'_>,
 ) -> Result<()> {
+    let mut pending = HashSet::new();
     while !service.stop.load(Ordering::Acquire) {
+        loop {
+            match events.receiver.try_recv() {
+                Ok(id) => {
+                    pending.insert(id);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Err(Error::Unknown),
+            }
+        }
         if let Err(error) = reap_connections(connections) {
             service.stop.store(true, Ordering::Release);
             return Err(error);
         }
+        pending.retain(|id| {
+            connections
+                .iter()
+                .any(|(handle, _)| handle.thread().id() == *id)
+        });
         match listener.accept() {
-            Ok((stream, _)) => start_connection(stream, service, connections)?,
+            Ok((stream, _)) => {
+                start_connection(
+                    stream,
+                    service,
+                    connections,
+                    events.wake_write,
+                    events.sender,
+                )?;
+            }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(20))
+                let mut descriptors = [
+                    PollFd::new(listener, PollFlags::IN),
+                    PollFd::new(events.signal, PollFlags::IN),
+                    PollFd::new(events.wake_read, PollFlags::IN),
+                ];
+                // Retry a just-finished thread until its JoinHandle is joinable.
+                // The longer fallback detects unexpected wakeup failures.
+                let timeout = if pending.is_empty() {
+                    Timespec {
+                        tv_sec: 1,
+                        tv_nsec: 0,
+                    }
+                } else {
+                    Timespec {
+                        tv_sec: 0,
+                        tv_nsec: 20_000_000,
+                    }
+                };
+                match poll(&mut descriptors, Some(&timeout)) {
+                    Ok(_) => {}
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(error) => return Err(io::Error::from(error).into()),
+                }
+                if descriptors.iter().any(|fd| {
+                    fd.revents()
+                        .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
+                }) {
+                    return Err(Error::Unknown);
+                }
+                if descriptors[1].revents().contains(PollFlags::IN) {
+                    service.stop.store(true, Ordering::Release);
+                    break;
+                }
+                if descriptors[2].revents().contains(PollFlags::IN) {
+                    let mut byte = [0];
+                    loop {
+                        match events.wake_read.recv(&mut byte) {
+                            Ok(_) => {}
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error.into()),
@@ -981,6 +1122,8 @@ fn start_connection(
     stream: UnixStream,
     service: &Arc<Service>,
     connections: &mut Connections,
+    wake: &UnixDatagram,
+    sender: &Sender<thread::ThreadId>,
 ) -> Result<()> {
     if connections.len() >= MAX_CONNECTIONS {
         logging::event("connection_capacity");
@@ -988,9 +1131,15 @@ fn start_connection(
     }
     let service = service.clone();
     let control = stream.try_clone()?;
+    let completion = Completion {
+        sender: sender.clone(),
+        wake: wake.try_clone()?,
+        stop: service.stop.clone(),
+    };
     let connection = thread::Builder::new()
         .name("helper-connection".into())
         .spawn(move || {
+            let _completion = completion;
             log_connection_result(service.connection(stream));
         })?;
     connections.push((connection, control));
@@ -1601,6 +1750,49 @@ mod tests {
         drop(client);
     }
 
+    /// A panicking worker still notifies the listener to observe the failure.
+    #[test]
+    fn completion_notifies_when_a_worker_panics() {
+        let (reader, writer) = UnixDatagram::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        writer.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let completion = Completion {
+            sender,
+            wake: writer,
+            stop: stop.clone(),
+        };
+        let worker = thread::spawn(move || {
+            let _completion = completion;
+            panic!("fixture worker panic");
+        });
+        let id = worker.thread().id();
+        assert_eq!(reader.recv(&mut [0]).unwrap(), 1);
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), id);
+        assert!(worker.join().is_err());
+        assert!(!stop.load(Ordering::Acquire));
+    }
+
+    /// A broken wakeup is reported and requests a fail-closed service stop.
+    #[test]
+    fn completion_wakeup_failure_stops_service() {
+        let (reader, writer) = UnixDatagram::pair().unwrap();
+        writer.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        drop(reader);
+        drop(Completion {
+            sender,
+            wake: writer,
+            stop: stop.clone(),
+        });
+        assert_eq!(receiver.recv().unwrap(), thread::current().id());
+        assert!(stop.load(Ordering::Acquire));
+    }
+
     /// The ninth client is closed unread and capacity returns after a disconnect.
     #[test]
     fn connection_capacity_closes_extra_clients_until_a_slot_is_free() {
@@ -1609,9 +1801,12 @@ mod tests {
         let service = Arc::new(simulation_service(directory.path(), false));
         let mut connections = Connections::new();
         let mut clients = Vec::new();
+        let (_wake_read, wake_write) = UnixDatagram::pair().unwrap();
+        wake_write.set_nonblocking(true).unwrap();
+        let (sender, _receiver) = mpsc::channel();
         for _ in 0..MAX_CONNECTIONS {
             let (client, server) = UnixStream::pair().unwrap();
-            start_connection(server, &service, &mut connections).unwrap();
+            start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
             clients.push(client);
         }
         assert_eq!(connections.len(), MAX_CONNECTIONS);
@@ -1620,7 +1815,7 @@ mod tests {
         extra
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        start_connection(server, &service, &mut connections).unwrap();
+        start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
         assert_eq!(connections.len(), MAX_CONNECTIONS);
         assert_eq!(extra.read(&mut [0]).unwrap(), 0);
 
@@ -1632,7 +1827,7 @@ mod tests {
             reap_connections(&mut connections).unwrap();
         }
         let (_replacement, server) = UnixStream::pair().unwrap();
-        start_connection(server, &service, &mut connections).unwrap();
+        start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
         assert_eq!(connections.len(), MAX_CONNECTIONS);
         shutdown_connections(&mut connections).unwrap();
     }

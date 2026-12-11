@@ -3514,6 +3514,34 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <translation>Rounds</translation>
     </message>
     <message>
+        <source>Started rounds</source>
+        <translation>Started rounds</translation>
+    </message>
+    <message>
+        <source>Stop reason</source>
+        <translation>Stop reason</translation>
+    </message>
+    <message>
+        <source>Failure limit reached</source>
+        <translation>Failure limit reached</translation>
+    </message>
+    <message>
+        <source>User request</source>
+        <translation>User request</translation>
+    </message>
+    <message>
+        <source>Incident started</source>
+        <translation>Incident started</translation>
+    </message>
+    <message>
+        <source>Helper not ready</source>
+        <translation>Helper not ready</translation>
+    </message>
+    <message>
+        <source>response_readiness</source>
+        <translation>Response readiness</translation>
+    </message>
+    <message>
         <source>Failures</source>
         <translation>Failures</translation>
     </message>
@@ -3526,8 +3554,8 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <translation>Helper self-test</translation>
     </message>
     <message>
-        <source>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</source>
-        <translation>Run 100 rounds of connection, status and shredding checks against the installed helper? swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm stops the test immediately. Authentication is required.</translation>
+        <source>Run 100 rounds of connection, status and shredding checks against the installed helper? During concurrent checks, an additional action-style connection checks readiness without sending an action. swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm requests the test to stop. Authentication is required.</source>
+        <translation>Run 100 rounds of connection, status and shredding checks against the installed helper? During concurrent checks, an additional action-style connection checks readiness without sending an action. swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm requests the test to stop. Authentication is required.</translation>
     </message>
     <message>
         <source>Authenticate to run the helper self-test.</source>
