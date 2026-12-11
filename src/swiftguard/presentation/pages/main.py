@@ -42,6 +42,7 @@ from presentation.components.buttons import NavigationTile, SensorTile
 from presentation.components.controls import (
     TimeRing,
 )
+from presentation.components.status_motion import ProtectionIndicator
 from presentation.components.widgets import (
     action,
     caption,
@@ -77,8 +78,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     # Pin title and button to the top so the taller countdown ring
     # extends the row downward instead of recentring its contents.
     status_line = horizontal(15)
-    window.mark = caption("", 20)
-    window.mark.setFixedSize(44, 44)
+    window.mark = ProtectionIndicator()
     status_line.addWidget(window.mark)
     titles = QVBoxLayout()
     titles.setSpacing(3)

@@ -414,8 +414,8 @@ Review the installer screens and release notes before proceeding.
   [source-development instructions](src/swiftguard/README.md#develop-from-source).
 - **GPG command not found:** Install or use a trusted GnuPG application and
   authenticate the signing key independently. Do not skip verification.
-- **Signature or checksum fails:** Stop. Download the matching files again
-  from the release, check the key fingerprint and contact the maintainer if
+- **Signature or checksum fails:** Stop! Download the matching files again
+  from the release, check the key fingerprint and contact me if
   the failure persists.
 - **Open Anyway is unavailable:** Try opening the verified item once more and
   check Privacy & Security. Availability depends on macOS and local policy;

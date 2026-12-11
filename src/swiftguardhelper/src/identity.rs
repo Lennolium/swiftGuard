@@ -131,6 +131,41 @@ mod code {
     use crate::{Error, Result};
     use std::ffi::{CString, c_void};
     use std::ptr;
+    use std::time::Instant;
+
+    /// Time one fixed identity phase without logging paths or identity data.
+    fn timed<T>(phase: IdentityPhase, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        let started = Instant::now();
+        let result = operation();
+        crate::logging::debug(&format!(
+            "identity_timing phase={} elapsed_ms={:.1} success={}",
+            phase.name(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            result.is_ok()
+        ));
+        result
+    }
+
+    /// Fixed, non-sensitive labels for peer verification phases.
+    #[derive(Clone, Copy)]
+    enum IdentityPhase {
+        Installation,
+        Signatures,
+        DynamicSignature,
+        StaticSignature,
+    }
+
+    impl IdentityPhase {
+        /// Return the stable system-log label for this phase.
+        fn name(self) -> &'static str {
+            match self {
+                Self::Installation => "immutable_installation",
+                Self::Signatures => "code_signatures",
+                Self::DynamicSignature => "dynamic_signature",
+                Self::StaticSignature => "static_signature",
+            }
+        }
+    }
 
     /// Opaque Core Foundation handle used by the native signing APIs.
     type CF = *const c_void;
@@ -582,9 +617,13 @@ mod code {
         validate_runtime(token)?;
         let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
         let code = audit_token_code(&token)?;
-        validate_peer_installation(&code, bundle, verification)?;
+        timed(IdentityPhase::Installation, || {
+            validate_peer_installation(&code, bundle, verification)
+        })?;
         let requirement = runtime_requirement(&text)?;
-        validate_code_signatures(&code, &requirement, verification)?;
+        timed(IdentityPhase::Signatures, || {
+            validate_code_signatures(&code, &requirement, verification)
+        })?;
         // Recheck the audit-token-bound process after the potentially lengthy tree validation.
         validate_runtime(token)?;
         verification.check()?;
@@ -672,17 +711,22 @@ mod code {
         requirement: &Owned<Requirement>,
         verification: &crate::filesystem::Verification<'_>,
     ) -> Result<()> {
-        // SAFETY: The code and compiled requirement remain owned for both native calls.
-        if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
-            return Err(Error::Denied.context("peer_dynamic_signature"));
-        }
+        timed(IdentityPhase::DynamicSignature, || {
+            // SAFETY: The code and compiled requirement remain owned for this call.
+            if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
+                return Err(Error::Denied.context("peer_dynamic_signature"));
+            }
+            Ok(())
+        })?;
         let mut raw = ptr::null();
         // SAFETY: The code is live and raw is a valid Copy output pointer.
         if unsafe { SecCodeCopyStaticCode(code.0, 0, &mut raw) } != 0 {
             return Err(Error::Denied.context("peer_static_code"));
         }
         let static_code = Owned::<StaticCode>::new(raw)?;
-        validate_peer_static_code(&static_code, requirement, verification)
+        timed(IdentityPhase::StaticSignature, || {
+            validate_peer_static_code(&static_code, requirement, verification)
+        })
     }
 
     /// Preserve the flag, entitlement and nested-signature checks between deadline checks.
@@ -715,6 +759,30 @@ mod code {
         use std::os::unix::net::UnixListener;
         use std::process::Command;
         use std::time::{Duration, Instant};
+
+        /// Timing must execute the check once and preserve success and failure.
+        #[test]
+        fn timed_identity_checks_preserve_results() {
+            let mut calls = 0;
+            let value = timed(IdentityPhase::Installation, || {
+                calls += 1;
+                Ok(42)
+            })
+            .unwrap();
+            assert_eq!(value, 42);
+            assert_eq!(calls, 1);
+            let failure = timed(IdentityPhase::Signatures, || -> Result<()> {
+                calls += 1;
+                Err(Error::Denied.context("test_identity"))
+            });
+            assert!(matches!(failure, Err(Error::Context { .. })));
+            assert_eq!(failure.unwrap_err().phase(), Some("test_identity"));
+            assert_eq!(calls, 2);
+            assert_eq!(IdentityPhase::Installation.name(), "immutable_installation");
+            assert_eq!(IdentityPhase::Signatures.name(), "code_signatures");
+            assert_eq!(IdentityPhase::DynamicSignature.name(), "dynamic_signature");
+            assert_eq!(IdentityPhase::StaticSignature.name(), "static_signature");
+        }
 
         #[link(name = "CoreFoundation", kind = "framework")]
         unsafe extern "C" {

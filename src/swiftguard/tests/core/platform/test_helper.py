@@ -350,6 +350,55 @@ class HealthConnectionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(self.clients), 2)
             self.assertTrue(self.clients[0].closed)
 
+    async def test_lifetime_starts_before_login(self) -> None:
+        """
+        Leave a margin before the helper's ten-minute session deadline.
+
+        :return: None.
+        :rtype: None
+        """
+
+        original_connect = FixtureClient.connect
+        with (
+            patch(
+                "core.platform.helper.continuous_monotonic",
+                return_value=100.0,
+            ) as clock,
+            patch("core.platform.helper.HEALTH_IDLE_SECONDS", 1000),
+        ):
+
+            async def delayed_connect(
+                client: FixtureClient, *, health_only: bool = False
+            ) -> HelperResponse:
+                """
+                Advance the clock during connection setup.
+
+                :param client: Fixture client.
+                :type client: FixtureClient
+                :param health_only: Whether the session is health-only.
+                :type health_only: bool
+                :return: Fixture login response.
+                :rtype: HelperResponse
+                """
+
+                clock.return_value += 6.0
+                return await original_connect(client, health_only=health_only)
+
+            with patch.object(FixtureClient, "connect", delayed_connect):
+                await self.session.check()
+                self.assertEqual(self.session._connected_at, 100.0)
+                self.assertEqual(clock.return_value, 106.0)
+
+                clock.return_value = 639.0
+                await self.session.check()
+                self.assertEqual(len(self.clients), 1)
+
+                clock.return_value = 640.0
+                await self.session.check()
+                self.assertEqual(len(self.clients), 2)
+                self.assertTrue(self.clients[0].closed)
+                self.assertEqual(self.session._connected_at, 640.0)
+
     async def test_cancelled_check_retires_connection(self) -> None:
         """
         Never retain a socket after an interrupted request.

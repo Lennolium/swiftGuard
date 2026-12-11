@@ -276,6 +276,42 @@ class SwiftGuardWindowTests(unittest.TestCase):
         )
         self.assertTrue(window.session.preferences.preferences.shred_enabled)
 
+    def test_status_motion_follows_protection_and_helper_states(self) -> None:
+        """
+        Bind optional motion to real status without delaying failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.platform.helper import HelperHealth
+
+        window = self.controller
+        window.model.observation_baselines.update(window.model.sensors)
+        window.model.observation_failures.clear()
+        window.model.changed.emit()
+        self.assertTrue(window.mark._pulse)
+        window.model.set_armed(False)
+        self.assertEqual(window.mark._symbol, "pause")
+        self.assertFalse(window.mark._pulse)
+        self.assertTrue(window.mark._drawing)
+        window.model.set_armed(True)
+        self.assertEqual(window.mark._symbol, "shield")
+        self.assertTrue(window.mark._drawing)
+        window.session.helper.enabled = True
+        window.session.helper.health = HelperHealth("unavailable")
+        window.session.helper.changed.emit()
+        self.assertEqual(window.mark._symbol, "alert")
+        self.assertFalse(window.mark._drawing)
+        self.assertFalse(window.mark._pulse)
+        self.assertFalse(window.helper_dot._pulse)
+        window.session.helper.health = HelperHealth("checking")
+        window.session.helper.changed.emit()
+        self.assertTrue(window.helper_dot._pulse)
+        window.session.helper.health = HelperHealth("ready", True, True, True)
+        window.session.helper.changed.emit()
+        self.assertTrue(window.helper_dot._pulse)
+
     def test_unavailable_helper_has_a_main_window_notice(self) -> None:
         """
         Surface a live helper failure without disturbing other notices.

@@ -714,14 +714,18 @@ input under `fuzz/artifacts/`; replay it with
 
 Installed releases accept only the signed app, so they are checked with the
 in-app self-test: Option-click **Check** in Settings, confirm and
-authenticate. It runs up to 100 rounds with up to five concurrent health logins,
-using at most six of the helper's eight sockets for the test. The remaining
+authenticate. It runs up to 100 rounds. During burst rounds one of up to five
+additional connections uses a normal login and STATUS as a read-only
+response-readiness probe; the others use health-only logins. This does not
+execute or measure an incident action. The test uses at most six of the
+helper's eight sockets. The remaining
 capacity is not exclusively reserved: other connections can occupy it.
 A new incident or alarm requests cancellation. A sent helper operation may
 already be running. The result is recorded in the event log.
 `Rounds: 59/100` counts successful rounds out of those requested, not rounds
-attempted. `Failures` counts individual failed operations, so one burst
-round can add several. Production connections wait up to five seconds for a
+attempted. `Started rounds` reports attempts separately, and a known
+cancellation reason is recorded. `Failures` counts individual failed
+operations, so one burst round can add several. Production connections wait up to five seconds for a
 native identity or signing worker; each worker still handles only one
 operation at a time. Existing connection and request deadlines can end the
 wait sooner. A busy or stalled worker can still cause a connection or request

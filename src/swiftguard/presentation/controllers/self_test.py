@@ -44,8 +44,16 @@ WORKSPACE_PREFIX = ".swiftguard-self-test-"
 # Fragments of StressReport.summary() translated by display().
 SUMMARY_LABELS = (
     QT_TRANSLATE_NOOP("swiftGuard", "Rounds"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Started rounds"),
     QT_TRANSLATE_NOOP("swiftGuard", "Failures"),
     QT_TRANSLATE_NOOP("swiftGuard", "Shredding skipped"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Stop reason"),
+    QT_TRANSLATE_NOOP("swiftGuard", "User request"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Incident started"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Helper not ready"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Protection state changed"),
+    QT_TRANSLATE_NOOP("swiftGuard", "Failure limit reached"),
+    QT_TRANSLATE_NOOP("swiftGuard", "response_readiness"),
 )
 
 
@@ -74,6 +82,7 @@ class SelfTestController(QObject):
         self._serial = 0
         self._pending = False
         self._result = ""
+        self._stop_reason = ""
         self._expiry = QTimer(self)
         self._expiry.setSingleShot(True)
         self._expiry.setInterval(NOTICE_SECONDS * 1000)
@@ -88,7 +97,10 @@ class SelfTestController(QObject):
         helper = window.session.helper
         helper.self_test_progress.connect(self._progress)
         helper.self_test_finished.connect(self._finished)
-        window.model.incidents.started.connect(lambda _: self.stop())
+        helper.changed.connect(self._enforce)
+        window.model.incidents.started.connect(
+            lambda _: self.stop("Incident started")
+        )
         window.model.changed.connect(self._enforce)
 
     @property
@@ -174,9 +186,11 @@ class SelfTestController(QObject):
             QT_TRANSLATE_NOOP(
                 "swiftGuard",
                 "Run 100 rounds of connection, status and shredding checks "
-                "against the installed helper? swiftGuard creates and "
-                "shreds only its own test files. Power actions are never "
-                "sent. An alarm stops the test immediately. "
+                "against the installed helper? During concurrent checks, "
+                "an additional action-style connection checks readiness "
+                "without sending an action. swiftGuard creates and shreds "
+                "only its own test files. Power actions are never sent. "
+                "An alarm requests the test to stop. "
                 "Authentication is required.",
             ),
         )
@@ -250,14 +264,17 @@ class SelfTestController(QObject):
             )
             return
         LOGGER.info("Helper self-test started")
+        self._stop_reason = ""
         self.workspace = workspace
         self.progress = None
         self.changed.emit()
 
-    def stop(self) -> None:
+    def stop(self, reason: str = "User request") -> None:
         """
         Cancel pending authentication and the running worker.
 
+        :param reason: Fixed, non-sensitive cancellation reason.
+        :type reason: str
         :return: None.
         :rtype: None
         """
@@ -268,6 +285,8 @@ class SelfTestController(QObject):
         if self.dialog is not None:
             self.dialog.reject()
         if self.running:
+            if not self._stop_reason:
+                self._stop_reason = reason
             self.window.session.helper.cancel_self_test()
 
     def _enforce(self) -> None:
@@ -279,7 +298,11 @@ class SelfTestController(QObject):
         """
 
         if (self.running or self._pending) and self.blocked():
-            self.stop()
+            self.stop(
+                "Helper not ready"
+                if self.window.session.helper.health.state != "ready"
+                else "Protection state changed"
+            )
 
     def _progress(self, report: StressReport) -> None:
         """
@@ -321,9 +344,14 @@ class SelfTestController(QObject):
             f"rounds={report.completed}/{report.rounds} "
             f"failures={report.failure_categories() or 'none'}"
         )
+        reason = report.stop_reason or self._stop_reason
+        self._stop_reason = ""
+        summary = report.summary()
+        if report.cancelled and reason:
+            summary += f" · Stop reason: {reason}"
         self.window.model.add_event(
             QT_TRANSLATE_NOOP("swiftGuard", "Helper self-test"),
-            report.summary(),
+            summary,
             result=result,
             alert=bool(report.failures),
         )

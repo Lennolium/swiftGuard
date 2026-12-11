@@ -69,9 +69,11 @@ connection: a fresh authenticated `LOGIN` on establishment and fresh `STATUS`
 on reuse. The app sends `VERSION` only on its first successful health check per
 session; every later connection still authenticates and checks the `LOGIN`
 release fields against the app's own. Each request retains full app identity
-and signature verification. Health transport rotates after ten monotonic
-minutes or 16 probes and closes after 75 idle seconds; failed exchanges are
-not automatically replayed. Action connections have separate authorization.
+and signature verification. Health transport rotates nine monotonic minutes
+after connection setup begins, or after 16 probes, leaving a margin before
+the helper's ten-minute session limit. It closes after 75 idle seconds; failed
+exchanges are not automatically replayed. Action connections have separate
+authorization.
 The helper journal retains up to 300,000 IDs in the existing format
 (about 9.9 MB of file content). Existing IDs are preserved; an updated helper
 is required for the increased capacity. Access checks and status polling
@@ -96,6 +98,16 @@ includes server work as well as transport. The helper's
 `request_timing` DEBUG system-log events split signature validation, client identity
 verification and dispatch. Periodic health remains a sampled snapshot and is
 not used to authorize the picker; other flows retain their status requests.
+For each pinned-code peer verification, `identity_timing` records separately
+measure `immutable_installation` (including executable-path and installation
+tree checks) and `code_signatures` (dynamic and strict nested static signature,
+flags and entitlements). Within `code_signatures`, `dynamic_signature` times
+the live signature check and `static_signature` times static flags,
+entitlements and strict nested validation. The subphases are included in, not
+additional to, `code_signatures`; they do not include every identity step.
+A failed phase is logged with
+`success=false`; later phases are not run. Records contain no paths, hashes,
+credentials or request data.
 
 Production identity verification and Keychain signing each use a separate
 single-operation worker. A caller waits up to five seconds for a busy worker,
@@ -154,14 +166,18 @@ green means connected with all advertised action capabilities, yellow means
 unchecked/checking or connected with restricted capabilities, and red means
 unavailable. The tooltip lists helper capabilities. Check requests a read-only
 connection check. Option-click Check starts an authenticated self-test of up to
-100 rounds (login, status alongside up to five concurrent health logins and,
+100 rounds (login, status alongside concurrent health logins and,
 when supported, permissions and shredding of app-created test files; never
-power actions). Check then reads Stop. The test uses at most six of the
+power actions). During burst rounds one additional action-style connection
+performs a fresh login and STATUS without dispatching an action. Its
+`response_readiness` latency is not an end-to-end incident or action test.
+Check then reads Stop. The test uses at most six of the
 helper's eight sockets; the remaining slots are not exclusively reserved.
-New incidents and alarms request cancellation, but an operation already sent
-to the helper may still complete. The event log reports successful rounds out
-of those requested and counts failed operations, which can exceed failed
-rounds. Its notice opens the event log; passed or stopped notices disappear
+New incidents and alarms, or loss of confirmed helper readiness, request
+cancellation, but an operation already sent to the helper may still complete.
+The event log reports successful rounds out of those requested, started
+rounds, the stop reason when known, and failed operations, which can exceed
+failed rounds. Its notice opens the event log; passed or stopped notices disappear
 after five minutes or when clicked, failures only when clicked. The adjacent
 button offers Stop when the helper process is known to be running, otherwise
 Start; for unknown state, Start is a recovery
