@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 import math
@@ -51,7 +51,15 @@ CANARY_BYTES = (4096, 65_536)
 STATUS_TIMEOUT_SECONDS = 10
 PERMISSIONS_TIMEOUT_SECONDS = 125
 SHRED_TIMEOUT_SECONDS = 125
-PHASES = ("connect", "status", "overlap", "capacity", "permissions", "shred")
+PHASES = (
+    "connect",
+    "status",
+    "overlap",
+    "response_readiness",
+    "capacity",
+    "permissions",
+    "shred",
+)
 
 
 @dataclass
@@ -67,6 +75,8 @@ class StressReport:
     :type attempted: int
     :param cancelled: Whether the run stopped before its last round.
     :type cancelled: bool
+    :param stop_reason: Known internal reason for stopping early.
+    :type stop_reason: str
     :param shredded: Canaries the helper deleted and disk confirmed.
     :type shredded: int
     :param skipped_shredding: Why canary rounds were not sent.
@@ -81,6 +91,7 @@ class StressReport:
     completed: int = 0
     attempted: int = 0
     cancelled: bool = False
+    stop_reason: str = ""
     shredded: int = 0
     skipped_shredding: str = ""
     failures: dict[str, int] = field(default_factory=dict)
@@ -157,7 +168,11 @@ class StressReport:
         failures = f"Failures: {sum(self.failures.values())}"
         if self.failures:
             failures += f" ({self.failure_categories()})"
-        parts = [f"Rounds: {self.completed}/{self.rounds}", failures]
+        parts = [
+            f"Rounds: {self.completed}/{self.rounds}",
+            f"Started rounds: {self.attempted}",
+            failures,
+        ]
         for phase in PHASES:
             median = self.percentile(phase, 0.5)
             tail = self.percentile(phase, 0.99)
@@ -391,6 +406,31 @@ async def _burst(
             client.close()
 
 
+async def _response_readiness(
+    factory: Callable[[], HelperClient], simulation: bool
+) -> None:
+    """
+    Verify action-style connection and status without taking action.
+
+    :param factory: Client factory for the tested endpoint.
+    :type factory: Callable[[], HelperClient]
+    :param simulation: Whether the fixture server is expected.
+    :type simulation: bool
+    :return: None.
+    :rtype: None
+    """
+
+    client = factory()
+    try:
+        await client.connect()
+        response = await client.request(
+            "STATUS", timeout=STATUS_TIMEOUT_SECONDS
+        )
+        _status(response, simulation)
+    finally:
+        client.close()
+
+
 def _expect(
     report: StressReport,
     phase: str,
@@ -428,6 +468,7 @@ async def _round(
     rng: Random,
     burst: int,
     overflow: bool,
+    response_probe: bool,
 ) -> None:
     """
     Authenticate, query and optionally delete one canary.
@@ -448,6 +489,8 @@ async def _round(
     :type burst: int
     :param overflow: Probe the socket limit at the largest burst.
     :type overflow: bool
+    :param response_probe: Include a read-only action-style connection.
+    :type response_probe: bool
     :return: None.
     :rtype: None
     :raises _RoundFailed: If any exchange failed.
@@ -464,12 +507,24 @@ async def _round(
         if burst and index % BURST_EVERY == BURST_EVERY - 1:
             # Concurrent peer verification caused the 1.0.0 denial.
             size = 1 + index // BURST_EVERY % burst
-            results = await _settled(
-                [
-                    status,
-                    _burst(factory, report, size, overflow and size == burst),
-                ]
-            )
+            operations: list[Awaitable[object]] = [
+                status,
+                _burst(
+                    factory,
+                    report,
+                    size - int(response_probe),
+                    overflow and size == burst,
+                ),
+            ]
+            if response_probe:
+                operations.append(
+                    _timed(
+                        report,
+                        "response_readiness",
+                        _response_readiness(factory, simulation),
+                    )
+                )
+            results = await _settled(operations)
             response = cast(HelperResponse, results[0])
         else:
             response = await status
@@ -587,6 +642,7 @@ async def run_stress(
     progress: Callable[[StressReport], None] | None = None,
     burst: int = PRODUCTION_BURST,
     overflow: bool = False,
+    response_probe: bool = False,
 ) -> StressReport:
     """
     Repeat fresh authenticated rounds and never send power commands.
@@ -612,6 +668,9 @@ async def run_stress(
     :param overflow: Require a refused client beyond the socket limit;
         only the simulation server may be filled completely.
     :type overflow: bool
+    :param response_probe: Replace one burst login with a read-only
+        action-style connection and STATUS.
+    :type response_probe: bool
     :return: Sanitized results.
     :rtype: StressReport
     """
@@ -628,6 +687,8 @@ async def run_stress(
         raise ValueError("Burst would occupy reserved helper connections")
     if overflow and (not simulation or burst != SIMULATION_BURST):
         raise ValueError("Capacity probes need a full simulation burst")
+    if response_probe and (not burst or overflow):
+        raise ValueError("Response probes need a non-overflow burst")
     rng = Random(seed)  # noqa: S311 -- Reproducible pauses and sizes only.
     report = StressReport(rounds)
     consecutive = 0
@@ -647,6 +708,7 @@ async def run_stress(
                     rng,
                     burst,
                     overflow,
+                    response_probe,
                 ),
                 cancelled,
             ):
@@ -661,6 +723,8 @@ async def run_stress(
             progress(report)
         if consecutive >= MAX_CONSECUTIVE_FAILURES:
             report.cancelled = report.attempted < rounds
+            if report.cancelled:
+                report.stop_reason = "Failure limit reached"
             break
         if index + 1 < rounds:
             pause = rng.uniform(*interval)

@@ -20,7 +20,9 @@ The High contrast appearance is available in Settings and follows the
 macOS light or dark color scheme. On first setup, swiftGuard selects it
 when macOS Increase Contrast is enabled. It doesn't override an existing
 appearance choice. Optional visual transitions respect macOS Reduce Motion
-without changing monitoring or response timing.
+without changing monitoring or response timing. The helper and protection
+indicator animations are decorative; their labels convey the current status
+even when motion is disabled.
 
 The interface and accessible labels are available in English and German.
 
@@ -54,9 +56,8 @@ from attachments. Report security vulnerabilities privately using the
 
 Lennart Haack maintains this document and reviews accessibility reports.
 Reports that block setup, reading protection status or operating protection
-controls take priority over cosmetic issues. Response and fix dates aren't
-guaranteed; confirmed barriers and available workarounds are tracked in the
-relevant issue.
+controls take priority over cosmetic issues. Confirmed barriers and available
+workarounds are tracked in the relevant issue.
 
 ## Contributing
 

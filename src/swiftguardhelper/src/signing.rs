@@ -51,6 +51,19 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
+    /// Construct the fixed cross-language challenge only inside the Rust test build.
+    #[cfg(test)]
+    pub(crate) fn test_vector() -> Self {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap();
+        let challenge = unhex(fixture["challenge"].as_str().unwrap(), 32).unwrap();
+        Self {
+            challenge: challenge.try_into().unwrap(),
+            sequence: 0,
+            key: None,
+        }
+    }
+
     /// Generate a fresh challenge before accepting authenticated requests.
     pub(crate) fn new() -> Result<Self> {
         let mut challenge = [0; 32];
@@ -339,12 +352,7 @@ mod native {
 
         /// Create a fresh connection using the fixture's fixed challenge.
         fn connection() -> Connection {
-            let challenge = unhex(fixture()["challenge"].as_str().unwrap(), 32).unwrap();
-            Connection {
-                challenge: challenge.try_into().unwrap(),
-                sequence: 0,
-                key: None,
-            }
+            Connection::test_vector()
         }
 
         /// Encode a fixture value as the bytes received by the protocol.

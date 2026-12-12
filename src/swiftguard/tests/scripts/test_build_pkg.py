@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 import hashlib
@@ -999,6 +999,15 @@ print("Exact-path stop and unrelated-process preservation verified.")
         self.assertTrue(plan["trust_committed_last"])
         self.assertEqual(plan["trust_version"], 2)
         self.assertEqual(plan["service_uid_source"], "authorized-console-user")
+        expected_daemon = plistlib.loads(
+            (
+                PROJECT_ROOT.parent
+                / "swiftguardhelper/deployment"
+                / "dev.lennolium.swiftguardhelper.plist"
+            ).read_bytes()
+        )
+        self.assertEqual(plan["daemon"], expected_daemon)
+        self.assertEqual(plan["daemon"]["ProcessType"], "Standard")
         native_source = source.read_text()
         self.assertIn(
             'let helper = "/Library/PrivilegedHelperTools/swiftGuardhelper"',

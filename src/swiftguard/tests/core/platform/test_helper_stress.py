@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 import asyncio
@@ -256,6 +256,149 @@ class HelperStressTests(unittest.TestCase):
         self.assertEqual(list(self.workspace.iterdir()), [])
         self.assertIn("Rounds: 8/8", report.summary())
 
+    def test_response_readiness_uses_bounded_normal_connections(self) -> None:
+        """
+        Probe readiness during bursts without power commands.
+
+        :return: None.
+        :rtype: None
+        """
+
+        original_connect = FakeClient.connect
+
+        async def yielding_connect(
+            client: FakeClient, *, health_only: bool = False
+        ) -> HelperResponse:
+            """
+            Allow concurrent fixture connections to overlap.
+
+            :param client: Fixture client.
+            :type client: FakeClient
+            :param health_only: Whether to open a health-only session.
+            :type health_only: bool
+            :return: Fixture login response.
+            :rtype: HelperResponse
+            """
+
+            response = await original_connect(client, health_only=health_only)
+            await asyncio.sleep(0.01)
+            return response
+
+        with unittest.mock.patch.object(
+            FakeClient, "connect", yielding_connect
+        ):
+            report = asyncio.run(
+                run_stress(
+                    self.helper.client,
+                    10,
+                    workspace=self.workspace,
+                    simulation=False,
+                    cancelled=Event(),
+                    interval=(0, 0),
+                    seed=1,
+                    response_probe=True,
+                )
+            )
+
+        self.assertTrue(report.passed)
+        self.assertEqual(len(report.latencies["response_readiness"]), 5)
+        self.assertEqual(self.helper.peak, 6)
+        self.assertEqual(self.helper.open, 0)
+        self.assertEqual(report.shredded, 10)
+        self.assertEqual(
+            set(self.helper.commands), {"STATUS", "PERMISSIONS", "SHRED"}
+        )
+        self.assertIn("Started rounds: 10", report.summary())
+
+    def test_response_readiness_failure_is_reported(self) -> None:
+        """
+        Count failed readiness exchanges as failed rounds.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with unittest.mock.patch(
+            "core.platform.helper_stress._response_readiness",
+            side_effect=TimeoutError,
+        ):
+            report = asyncio.run(
+                run_stress(
+                    self.helper.client,
+                    2,
+                    workspace=self.workspace,
+                    simulation=False,
+                    cancelled=Event(),
+                    interval=(0, 0),
+                    response_probe=True,
+                )
+            )
+
+        self.assertFalse(report.passed)
+        self.assertEqual(report.completed, 1)
+        self.assertEqual(report.attempted, 2)
+        self.assertEqual(
+            report.failures, {"response_readiness:TimeoutError": 1}
+        )
+        self.assertEqual(self.helper.open, 0)
+
+    def test_cancellation_closes_an_inflight_response_probe(self) -> None:
+        """
+        An incident stop retires the additional connection as well.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cancelled = Event()
+        original_connect = FakeClient.connect
+        normal_connects = 0
+
+        async def stop_during_probe(
+            client: FakeClient, *, health_only: bool = False
+        ) -> HelperResponse:
+            """
+            Request cancellation while the response probe is connecting.
+
+            :param client: Fixture client.
+            :type client: FakeClient
+            :param health_only: Whether to open a health-only session.
+            :type health_only: bool
+            :return: Fixture login response.
+            :rtype: HelperResponse
+            """
+
+            nonlocal normal_connects
+            response = await original_connect(client, health_only=health_only)
+            if not health_only:
+                normal_connects += 1
+                if normal_connects == 3:
+                    cancelled.set()
+                    await asyncio.sleep(30)
+            return response
+
+        with unittest.mock.patch.object(
+            FakeClient, "connect", stop_during_probe
+        ):
+            report = asyncio.run(
+                run_stress(
+                    self.helper.client,
+                    2,
+                    workspace=self.workspace,
+                    simulation=False,
+                    cancelled=cancelled,
+                    interval=(0, 0),
+                    response_probe=True,
+                )
+            )
+
+        self.assertTrue(report.cancelled)
+        self.assertEqual(report.completed, 1)
+        self.assertEqual(report.attempted, 2)
+        self.assertEqual(self.helper.open, 0)
+        self.assertNotIn("SHUTDOWN", self.helper.commands)
+        self.assertNotIn("HIBERNATE", self.helper.commands)
+
     def test_remaining_canary_fails_and_stops_early(self) -> None:
         """
         Treat a success reply without deletion as a failed round.
@@ -270,6 +413,7 @@ class HelperStressTests(unittest.TestCase):
 
         self.assertFalse(report.passed)
         self.assertTrue(report.cancelled)
+        self.assertEqual(report.stop_reason, "Failure limit reached")
         self.assertEqual(report.attempted, MAX_CONSECUTIVE_FAILURES)
         self.assertEqual(
             report.failures, {"shred:still_present": MAX_CONSECUTIVE_FAILURES}

@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 # Imports.
@@ -42,6 +42,7 @@ from presentation.components.buttons import NavigationTile, SensorTile
 from presentation.components.controls import (
     TimeRing,
 )
+from presentation.components.status_motion import ProtectionIndicator
 from presentation.components.widgets import (
     action,
     caption,
@@ -77,8 +78,7 @@ def build_main_window(window: SwiftGuardWindow) -> None:
     # Pin title and button to the top so the taller countdown ring
     # extends the row downward instead of recentring its contents.
     status_line = horizontal(15)
-    window.mark = caption("", 20)
-    window.mark.setFixedSize(44, 44)
+    window.mark = ProtectionIndicator()
     status_line.addWidget(window.mark)
     titles = QVBoxLayout()
     titles.setSpacing(3)
@@ -448,6 +448,7 @@ def build_about(window: SwiftGuardWindow) -> None:
         QSize(560, 440),
     )
     window.acknowledgements_text = QTextBrowser()
+    window.acknowledgements_text.setObjectName("acknowledgementsText")
     window.acknowledgements_text.setOpenLinks(False)
     window.acknowledgements_text.setOpenExternalLinks(False)
     bind(

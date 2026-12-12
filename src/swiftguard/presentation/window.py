@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 
@@ -87,6 +87,10 @@ from presentation.components.motion import (
     retarget_window_reveal,
     window_dismissing,
 )
+from presentation.components.status_motion import (
+    HelperIndicator,
+    ProtectionIndicator,
+)
 from presentation.components.widgets import (
     Box,
     QuitDialog,
@@ -158,7 +162,7 @@ class SwiftGuardWindow(Box):
     Coordinate swiftGuard's main status window and auxiliary panels.
     """
 
-    mark: QLabel
+    mark: ProtectionIndicator
     status: QLabel
     note: QLabel
     pause: FeedbackButton
@@ -270,7 +274,7 @@ class SwiftGuardWindow(Box):
     notification_status: QLabel
     camera_status: QLabel
     helper_status: QLabel
-    helper_dot: QLabel
+    helper_dot: HelperIndicator
     helper_toggle: FeedbackButton
     about_uninstall: FeedbackButton
     about_logs: FeedbackButton

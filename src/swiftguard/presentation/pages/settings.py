@@ -11,8 +11,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 
@@ -37,6 +37,7 @@ from presentation.components.shortcut import (
     ShortcutRecorder,
     ShortcutRemoveButton,
 )
+from presentation.components.status_motion import HelperIndicator
 from presentation.components.widgets import (
     action,
     caption,
@@ -530,8 +531,7 @@ def _helper_and_update_settings(
         caption(QT_TRANSLATE_NOOP("swiftGuard", "Privileged helper"), 15, True)
     )
     helper_row = horizontal(8)
-    window.helper_dot = QLabel()
-    window.helper_dot.setFixedSize(8, 8)
+    window.helper_dot = HelperIndicator()
     helper_row.addWidget(window.helper_dot)
     window.helper_status = caption("", 11, muted=True, animated=True)
     window.helper_status.setWordWrap(True)
@@ -698,8 +698,9 @@ def _render_helper_indicator(
         )
         else "#b17c13"
     )
-    window.helper_dot.setStyleSheet(
-        f"background-color: {color}; border-radius: 4px;"
+    window.helper_dot.set_status(
+        color,
+        pulse=color == "#398160" or health.state == "checking",
     )
     window.helper_dot.setAccessibleName(label)
     window.helper_status.setProperty(

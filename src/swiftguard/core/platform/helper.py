@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 import logging
@@ -44,7 +44,8 @@ NOTIFICATION_WAIT_SECONDS = 20
 PERMISSIONS_TIMEOUT_SECONDS = 125
 PRIVACY_REUSE_SECONDS = 10
 PRIVACY_MAX_PROBES = 16
-HEALTH_REUSE_SECONDS = 600
+# Rotate before the helper's ten-minute health-session deadline.
+HEALTH_REUSE_SECONDS = 540
 HEALTH_IDLE_SECONDS = 75
 HEALTH_MAX_PROBES = 16
 # Each request repeats the helper's eight-second peer verification.
@@ -1206,6 +1207,7 @@ class HelperService(QObject):
                         simulation=False,
                         cancelled=cancelled,
                         progress=progress,
+                        response_probe=True,
                     )
                 )
             except Exception as error:  # noqa: BLE001 -- Worker boundary.
@@ -1349,10 +1351,11 @@ class _HealthConnection:
         """
 
         if self._client is None:
+            connected_at = continuous_monotonic()
             self._client = self._factory()
             client = self._client
             response = await client.connect(health_only=True)
-            self._connected_at = continuous_monotonic()
+            self._connected_at = connected_at
             self._probes = 0
             return client, response
         client = self._client

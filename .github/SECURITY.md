@@ -14,8 +14,4 @@ passwords, tokens, private keys, personal data or unredacted logs. Avoid
 testing destructive actions against real data or systems without permission.
 
 The [security whitepaper](../WHITEPAPER.md) describes the project's
-threat model and limitations. A report does not imply a guaranteed response
-or patch timeframe.
-
-You may request a patched release before public announcement, but advance
-access is not guaranteed.
+threat model and limitations.

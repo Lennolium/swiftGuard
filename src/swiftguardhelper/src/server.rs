@@ -5,6 +5,7 @@ use crate::journal::{Journal, full_sync};
 use crate::policy::{Policy, RUNTIME, STATE, ValidatedPolicy};
 use crate::protocol::{self, Command, Outcome, Request, Response};
 use crate::{Error, Result, actions, identity, logging};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FlockOperation, Mode};
 use rustix::process::{Gid, Uid};
 use serde_json::json;
@@ -13,12 +14,16 @@ use std::ffi::{CString, OsStr};
 use std::fs::{File, Permissions};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// Before its first byte, a signed LOGIN may need 5s peer auth + 10s key setup + 10s signing.
+const SIGNED_LOGIN_IDLE: Duration = Duration::from_secs(25);
 
 /// Bound connection idle time, including the total lifetime of health sessions.
 fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<Duration> {
@@ -30,7 +35,7 @@ fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<
             .checked_sub(elapsed)
             .filter(|remaining| !remaining.is_zero())
             .map(|remaining| remaining.min(Duration::from_secs(90)))
-            .ok_or(Error::Denied),
+            .ok_or_else(|| Error::Denied.context("health_session_lifetime")),
         None => Ok(Duration::from_secs(30)),
     }
 }
@@ -502,7 +507,7 @@ impl Service {
 
     /// Authenticate and process bounded, correlated requests on one connection.
     fn connection(&self, mut stream: UnixStream) -> Result<()> {
-        let peer = identity::authorize_with_stop(&stream, &self.policy, &self.stop)?;
+        let peer = identity::admit_connection(&stream, &self.policy, &self.stop)?;
         let mut signing = self.connection_signing(&mut stream)?;
         let mut state = ConnectionState::default();
         for _ in 0..256 {
@@ -536,7 +541,7 @@ impl Service {
         Ok(state.finish_request(&request, &response))
     }
 
-    /// Issue a signing challenge only for a live pinned-code connection.
+    /// Issue a challenge after live-code admission, not full session authorization.
     fn connection_signing(
         &self,
         stream: &mut UnixStream,
@@ -549,7 +554,8 @@ impl Service {
         {
             let signing = crate::signing::Connection::new()
                 .map_err(|error| error.context("signing_challenge"))?;
-            protocol::write_frame(stream, &signing.challenge()?)?;
+            protocol::write_frame(stream, &signing.challenge()?)
+                .map_err(|error| error.context("signing_challenge_write"))?;
             Ok(Some(signing))
         } else {
             Ok(None)
@@ -624,19 +630,42 @@ struct ConnectionState {
 }
 
 impl ConnectionState {
+    /// Allow client-side authentication only before the first production LOGIN byte.
+    fn read_idle(&self, signed: bool) -> Result<Duration> {
+        if signed && !self.logged_in {
+            Ok(SIGNED_LOGIN_IDLE)
+        } else {
+            connection_idle(
+                self.logged_in,
+                self.health_started.map(|start| start.elapsed()),
+            )
+        }
+    }
+
     /// Read and validate a frame before rechecking client identity.
     fn read_request(
         &self,
         stream: &mut UnixStream,
         signing: &mut Option<crate::signing::Connection>,
     ) -> Result<(Request, Option<Vec<u8>>, bool)> {
-        let frame = protocol::read_frame(
-            stream,
-            connection_idle(
-                self.logged_in,
-                self.health_started.map(|start| start.elapsed()),
-            )?,
-        )?;
+        let frame =
+            protocol::read_frame(stream, self.read_idle(signing.is_some())?).map_err(|error| {
+                match &error {
+                    Error::Io(source)
+                        if matches!(
+                            source.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+                        ) =>
+                    {
+                        error
+                    }
+                    _ => error.context(if self.logged_in {
+                        "request_frame"
+                    } else {
+                        "login_frame"
+                    }),
+                }
+            })?;
         let signature_started = Instant::now();
         let (request, key) = decode_request(&frame, signing)?;
         request.validate()?;
@@ -852,8 +881,28 @@ fn run(
         privileged,
     )?;
     let stop = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(signal_hook::consts::SIGTERM, stop.clone())?;
-    signal_hook::flag::register(signal_hook::consts::SIGINT, stop.clone())?;
+    let mut signals = SignalHandlers(Vec::new());
+    signals.0.push(signal_hook::flag::register(
+        signal_hook::consts::SIGTERM,
+        stop.clone(),
+    )?);
+    signals.0.push(signal_hook::flag::register(
+        signal_hook::consts::SIGINT,
+        stop.clone(),
+    )?);
+    let (signal_read, signal_write) = UnixStream::pair()?;
+    signals.0.push(signal_hook::low_level::pipe::register(
+        signal_hook::consts::SIGTERM,
+        signal_write.try_clone()?,
+    )?);
+    signals.0.push(signal_hook::low_level::pipe::register(
+        signal_hook::consts::SIGINT,
+        signal_write,
+    )?);
+    let (wake_read, wake_write) = UnixDatagram::pair()?;
+    wake_read.set_nonblocking(true)?;
+    wake_write.set_nonblocking(true)?;
+    let (completion_send, completion_receive) = mpsc::channel();
     let service = Arc::new(Service {
         policy,
         session,
@@ -864,12 +913,30 @@ fn run(
     });
     let mut connections = Vec::new();
     log_ready(&service, privileged);
-    let accepting = accept_connections(&listener, &service, &mut connections);
+    let events = ListenerEvents {
+        signal: &signal_read,
+        wake_read: &wake_read,
+        wake_write: &wake_write,
+        sender: &completion_send,
+        receiver: &completion_receive,
+    };
+    let accepting = accept_connections(&listener, &service, &mut connections, &events);
     service.stop.store(true, Ordering::Release);
     logging::event(&format!("stopping clients={}", connections.len()));
     shutdown_connections(&mut connections)?;
     logging::event("stopped");
     accepting
+}
+
+/// Deregister signal handlers and close their wakeup descriptors on every exit.
+struct SignalHandlers(Vec<signal_hook::SigId>);
+
+impl Drop for SignalHandlers {
+    fn drop(&mut self) {
+        for id in self.0.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+    }
 }
 
 /// Validate the privilege mode and immutable service policy.
@@ -953,21 +1020,122 @@ const MAX_CONNECTIONS: usize = 8;
 
 type Connections = Vec<(thread::JoinHandle<()>, UnixStream)>;
 
+/// Wakeup and completion channels owned by the listener's service run.
+struct ListenerEvents<'a> {
+    signal: &'a UnixStream,
+    wake_read: &'a UnixDatagram,
+    wake_write: &'a UnixDatagram,
+    sender: &'a Sender<thread::ThreadId>,
+    receiver: &'a Receiver<thread::ThreadId>,
+}
+
+/// Notify the listener even if a connection thread unwinds.
+struct Completion {
+    sender: Sender<thread::ThreadId>,
+    wake: UnixDatagram,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Completion {
+    fn drop(&mut self) {
+        if self.sender.send(thread::current().id()).is_err() {
+            if !self.stop.load(Ordering::Acquire) {
+                logging::error("connection_completion_channel_failed");
+                self.stop.store(true, Ordering::Release);
+            }
+            return;
+        }
+        if let Err(error) = self.wake.send(&[1])
+            && error.kind() != io::ErrorKind::WouldBlock
+        {
+            logging::error("connection_completion_wakeup_failed");
+            self.stop.store(true, Ordering::Release);
+        }
+    }
+}
+
 /// Accept bounded concurrent clients until stopped or the listener fails.
 fn accept_connections(
     listener: &UnixListener,
     service: &Arc<Service>,
     connections: &mut Connections,
+    events: &ListenerEvents<'_>,
 ) -> Result<()> {
+    let mut pending = HashSet::new();
     while !service.stop.load(Ordering::Acquire) {
+        loop {
+            match events.receiver.try_recv() {
+                Ok(id) => {
+                    pending.insert(id);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Err(Error::Unknown),
+            }
+        }
         if let Err(error) = reap_connections(connections) {
             service.stop.store(true, Ordering::Release);
             return Err(error);
         }
+        pending.retain(|id| {
+            connections
+                .iter()
+                .any(|(handle, _)| handle.thread().id() == *id)
+        });
         match listener.accept() {
-            Ok((stream, _)) => start_connection(stream, service, connections)?,
+            Ok((stream, _)) => {
+                start_connection(
+                    stream,
+                    service,
+                    connections,
+                    events.wake_write,
+                    events.sender,
+                )?;
+            }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(20))
+                let mut descriptors = [
+                    PollFd::new(listener, PollFlags::IN),
+                    PollFd::new(events.signal, PollFlags::IN),
+                    PollFd::new(events.wake_read, PollFlags::IN),
+                ];
+                // Retry a just-finished thread until its JoinHandle is joinable.
+                // The longer fallback detects unexpected wakeup failures.
+                let timeout = if pending.is_empty() {
+                    Timespec {
+                        tv_sec: 1,
+                        tv_nsec: 0,
+                    }
+                } else {
+                    Timespec {
+                        tv_sec: 0,
+                        tv_nsec: 20_000_000,
+                    }
+                };
+                match poll(&mut descriptors, Some(&timeout)) {
+                    Ok(_) => {}
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(error) => return Err(io::Error::from(error).into()),
+                }
+                if descriptors.iter().any(|fd| {
+                    fd.revents()
+                        .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
+                }) {
+                    return Err(Error::Unknown);
+                }
+                if descriptors[1].revents().contains(PollFlags::IN) {
+                    service.stop.store(true, Ordering::Release);
+                    break;
+                }
+                if descriptors[2].revents().contains(PollFlags::IN) {
+                    let mut byte = [0];
+                    loop {
+                        match events.wake_read.recv(&mut byte) {
+                            Ok(_) => {}
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error.into()),
@@ -981,6 +1149,8 @@ fn start_connection(
     stream: UnixStream,
     service: &Arc<Service>,
     connections: &mut Connections,
+    wake: &UnixDatagram,
+    sender: &Sender<thread::ThreadId>,
 ) -> Result<()> {
     if connections.len() >= MAX_CONNECTIONS {
         logging::event("connection_capacity");
@@ -988,9 +1158,15 @@ fn start_connection(
     }
     let service = service.clone();
     let control = stream.try_clone()?;
+    let completion = Completion {
+        sender: sender.clone(),
+        wake: wake.try_clone()?,
+        stop: service.stop.clone(),
+    };
     let connection = thread::Builder::new()
         .name("helper-connection".into())
         .spawn(move || {
+            let _completion = completion;
             log_connection_result(service.connection(stream));
         })?;
     connections.push((connection, control));
@@ -1103,6 +1279,17 @@ mod tests {
             action: ActionGate::default(),
             stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn pinned_service_fixture(directory: &Path) -> Service {
+        let mut service = simulation_service(directory, true);
+        let mut policy = service.policy.as_policy().clone();
+        policy.identity = crate::policy::Identity::PinnedCode {
+            cdhash: "a".repeat(40),
+            app_bundle: Path::new(crate::trust::APP).to_owned(),
+        };
+        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        service
     }
 
     /// Construct a versioned request with a deterministic test identifier.
@@ -1393,7 +1580,104 @@ mod tests {
             Duration::from_secs(20)
         );
         for elapsed in [600, 601] {
-            assert!(connection_idle(true, Some(Duration::from_secs(elapsed))).is_err());
+            assert_eq!(
+                connection_idle(true, Some(Duration::from_secs(elapsed)))
+                    .unwrap_err()
+                    .phase(),
+                Some("health_session_lifetime")
+            );
+        }
+    }
+
+    /// Only the first signed LOGIN wait is extended; frames and later sessions are not.
+    #[test]
+    fn signed_login_idle_covers_client_setup_without_extending_frame_or_session_budgets() {
+        let mut state = ConnectionState::default();
+        assert_eq!(state.read_idle(true).unwrap(), Duration::from_secs(25));
+        assert_eq!(state.read_idle(false).unwrap(), Duration::from_secs(5));
+        assert_eq!(protocol::FRAME_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(
+            crate::filesystem::VERIFICATION_BUDGET,
+            Duration::from_secs(8)
+        );
+        state.logged_in = true;
+        assert_eq!(state.read_idle(true).unwrap(), Duration::from_secs(30));
+        state.health_started = Some(Instant::now() - Duration::from_secs(580));
+        assert!(state.read_idle(true).unwrap() <= Duration::from_secs(20));
+        state.health_started = Some(Instant::now() - Duration::from_secs(601));
+        assert_eq!(
+            state.read_idle(true).unwrap_err().phase(),
+            Some("health_session_lifetime")
+        );
+    }
+
+    /// A signed client finishing setup after five seconds reaches signature validation.
+    #[test]
+    fn signed_login_can_arrive_after_the_old_idle_deadline() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let (ready, waiting) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let state = ConnectionState::default();
+            let mut signing = Some(crate::signing::Connection::new().unwrap());
+            ready.send(()).unwrap();
+            state.read_request(&mut server, &mut signing)
+        });
+        waiting.recv().unwrap();
+        thread::sleep(Duration::from_millis(5_200));
+        protocol::write_frame(&mut client, b"{}").unwrap();
+        assert_eq!(
+            reader.join().unwrap().unwrap_err().phase(),
+            Some("request_signature")
+        );
+    }
+
+    /// Sending one header byte cannot turn the setup allowance into a longer frame budget.
+    #[test]
+    fn partial_signed_login_still_expires_at_the_frame_deadline() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let started = Instant::now();
+        client.write_all(&[0]).unwrap();
+        let state = ConnectionState::default();
+        let mut signing = Some(crate::signing::Connection::new().unwrap());
+        let error = state.read_request(&mut server, &mut signing).unwrap_err();
+        assert_eq!(error.phase(), Some("login_frame"));
+        assert!(error.diagnostic().contains("TimedOut"));
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
+
+    /// A peer failing live identity cannot obtain even a signing challenge.
+    #[test]
+    fn unpinned_connection_is_rejected_before_challenge() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let mut service = pinned_service_fixture(directory.path());
+        service.simulation = false;
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let error = service.connection(server).unwrap_err();
+        assert_eq!(error.phase(), Some("peer_runtime_flags"));
+        assert!(protocol::read_frame(&mut client, Duration::from_millis(100)).is_err());
+        assert_eq!(service.journal.lock().unwrap().used(), 0);
+    }
+
+    /// A valid signed envelope does not replace full native authorization at LOGIN or STATUS.
+    #[test]
+    fn signed_requests_recheck_full_identity_before_enrollment_or_dispatch() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let service = pinned_service_fixture(directory.path());
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap();
+        let mut signing = Some(crate::signing::Connection::test_vector());
+        let mut state = ConnectionState::default();
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        for envelope in [&fixture["requests"][0], &fixture["requests"][1]] {
+            protocol::write_frame(&mut client, &serde_json::to_vec(envelope).unwrap()).unwrap();
+            let error = service
+                .process_request(&mut server, &mut signing, &mut state, 0)
+                .unwrap_err();
+            assert_eq!(error.phase(), Some("peer_runtime_flags"));
+            assert_eq!(service.journal.lock().unwrap().used(), 0);
+            assert!(!service.stop.load(Ordering::Acquire));
+            // Emulate an established session for the second request; it must reauthenticate too.
+            state.logged_in = true;
         }
     }
 
@@ -1601,6 +1885,49 @@ mod tests {
         drop(client);
     }
 
+    /// A panicking worker still notifies the listener to observe the failure.
+    #[test]
+    fn completion_notifies_when_a_worker_panics() {
+        let (reader, writer) = UnixDatagram::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        writer.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let completion = Completion {
+            sender,
+            wake: writer,
+            stop: stop.clone(),
+        };
+        let worker = thread::spawn(move || {
+            let _completion = completion;
+            panic!("fixture worker panic");
+        });
+        let id = worker.thread().id();
+        assert_eq!(reader.recv(&mut [0]).unwrap(), 1);
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), id);
+        assert!(worker.join().is_err());
+        assert!(!stop.load(Ordering::Acquire));
+    }
+
+    /// A broken wakeup is reported and requests a fail-closed service stop.
+    #[test]
+    fn completion_wakeup_failure_stops_service() {
+        let (reader, writer) = UnixDatagram::pair().unwrap();
+        writer.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        drop(reader);
+        drop(Completion {
+            sender,
+            wake: writer,
+            stop: stop.clone(),
+        });
+        assert_eq!(receiver.recv().unwrap(), thread::current().id());
+        assert!(stop.load(Ordering::Acquire));
+    }
+
     /// The ninth client is closed unread and capacity returns after a disconnect.
     #[test]
     fn connection_capacity_closes_extra_clients_until_a_slot_is_free() {
@@ -1609,9 +1936,12 @@ mod tests {
         let service = Arc::new(simulation_service(directory.path(), false));
         let mut connections = Connections::new();
         let mut clients = Vec::new();
+        let (_wake_read, wake_write) = UnixDatagram::pair().unwrap();
+        wake_write.set_nonblocking(true).unwrap();
+        let (sender, _receiver) = mpsc::channel();
         for _ in 0..MAX_CONNECTIONS {
             let (client, server) = UnixStream::pair().unwrap();
-            start_connection(server, &service, &mut connections).unwrap();
+            start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
             clients.push(client);
         }
         assert_eq!(connections.len(), MAX_CONNECTIONS);
@@ -1620,7 +1950,7 @@ mod tests {
         extra
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        start_connection(server, &service, &mut connections).unwrap();
+        start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
         assert_eq!(connections.len(), MAX_CONNECTIONS);
         assert_eq!(extra.read(&mut [0]).unwrap(), 0);
 
@@ -1632,7 +1962,7 @@ mod tests {
             reap_connections(&mut connections).unwrap();
         }
         let (_replacement, server) = UnixStream::pair().unwrap();
-        start_connection(server, &service, &mut connections).unwrap();
+        start_connection(server, &service, &mut connections, &wake_write, &sender).unwrap();
         assert_eq!(connections.len(), MAX_CONNECTIONS);
         shutdown_connections(&mut connections).unwrap();
     }

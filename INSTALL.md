@@ -18,9 +18,9 @@ helper.
 
 ## Before installing
 
-- **Compatibility:** macOS 26 or newer is supported. Installer permits macOS
-  14 and 15 at your own risk, but the app or its libraries may not launch or
-  work correctly. Systems older than macOS 14 are blocked.
+- **Compatibility:** macOS 26 or newer is supported. The installer permits
+  macOS 14 and newer, but earlier systems are unsupported. Installation is
+  blocked below macOS 14.
 - **Account:** Log in as the person who will use swiftGuard. Installation
   requires administrator authorization and configures helper access for the
   eligible logged-in user, not automatically for every account.
@@ -75,9 +75,8 @@ The script first shows an overview and asks whether to begin, before checking
 dependencies or downloading files. Run it as your normal user, never with
 `sudo`. It detects Apple Silicon,
 including a Terminal running under Rosetta, or Intel. All three release assets
-must exist in that same release; missing assets stop the script rather than
-falling back to an older version. GitHub rate limits and download errors also
-stop it.
+must exist in that same release; missing assets, rate limits and download
+errors stop the script.
 
 The script requires GnuPG. If it is missing, the script asks before running
 `brew install gnupg`; Homebrew must already be installed. It downloads the public
@@ -312,8 +311,7 @@ previous access approvals:
    (**Immer erlauben** in German) when macOS offers it. Configuration saves
    reread the encryption key and reference digest, and update that digest;
    helper operations also need the signing identity. Choosing only **Allow**
-   can therefore cause frequent repeated dialogs, not just one per launch.
-   This is not a promise that every hash calculation triggers a dialog.
+   can cause repeated dialogs during normal use.
 3. If access is denied or the Keychain is locked, configuration verification
    or helper authentication can fail. Unlock the Keychain and review access
    before retrying; do not delete keys or reset settings as a shortcut.
@@ -399,13 +397,11 @@ or install updates automatically. Opening a release page uses your browser.
 
 ## Updating an existing installation
 
-Verify each new PKG and its own signed checksums before installing it. A
-running managed swiftGuard is closed during installation, including active
-protection; the helper is stopped and replaced. Quit an older standalone
-`/Applications/swiftGuard.app` before installing. If the app cannot close in
-time, installation stops. Current settings, key registrations and the request
-journal are intended to be preserved; legacy settings are not migrated.
-Review the installer screens and release notes before proceeding.
+Verify the PKG and its signed checksums before installing it. The installer
+closes a running swiftGuard app, including while protection is active, then
+stops and replaces the helper. If the app cannot close in time, installation
+stops. Successful updates preserve settings, key registrations and the request
+journal. Review the installer screens before proceeding.
 
 ## Troubleshooting
 
@@ -414,15 +410,12 @@ Review the installer screens and release notes before proceeding.
   [source-development instructions](src/swiftguard/README.md#develop-from-source).
 - **GPG command not found:** Install or use a trusted GnuPG application and
   authenticate the signing key independently. Do not skip verification.
-- **Signature or checksum fails:** Stop. Download the matching files again
-  from the release, check the key fingerprint and contact the maintainer if
+- **Signature or checksum fails:** Stop! Download the matching files again
+  from the release, check the key fingerprint and contact me if
   the failure persists.
 - **Open Anyway is unavailable:** Try opening the verified item once more and
   check Privacy & Security. Availability depends on macOS and local policy;
   do not circumvent an administrator's restrictions.
-- **App does not start on macOS 14 or 15:** These systems are not guaranteed
-  to run the bundled libraries even if installation succeeded. macOS 26 or
-  later is the supported range.
 - **Helper unavailable or installation failed:** Check the status shown by the
   app and the installer's error. Do not edit trust records, remove the replay
   journal or disable system protections as a workaround. See

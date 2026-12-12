@@ -15,8 +15,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 # Imports.
@@ -275,6 +275,42 @@ class SwiftGuardWindowTests(unittest.TestCase):
             ("/synthetic/fixture",),
         )
         self.assertTrue(window.session.preferences.preferences.shred_enabled)
+
+    def test_status_motion_follows_protection_and_helper_states(self) -> None:
+        """
+        Bind optional motion to real status without delaying failures.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.platform.helper import HelperHealth
+
+        window = self.controller
+        window.model.observation_baselines.update(window.model.sensors)
+        window.model.observation_failures.clear()
+        window.model.changed.emit()
+        self.assertTrue(window.mark._pulse)
+        window.model.set_armed(False)
+        self.assertEqual(window.mark._symbol, "pause")
+        self.assertFalse(window.mark._pulse)
+        self.assertTrue(window.mark._drawing)
+        window.model.set_armed(True)
+        self.assertEqual(window.mark._symbol, "shield")
+        self.assertTrue(window.mark._drawing)
+        window.session.helper.enabled = True
+        window.session.helper.health = HelperHealth("unavailable")
+        window.session.helper.changed.emit()
+        self.assertEqual(window.mark._symbol, "alert")
+        self.assertFalse(window.mark._drawing)
+        self.assertFalse(window.mark._pulse)
+        self.assertFalse(window.helper_dot._pulse)
+        window.session.helper.health = HelperHealth("checking")
+        window.session.helper.changed.emit()
+        self.assertTrue(window.helper_dot._pulse)
+        window.session.helper.health = HelperHealth("ready", True, True, True)
+        window.session.helper.changed.emit()
+        self.assertTrue(window.helper_dot._pulse)
 
     def test_unavailable_helper_has_a_main_window_notice(self) -> None:
         """
@@ -1232,6 +1268,36 @@ class SwiftGuardWindowTests(unittest.TestCase):
             s.acknowledgements_text.accessibleName(),
             "Drittanbieter-Bibliotheken und Lizenzen",
         )
+
+    def test_acknowledgements_horizontal_scrollbar_matches_vertical(
+        self,
+    ) -> None:
+        """
+        Keep long notices scrollable with the themed narrow scrollbar.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("acknowledgements")
+        browser = s.acknowledgements_text
+        browser.setHtml("<pre>" + ("wide text " * 200) + "</pre>")
+        for appearance in ("light", "dark"):
+            with self.subTest(appearance=appearance):
+                s.appearance.setCurrentIndex(s.appearance.findData(appearance))
+                self.app.processEvents()
+                horizontal = browser.horizontalScrollBar()
+                vertical = browser.verticalScrollBar()
+                self.assertEqual(
+                    browser.horizontalScrollBarPolicy(),
+                    Qt.ScrollBarPolicy.ScrollBarAsNeeded,
+                )
+                self.assertGreater(horizontal.maximum(), 0)
+                self.assertEqual(horizontal.sizeHint().height(), 6)
+                self.assertEqual(vertical.sizeHint().width(), 6)
+                horizontal.setValue(horizontal.maximum())
+                self.assertEqual(horizontal.value(), horizontal.maximum())
 
     def test_about_license_link_opens_bundled_full_text(self) -> None:
         """

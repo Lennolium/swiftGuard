@@ -2,7 +2,7 @@
 
 mod support;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -45,14 +45,28 @@ impl Server {
             .unwrap();
         let mut server = Self { child, directory };
         let deadline = Instant::now() + Duration::from_secs(3);
-        while UnixStream::connect(server.socket()).is_err() {
-            assert!(
-                server.child.try_wait().unwrap().is_none(),
-                "test helper exited before readiness"
-            );
-            assert!(Instant::now() < deadline, "test helper readiness timeout");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let mut readiness = loop {
+            match UnixStream::connect(server.socket()) {
+                Ok(stream) => break stream,
+                Err(_) => {
+                    assert!(
+                        server.child.try_wait().unwrap().is_none(),
+                        "test helper exited before readiness"
+                    );
+                    assert!(Instant::now() < deadline, "test helper readiness timeout");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        };
+        readiness
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        readiness.shutdown(std::net::Shutdown::Write).unwrap();
+        assert_eq!(
+            readiness.read(&mut [0u8; 1]).unwrap(),
+            0,
+            "readiness connection did not close cleanly"
+        );
         server
     }
 
@@ -265,6 +279,45 @@ fn requires_login_rejects_malformed_requests_and_respects_policy() {
     let mut malformed = UnixStream::connect(server.socket()).unwrap();
     malformed.write_all(&u32::MAX.to_be_bytes()).unwrap();
     assert!(protocol::read_frame(&mut malformed, Duration::from_secs(1)).is_err());
+}
+
+/// A truncated mutation cannot reserve a journal ID or disrupt another client.
+#[test]
+fn truncated_mutation_is_not_dispatched_and_other_clients_remain_ready() {
+    let data = support::temporary();
+    let sentinel = data.path().join("sentinel");
+    std::fs::write(&sentinel, b"untouched").unwrap();
+    let policy = support::policy(data.path());
+    let server = Server::start(&policy, tempfile::tempdir_in("target").unwrap());
+    let mut observer = UnixStream::connect(server.socket()).unwrap();
+    assert_eq!(
+        request(&mut observer, 1, "LOGIN", None).outcome,
+        Outcome::Completed
+    );
+    let before = request(&mut observer, 2, "STATUS", None).data["journal"]["used"].clone();
+
+    let mut interrupted = UnixStream::connect(server.socket()).unwrap();
+    assert_eq!(
+        request(&mut interrupted, 3, "LOGIN", None).outcome,
+        Outcome::Completed
+    );
+    let body = serde_json::to_vec(&serde_json::json!({
+        "protocol": 2,
+        "id": format!("{:032x}", 4),
+        "command": {"name": "SHRED", "paths": [sentinel.to_str().unwrap()]}
+    }))
+    .unwrap();
+    interrupted
+        .write_all(&(body.len() as u32).to_be_bytes())
+        .unwrap();
+    interrupted.write_all(&body[..body.len() - 1]).unwrap();
+    interrupted.shutdown(std::net::Shutdown::Write).unwrap();
+    assert!(protocol::read_frame(&mut interrupted, Duration::from_secs(2)).is_err());
+
+    let status = request(&mut observer, 5, "STATUS", None);
+    assert_eq!(status.outcome, Outcome::Completed);
+    assert_eq!(status.data["journal"]["used"], before);
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"untouched");
 }
 
 /// A mismatched UID and an incorrect code pin are rejected for a socket peer.
@@ -528,6 +581,130 @@ fn exit_disconnects_idle_clients_instead_of_waiting_for_the_idle_deadline() {
     server.stop(&mut control);
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(protocol::read_frame(&mut idle, Duration::from_millis(100)).is_err());
+}
+
+/// A completed client frees capacity without waiting for another connection.
+#[test]
+fn closed_client_wakes_the_listener_and_restores_capacity() {
+    let data = support::temporary();
+    let policy = support::policy(data.path());
+    let server = Server::start(&policy, tempfile::tempdir_in("target").unwrap());
+    let mut clients = Vec::new();
+    for id in 1..=8 {
+        let mut client = UnixStream::connect(server.socket()).unwrap();
+        assert_eq!(
+            request(&mut client, id, "LOGIN", None).outcome,
+            Outcome::Completed
+        );
+        clients.push(client);
+    }
+    let mut rejected = UnixStream::connect(server.socket()).unwrap();
+    assert!(protocol::read_frame(&mut rejected, Duration::from_secs(2)).is_err());
+    drop(clients.pop());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut replacement = loop {
+        assert!(
+            Instant::now() < deadline,
+            "connection slot was not released"
+        );
+        let mut stream = UnixStream::connect(server.socket()).unwrap();
+        let body = serde_json::to_vec(
+            &serde_json::json!({"protocol":2,"id":format!("{:032x}", 20),"command":{"name":"LOGIN"}}),
+        )
+        .unwrap();
+        if protocol::write_frame(&mut stream, &body).is_ok()
+            && let Ok(response) = protocol::read_frame(&mut stream, Duration::from_millis(100))
+        {
+            let response: Response = serde_json::from_slice(&response).unwrap();
+            assert_eq!(response.outcome, Outcome::Completed);
+            break stream;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    drop(clients);
+    server.stop(&mut replacement);
+}
+
+/// Concurrent truncated frames release every occupied connection slot.
+#[test]
+fn truncated_clients_release_all_connection_slots() {
+    let data = support::temporary();
+    let policy = support::policy(data.path());
+    let server = Server::start(&policy, tempfile::tempdir_in("target").unwrap());
+    let mut clients = Vec::new();
+    for id in 1..=8 {
+        let mut client = UnixStream::connect(server.socket()).unwrap();
+        assert_eq!(
+            request(&mut client, id, "LOGIN", None).outcome,
+            Outcome::Completed
+        );
+        if id % 2 == 0 {
+            client.write_all(&100u32.to_be_bytes()).unwrap();
+            client.write_all(b"{").unwrap();
+        } else {
+            client.write_all(&[0, 0]).unwrap();
+        }
+        clients.push(client);
+    }
+    let mut rejected = UnixStream::connect(server.socket()).unwrap();
+    assert!(protocol::read_frame(&mut rejected, Duration::from_secs(2)).is_err());
+    for client in &clients {
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+    }
+    for client in &mut clients {
+        assert!(protocol::read_frame(client, Duration::from_secs(2)).is_err());
+    }
+    drop(clients);
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut replacements = Vec::new();
+    for id in 20..28 {
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "connection slots were not restored"
+            );
+            let mut stream = UnixStream::connect(server.socket()).unwrap();
+            let body = serde_json::to_vec(
+                &serde_json::json!({"protocol":2,"id":format!("{id:032x}"),"command":{"name":"LOGIN"}}),
+            )
+            .unwrap();
+            if protocol::write_frame(&mut stream, &body).is_ok()
+                && let Ok(response) = protocol::read_frame(&mut stream, Duration::from_millis(100))
+            {
+                let response: Response = serde_json::from_slice(&response).unwrap();
+                assert_eq!(response.outcome, Outcome::Completed);
+                replacements.push(stream);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let mut controller = replacements.pop().unwrap();
+    drop(replacements);
+    server.stop(&mut controller);
+}
+
+/// A signal wakes an idle listener without requiring a new client.
+#[test]
+fn service_signal_wakes_an_idle_listener() {
+    let data = support::temporary();
+    let policy = support::policy(data.path());
+    let mut server = Server::start(&policy, tempfile::tempdir_in("target").unwrap());
+    std::thread::sleep(Duration::from_millis(100));
+    let start = Instant::now();
+    // SAFETY: The server is the still-owned child process created by this test.
+    let result = unsafe { libc::kill(server.child.id() as i32, libc::SIGTERM) };
+    assert_eq!(result, 0);
+    loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!server.socket().exists());
 }
 
 /// Production startup refuses to proceed without a trusted signing identity.
