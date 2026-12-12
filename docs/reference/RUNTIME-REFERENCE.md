@@ -228,7 +228,7 @@ deadline, so a reply received after expiry cannot defuse an overdue incident.
 The timer remains event-loop driven: a blocked UI thread cannot execute actions
 until it resumes; delayed timer callbacks do not extend the defusal window.
 The timer settings include **Play countdown sound**, enabled on fresh setup.
-Saved choices are preserved; older settings without this field remain silent.
+The saved choice applies to later countdowns.
 The editable timer ring is reachable with Tab. Arrow keys change one second,
 Page Up/Down change ten, and Home/End select 0/120. Enter, Space or F2 opens
 numeric entry; Enter commits and Escape cancels. Invalid or empty input shows
@@ -243,9 +243,7 @@ Countdown playback prefers a separately addressable built-in speaker without
 changing the system's default output. If it cannot identify one, it uses the
 default output; wired headphones may therefore still receive the sound.
 The default **Keep system volume** setting does not change volume or mute.
-The other choices are 10% through 100% in ten-percent steps. Previously saved
-levels outside those choices are read as **Keep system volume** and normalized
-when settings are next saved. An explicitly selected level temporarily changes
+The other choices are 10% through 100% in ten-percent steps. An explicitly selected level temporarily changes
 the chosen output's master volume and mute, affecting other audio on that output
 as well. The setting is
 applied at the next countdown. Controls unavailable on a device are logged and
@@ -362,7 +360,7 @@ The standalone Rust helper lives in [`../swiftguardhelper`](../../src/swiftguard
 with a versioned Unix-socket protocol, fixed safety rules, reference client and isolated
 tests; the application connects to it but never installs or updates it itself.
 The **Hibernate** response uses the helper's `HIBERNATE` command and
-`pmset sleepnow`, not a guaranteed disk-only hibernation mode.
+`pmset sleepnow`; macOS determines the resulting sleep state.
 
 ## GitHub release checks
 
@@ -375,8 +373,7 @@ app checks hourly whether seven days have elapsed since the last attempt; the en
 attempt time persists across restarts. Failures also consume that weekly
 attempt. Manual checks bypass the interval. Disabling automatic checks
 stops future scheduled requests, not a request already in flight.
-Existing saved choices are preserved; configurations without this setting
-default to off.
+The option is off by default, and the selected value is saved.
 
 The unauthenticated HTTPS request targets
 `https://api.github.com/repos/Lennolium/swiftGuard/releases/latest`.
@@ -425,15 +422,9 @@ production uses `/usr/bin/open -a` to open the verified bundle and associates
 the job with `dev.lennolium.swiftguard` for macOS name/icon attribution.
 It does not launch `Python main.py`. Moving/removing that installation
 requires disabling and re-enabling login startup from the new location.
-At app startup, an existing validated
-`dev.lennolium.swiftguard.login.plist` opt-in is migrated to the current name.
-The old job is disabled rather than unloaded because it may directly own
-the running app process. Migration preserves the opt-in until persistence
-succeeds and reports failures. Disabling handles both owned names; unrelated
-LaunchAgents are not removed.
 Resetting encrypted settings does not remove this OS-level login entry;
-disable it separately before moving the app. Explicit uninstallation removes
-both owned entries.
+disable it separately before moving the app. Uninstallation removes
+swiftGuard's login entries and helper without changing unrelated LaunchAgents.
 
 ## Native defusal authentication
 
@@ -443,8 +434,7 @@ It is off on fresh setup; existing saved choices remain unchanged.
 Acknowledgement only clears the banner; it does not erase event history or
 record a successful defusal. An already defused banner needs no second challenge.
 The independent `require_access_auth` preference combines authentication when
-opening from the menu bar and when quitting (off by default, including older
-configurations without this field). The defusal opt-in also requires native
+opening from the menu bar and when quitting (off by default). The defusal opt-in also requires native
 authentication to pause future monitoring and to disable sensor monitoring.
 Denial or cancellation leaves the sensor state unchanged and leaves
 protection armed; a successful pause leaves an existing countdown running.
@@ -554,8 +544,8 @@ authentication are off, and countdown sound is on. `Preferences` in
 `Rule` in `core/protection/rules.py` for reaction defaults.
 The first start writes these defaults as
 encrypted settings before the event history opens, because both use the same
-Keychain root. Old-only schemas and malformed settings fail explicitly,
-rather than being silently overwritten or interpreted as defaults.
+Keychain root. Unsupported schemas and malformed settings fail explicitly
+instead of being overwritten or treated as defaults.
 
 The configuration Keychain entries remain:
 `swiftGuard-key` and `swiftGuard-hash`, account `swiftguard@lennolium.dev`.
@@ -585,8 +575,7 @@ requests one fixed `HIBERNATE` through the authenticated helper, independently
 of the unreadable configuration and configured reaction. This works at startup
 and during monitoring, including verification before a settings save. It never
 triggers shredding, email or camera work. Existing independent incident work is
-not rewritten by this response. The helper currently implements sleep using
-`pmset sleepnow`, not a guarantee of disk-only hibernation.
+not changed by this response. The helper calls `pmset sleepnow`.
 First-run initialization, denied/locked Keychain, filesystem access errors and
 other unproven verification failures do not trigger this emergency response.
 Development mode and nonmonitoring fixtures cannot dispatch it.
@@ -607,10 +596,10 @@ for example, a BLAKE2 mismatch against Keychain/the authenticated in-memory
 reference, a missing/unexpected file, unsafe file type, or a read/access
 failure. It does not label every error as a confirmed modification. Paths
 are selectable, and recovery guidance explains Keychain/access checks.
-For a fresh packaged installation, it directs users to quit all instances,
-preserve needed logs, remove the application's named Application Support,
-Logs and Caches folders, delete only the two configuration Keychain entries
-for `swiftguard@lennolium.dev`, and reinstall from GitHub Releases.
+For a packaged installation, it directs users to quit all instances, preserve
+needed logs, remove the application's Application Support, Logs and Caches
+folders, delete only the two configuration Keychain entries for
+`swiftguard@lennolium.dev`, then reinstall from a verified PKG.
 The warning states that this discards preferences, approvals, SMTP credentials,
 event history and logs. Helper keys remain untouched. A successful helper
 submission is described as sleep requested as a safety measure; failed or
@@ -682,29 +671,14 @@ manual reset:
 python3 scripts/reset_settings.py
 ```
 
-The standalone script uses only Python's standard library and macOS
-`/usr/bin/security`; no app dependencies or administrator privileges are needed.
-It accepts no arguments. It first previews all exact file paths and the two
-configuration service/account entries without querying Keychain or deleting
-anything. Enter `y` or `Y` to reset; any other answer cancels.
-The old configuration is
-`~/Library/Application Support/dev.lennolium.swiftguard/swiftguard.enc`.
-The current configuration remains separate in its `settings/` subdirectory.
-It does not
-remove directories, helper keys, historical staging keys, history or logs.
-Unsafe/symlinked settings paths and Keychain failures are explicit errors.
+The standalone script uses Python's standard library and macOS
+`/usr/bin/security`. It accepts no arguments. It lists the settings files and
+configuration Keychain entries it would remove, then asks for confirmation.
+It leaves event history, helper keys and logs untouched. Unsafe paths and
+Keychain failures are reported.
 
-Because old, current and former development settings share these two keys,
-any existing current/former development settings trigger a second `y/Y`
-confirmation. Refusing it cancels the entire reset, including key deletion.
-Accepting it discards all listed existing settings files (including SMTP
-preferences, approvals and shredding targets). Both the new rDNS path and the
-former `swiftGuard/settings/` development path are covered.
-
-This is destructive and never runs automatically. File and Keychain deletion
-cannot be atomic: an interrupted/failed reset can require rerunning it.
-Do not run this reset against a future sandboxed installation; its settings
-reside in a different container. No real reset is performed by tests.
+Reset is manual and cannot be atomic across files and Keychain. An interrupted
+reset may require another run.
 
 macOS Keychain is selected explicitly, never a plaintext backend plugin.
 No decrypted secrets are written to temporary files, diagnostics or SQLite.
@@ -840,10 +814,9 @@ the response runs remain selected.
 
 USB presentation prefixes the reported manufacturer without duplicating it,
 for example **Kingston DataTraveler 3.0**. Bus location is internal observation
-metadata, not a displayed event identifier or approval criterion. Existing
-history also hides the location portion of legacy USB identity strings.
+metadata, not a displayed event identifier or approval criterion.
 Vendor/product hexadecimal prefixes are hidden; serial numbers remain literal.
-Approvals still match vendor/product/serial independently of port and labels.
+Approvals match vendor/product/serial independently of port and labels.
 
 `core/protection/usb_names.py` resolves generic
 iPhone/iPad/iPod/Watch names from the optional `bcd_device` revision only for

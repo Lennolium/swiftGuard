@@ -1281,6 +1281,17 @@ mod tests {
         }
     }
 
+    fn pinned_service_fixture(directory: &Path) -> Service {
+        let mut service = simulation_service(directory, true);
+        let mut policy = service.policy.as_policy().clone();
+        policy.identity = crate::policy::Identity::PinnedCode {
+            cdhash: "a".repeat(40),
+            app_bundle: Path::new(crate::trust::APP).to_owned(),
+        };
+        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        service
+    }
+
     /// Construct a versioned request with a deterministic test identifier.
     fn dispatch_request(id: u64, command: Command) -> Request {
         Request {
@@ -1638,13 +1649,7 @@ mod tests {
     #[test]
     fn unpinned_connection_is_rejected_before_challenge() {
         let directory = tempfile::tempdir_in("target").unwrap();
-        let mut service = simulation_service(directory.path(), true);
-        let mut policy = service.policy.as_policy().clone();
-        policy.identity = crate::policy::Identity::PinnedCode {
-            cdhash: "a".repeat(40),
-            app_bundle: Path::new(crate::trust::APP).to_owned(),
-        };
-        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        let mut service = pinned_service_fixture(directory.path());
         service.simulation = false;
         let (mut client, server) = UnixStream::pair().unwrap();
         let error = service.connection(server).unwrap_err();
@@ -1657,13 +1662,7 @@ mod tests {
     #[test]
     fn signed_requests_recheck_full_identity_before_enrollment_or_dispatch() {
         let directory = tempfile::tempdir_in("target").unwrap();
-        let mut service = simulation_service(directory.path(), true);
-        let mut policy = service.policy.as_policy().clone();
-        policy.identity = crate::policy::Identity::PinnedCode {
-            cdhash: "a".repeat(40),
-            app_bundle: Path::new(crate::trust::APP).to_owned(),
-        };
-        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        let service = pinned_service_fixture(directory.path());
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap();
         let mut signing = Some(crate::signing::Connection::test_vector());

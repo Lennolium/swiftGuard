@@ -56,9 +56,8 @@ from attachments. Report security vulnerabilities privately using the
 
 Lennart Haack maintains this document and reviews accessibility reports.
 Reports that block setup, reading protection status or operating protection
-controls take priority over cosmetic issues. Response and fix dates aren't
-guaranteed; confirmed barriers and available workarounds are tracked in the
-relevant issue.
+controls take priority over cosmetic issues. Confirmed barriers and available
+workarounds are tracked in the relevant issue.
 
 ## Contributing
 

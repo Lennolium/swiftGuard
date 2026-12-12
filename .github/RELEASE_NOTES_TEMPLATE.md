@@ -14,9 +14,8 @@ Choose the PKG for your Mac's architecture and follow the
 Publish both PKGs with one signed `SHA256SUMS` and `SHA256SUMS.asc`.
 Authenticate the GPG signing key independently before verifying a download.
 
-State the actual release's signing and notarization status. The current build
-produces an unsigned PKG with self-signed contents; it is not notarized.
-Installation requires administrator approval and macOS may block the package.
+State whether this release is Developer ID signed and notarized. Include any
+administrator approval or macOS security steps required for installation.
 
 ## Security and limitations
 
