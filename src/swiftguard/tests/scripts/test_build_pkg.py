@@ -999,6 +999,15 @@ print("Exact-path stop and unrelated-process preservation verified.")
         self.assertTrue(plan["trust_committed_last"])
         self.assertEqual(plan["trust_version"], 2)
         self.assertEqual(plan["service_uid_source"], "authorized-console-user")
+        expected_daemon = plistlib.loads(
+            (
+                PROJECT_ROOT.parent
+                / "swiftguardhelper/deployment"
+                / "dev.lennolium.swiftguardhelper.plist"
+            ).read_bytes()
+        )
+        self.assertEqual(plan["daemon"], expected_daemon)
+        self.assertEqual(plan["daemon"]["ProcessType"], "Standard")
         native_source = source.read_text()
         self.assertIn(
             'let helper = "/Library/PrivilegedHelperTools/swiftGuardhelper"',

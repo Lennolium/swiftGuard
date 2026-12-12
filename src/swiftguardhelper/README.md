@@ -80,13 +80,19 @@ signature phase includes decoding/schema validation; dispatch includes
 snapshot and worker work where applicable. These events go to the helper's
 system log at DEBUG priority, not stderr or the app log. Client-side signing
 and round-trip timings are logged by the app.
-The helper also logs `identity_timing` for `immutable_installation` and
-`code_signatures` separately, including success or failure. These cover the
-installation path/tree checks and the dynamic and strict nested signature
-checks respectively; they do not include every identity-verification step.
-The `dynamic_signature` and `static_signature` records subdivide the latter
-phase; their durations overlap `code_signatures` and must not be added to it.
-The records contain no path, hash or request data.
+The helper emits one aggregated `identity_timing` record per pinned-code
+check, with a process-local check number, `stage=connection` or `stage=request`,
+total elapsed time, success/failure and the fixed failure phase. Concurrent-check
+counts at start/end are snapshots, not a measured peak or a queue length.
+`immutable_installation_ms` measures path/tree checks; `code_signatures_ms`
+includes `dynamic_signature_ms`, `static_code_ms` (copying the native static
+code handle) and `static_signature_ms`. The last includes `static_metadata_ms`
+(flags/entitlements from one signing-information snapshot) and
+`static_validation_ms` (strict nested validation). These nested times overlap;
+do not sum them. `na` means not run, not a zero-duration successful check.
+`static_status` is Apple's numeric result, or `na` before that call returns.
+There are no paths, hashes or request data. Success uses DEBUG; failures retain
+their timing at NOTICE priority without needing a live DEBUG stream.
 The app may retain a dedicated privacy-only connection for ten seconds after
 login and at most 16 probes, with closure after ten idle seconds. Every probe
 still traverses the existing signed-request and native client-identity checks;
@@ -654,13 +660,33 @@ DYLD exceptions remain required. The app and helper have separate fixed profiles
 the helper additionally requires explicit restrict/library-validation flags and
 rejects all library-validation exceptions. Only the app has the narrowly
 approved exception below.
-The daemon repeats this full peer verification for each connection and each
-request, within an eight-second cooperative budget per check. Expiry and
-service stop are logged as `verification_deadline` and `verification_stopped`
-and fail closed. The app allows ten seconds for each identity-checked
-challenge and request. The launchd job uses `ProcessType` `Standard`:
+Before the challenge, the daemon checks UID/GID, the full kernel audit token,
+live runtime flags, the approved executable path and dynamic signature against
+the exact CDHash, then rechecks runtime flags. This admits only a challenge,
+not a session. The signed LOGIN and every later request rebuild the full peer,
+immutable-tree, certificate-profile, entitlement and nested-signature checks;
+no successful result is cached. Key enrollment and dispatch remain after full
+verification. A pinned live process with an invalid/mutable bundle can therefore
+reach the bounded envelope parser before being denied at LOGIN; previously the
+bundle was also checked before the challenge.
+
+The eight-second cooperative identity budget is unchanged. Expiry and service
+stop are logged as `verification_deadline` and `verification_stopped` and fail
+closed. The first signed LOGIN byte may wait up to 25 seconds after the challenge
+to cover the app's existing 5-second helper authentication, 10-second
+challenge/key setup and 10-second LOGIN signing/exchange limits. Once a byte
+arrives, the entire remaining frame still has five seconds. Unsigned initial
+frames retain five seconds; subsequent idle, health-lifetime and action limits
+are unchanged. A dynamically admitted client can occupy a pre-LOGIN slot longer;
+the eight-connection cap still applies. Read errors distinguish `login_frame`
+from `request_frame`; expired health lifetime is `health_session_lifetime`.
+
+Both installer paths use `ProcessType` `Standard`:
 `Background` throttling slowed nested validation of the full bundle about
-2.7-fold and caused denials during incidents. The release audit fails when the
+2.7-fold and caused denials during incidents. The native PKG driver's `--check`
+reports the same daemon configuration that installation writes, and its fixture
+compares it with the canonical production plist to prevent drift.
+The release audit fails when the
 app's nested `codesign` verification takes more than four seconds.
 The production profiles reject ad-hoc signatures and require the dedicated
 self-signed certificate profile. No Developer ID is required. This

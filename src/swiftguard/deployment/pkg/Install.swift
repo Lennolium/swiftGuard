@@ -686,6 +686,15 @@ struct InstallationStages {
     let helper: String
     let plist: String
 }
+func daemonConfiguration() -> [String: Any] {
+    // Background throttling can exhaust the native identity verification budget.
+    [
+        "Label": label, "ProgramArguments": [helper, "--serve"], "RunAtLoad": true,
+        "AssociatedBundleIdentifiers": ["dev.lennolium.swiftguard"],
+        "KeepAlive": false, "ThrottleInterval": 10, "ExitTimeOut": 40,
+        "Umask": 63, "ProcessType": "Standard"
+    ]
+}
 func stageInstallationPayload(_ approval: [String: Any], appPin: String,
                               helperPin: String, uid: UInt32) throws
     -> InstallationStages {
@@ -712,13 +721,9 @@ func stageInstallationPayload(_ approval: [String: Any], appPin: String,
     try writeNew(appStage + "/production-trust.json", json([
         "version": 2, "app_profile": "certificate_pinned_v1", "app_bundle": app,
         "app_cdhash": appPin, "helper_binary": helper, "service_uid": uid]), mode: 0o644)
-    let plist: [String: Any] = [
-        "Label": label, "ProgramArguments": [helper, "--serve"], "RunAtLoad": true,
-        "AssociatedBundleIdentifiers": ["dev.lennolium.swiftguard"],
-        "KeepAlive": false, "ThrottleInterval": 10, "ExitTimeOut": 40,
-        "Umask": 63, "ProcessType": "Background"]
     try writeNew(plistStage + "/daemon.plist",
-                 PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0), mode: 0o644)
+                 PropertyListSerialization.data(fromPropertyList: daemonConfiguration(),
+                                                format: .xml, options: 0), mode: 0o644)
     return InstallationStages(app: appStage, helper: helperStage, plist: plistStage)
 }
 func cleanPublishedStages(_ stages: InstallationStages) throws {
@@ -792,7 +797,8 @@ do {
             "manifest_sha256": approvedDigest, "payload": payload, "app": app,
             "helper": helper, "trust_committed_last": true, "runtime_dependencies": "macOS only",
             "enrollment": "console-uid-permit-v1", "keep_alive": false,
-            "trust_version": 2, "service_uid_source": "authorized-console-user"
+            "trust_version": 2, "service_uid_source": "authorized-console-user",
+            "daemon": daemonConfiguration()
         ]), encoding: .utf8)!)
     } else if arguments.count == 3 && arguments[0] == "--fixture-filesystem" {
         try require(getuid() != 0 && geteuid() != 0, "Fixtures must never run as root")

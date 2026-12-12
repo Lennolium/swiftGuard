@@ -666,6 +666,62 @@ QT_QPA_PLATFORM=cocoa SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m uni
 QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m unittest discover -s tests -t . -q
 ```
 
+### Identity timing and connection failures
+
+The helper emits one aggregated `identity_timing` record per pinned-code
+admission/request. Success remains DEBUG, but failures retain durations and
+the fixed failure phase at NOTICE priority. This permits post-failure diagnosis
+without a continuously running DEBUG stream. `login_frame` and `request_frame`
+identify frame failures; `health_session_lifetime` identifies session expiry.
+Do not treat absent DEBUG records as evidence that checks succeeded.
+
+An opt-in Rust diagnostic reads the protected installed app and its approved
+pin, then measures immutable-tree and native static signature checks three
+times singly and in three concurrent threads. It never connects to, stops or
+installs the helper, enrolls keys or dispatches actions. It uses a path-created
+static code object, not a live audit-token-bound guest, so it is not proof of
+production authentication or end-to-end response latency. Normal Cargo test
+runs skip it.
+
+```bash
+cd ../swiftguardhelper
+cargo test --release --locked --lib \
+  identity::code::tests::installed_app_static_signature_timings \
+  -- --ignored --nocapture
+```
+
+In a local read-only comparison on 2026-12-11, normal task policy produced
+approximately 0.17s median native static validation singly (n=6) and 0.32s
+with three concurrent checks (n=18). Running the same diagnostic under
+`taskpolicy -b` between those normal-policy runs gave 0.70s (n=3) and 1.36s
+(n=9), respectively. This isolates a background task-policy effect, not the
+complete installed launchd/handshake path or battery consumption. A separate
+PID-selected diagnostic of the live app showed similarly short dynamic/static
+phases, but deliberately was not used for authentication. The installed PKG
+daemon still selected `Background` although the alternative installer selected
+`Standard`. The native package plan now shares and tests its actual daemon
+dictionary against the canonical plist. These observations identify a real
+configuration regression; they do not prove every historical timeout had the
+same cause. Warm caches and local load affect the measurements.
+
+The same installed bundle contained 4,471 regular files (130.95 MiB logical),
+including 113 Mach-O objects and 4,350 third-party notice/resource files
+(5.96 MiB). File count and native nested code both contribute to validation.
+Do not delete licenses, codecs, plugins or native dependencies based on size
+alone, or introduce hardlinks/symlinks that violate immutable-tree policy.
+Scheduling and redundant handshake work are addressed before changing that
+bundle layout.
+
+For installed validation, build and explicitly install the matching app/helper
+PKG, confirm the installed daemon plist selects `Standard`, then compare app
+starts and repeated non-destructive self-tests without a live DEBUG stream.
+Include at least 30 minutes of regular health polling to cross multiple
+nine-minute connection rotations. Check persisted failure phases alongside
+the app's completed/aborted round counts and latency tails. A failed native
+call, an eight-second verification expiry and a pre-LOGIN transport timeout
+must remain distinguishable. Successful soak runs increase confidence; they
+cannot prove that arbitrary future macOS stalls are impossible.
+
 ### Helper soak, fuzz and self-test
 
 The production build and CI test jobs run a 200-round soak against the

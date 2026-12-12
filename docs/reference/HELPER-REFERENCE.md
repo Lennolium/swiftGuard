@@ -98,16 +98,19 @@ includes server work as well as transport. The helper's
 `request_timing` DEBUG system-log events split signature validation, client identity
 verification and dispatch. Periodic health remains a sampled snapshot and is
 not used to authorize the picker; other flows retain their status requests.
-For each pinned-code peer verification, `identity_timing` records separately
-measure `immutable_installation` (including executable-path and installation
-tree checks) and `code_signatures` (dynamic and strict nested static signature,
-flags and entitlements). Within `code_signatures`, `dynamic_signature` times
-the live signature check and `static_signature` times static flags,
-entitlements and strict nested validation. The subphases are included in, not
-additional to, `code_signatures`; they do not include every identity step.
-A failed phase is logged with
-`success=false`; later phases are not run. Records contain no paths, hashes,
-credentials or request data.
+Each pinned-code verification emits one aggregate `identity_timing` record.
+Its process-local check number binds the timings together; `stage` distinguishes
+live connection admission from full request authorization. `active_start` and
+`active_end` count checks running at those instants, not a queue or peak.
+`immutable_installation_ms` includes path/tree checks. `code_signatures_ms`
+includes `dynamic_signature_ms`, `static_code_ms` (native static-code copy) and
+`static_signature_ms`; the latter includes `static_metadata_ms` (one metadata
+snapshot for flags/entitlements) and `static_validation_ms` (Apple's strict
+nested validation). Subphases overlap their parents. `na` means not executed.
+`static_status` retains Apple's numeric validation result when available.
+Failures include `success=false` and a fixed failure phase, skip later checks
+and log at NOTICE priority; successes remain DEBUG. No paths, hashes,
+credentials or request data are recorded.
 
 Production identity verification and Keychain signing each use a separate
 single-operation worker. A caller waits up to five seconds for a busy worker,
@@ -116,8 +119,9 @@ already running keeps its worker slot until it finishes, even if its caller
 is cancelled. Timeouts and verification failures remain errors; waiting does
 not bypass identity or signature checks.
 
-All these timing-only app messages are DEBUG rather than INFO. Helper timing
-events use syslog's DEBUG priority without unconditional stderr output.
+All these timing-only app messages are DEBUG rather than INFO. Successful
+helper timing events use syslog's DEBUG priority without unconditional stderr
+output; failed identity checks retain one aggregate record at NOTICE priority.
 Normal errors, security failures and action evidence retain their normal
 logging levels.
 
@@ -395,6 +399,23 @@ Compiled production clients reject simulated transports entirely, including
 aliases of the real socket; normal inert app simulations do not need transport.
 
 Production requests also require a dedicated per-user P-256 signing key.
+Before issuing that challenge, the helper binds UID/GID, runtime flags, approved
+path and exact dynamic CDHash to the connecting app's kernel audit token, with
+a final live runtime recheck. This is challenge admission only: full immutable
+bundle, static certificate flags/entitlements and strict nested verification
+are deferred to the signed LOGIN and rebuilt at every subsequent request.
+No native identity decision is cached. Enrollment and all command dispatch
+still require the full checks. Consequently an invalid/mutable bundle with
+valid pinned live code can reach the bounded envelope parser, but cannot obtain
+an authorized session or enroll a key on that basis.
+The first production LOGIN byte has a 25-second idle allowance, covering the
+client's existing helper-authentication (5s), challenge/key setup (10s) and
+signing/exchange (10s) limits. It allows longer occupancy of one of the eight
+connection slots before LOGIN. The five-second frame-completion budget starts
+at its first byte; unsigned initial waits, later idle/session limits and the
+eight-second native verification budget remain unchanged. `login_frame`,
+`request_frame` and `health_session_lifetime` distinguish transport failures.
+
 After authenticating the helper, the app reads its fresh 32-byte challenge,
 loads or creates its private key through the native classic macOS Keychain,
 and signs every request, including LOGIN. This is automatic on the first
