@@ -721,9 +721,9 @@ does not authenticate its mutable Python program.
 
 ### What production authenticates, in order
 
-1. The client checks the fixed socket path and root peer. For production it binds macOS dynamic-code, runtime and on-disk signature checks to the connected helper's kernel audit token and pinned identity. A matching filename, PID or release string alone is not enough. The helper likewise validates the connecting app and peer credentials before offering its signing challenge.
+1. The client checks the fixed socket path and root peer. For production it binds macOS dynamic-code, runtime and on-disk signature checks to the connected helper's kernel audit token and pinned identity. A matching filename, PID or release string alone is not enough. Before offering its challenge, the helper checks the app's kernel UID/GID and audit token, runtime flags, approved executable path and exact dynamic CDHash, then rechecks runtime flags. This admits a challenge only, not a session.
 2. The helper generates a fresh 32-byte challenge. The app uses a **software P-256 private key requested as sensitive and nonextractable** through Security.framework. The signature covers a protocol-specific domain, challenge, exact sequence and request payload bytes, using ECDSA/SHA-256. It is not a shared password, Secure Enclave attestation, a TLS handshake or encryption.
-3. The first signed command is `LOGIN`. On first enrollment the helper requires a root-controlled, per-user administrator permit before persisting the **public** key. Subsequent logins require the enrolled key; interrupted or contradictory enrollment state is not silently repaired. Enrollment is not the same as the user's first-run device review.
+3. The first signed command is `LOGIN`. Before enrollment or dispatch, the helper performs the full fresh peer verification, including the immutable installation tree, static certificate flags/entitlements and strict nested signatures. Unlike the previous handshake, this disk verification is not also run before the challenge. A pinned live process whose bundle is invalid or mutable can therefore reach the bounded envelope parser, but cannot obtain a session or enroll a key without passing full verification. On first enrollment the helper additionally requires a root-controlled, per-user administrator permit before persisting the **public** key. Subsequent logins require the enrolled key; interrupted or contradictory enrollment state is not silently repaired. Enrollment is not the same as the user's first-run device review.
 4. For subsequent requests the helper verifies the signed frame and sequence, rechecks native peer identity, enforces session restrictions and authorizes the command against the current policy. The app requires matching release version/build at login. Replies are validated for schema, request correlation and permitted outcomes; **they are not separately signed**. No direction is encrypted at the protocol layer. Local OS isolation remains essential.
 
 ### Replay protection and journal
@@ -816,13 +816,27 @@ identity, signature, access or fail-closed checks.
 Further diagnostic stages separate client-side signing/envelope creation
 from request round trips, and server-side signature/schema validation from
 native client identity verification and dispatch. The round trip includes
-server work. Timing-only helper events use the system-log DEBUG channel, not
+server work. Successful timing-only helper events use the system-log DEBUG channel, not
 unconditional stderr output; only fixed
 command/phase names, durations and success flags are added.
-Separate helper `identity_timing` records measure the immutable installation
-check and code-signature checks. Dynamic and static signature subphase times
-are included in the enclosing signature time. They omit paths and identity
-material and do not cache or replace any verification.
+Each helper `identity_timing` record aggregates one check's stage, process-local
+number, total duration, concurrency snapshots and immutable/signature phases.
+Static-code copying, metadata checks and Apple's strict validation are measured
+separately. Subphase times overlap their parents; unexecuted phases are `na`.
+The numeric static-validation status and fixed failure phase distinguish a
+native rejection from a cooperative deadline after the native call returns.
+Successful records are DEBUG; failures retain their timings at NOTICE priority.
+They omit paths and identity material and do not cache or replace verification.
+
+The first signed LOGIN byte may wait 25 seconds after the challenge, matching
+the client's existing 5-second native authentication, 10-second challenge/key
+setup and 10-second request signing/exchange limits. This extends pre-LOGIN
+occupancy for a dynamically admitted client; the connection cap remains eight.
+After the first byte the frame must still finish in five seconds, and every
+full identity check retains its eight-second cooperative deadline. Later idle,
+health lifetime, unsigned initial waits and action limits remain unchanged.
+Both native PKG and alternative installers select launchd `ProcessType=Standard`;
+background scheduling can otherwise push strict validation over its budget.
 
 ### Installed binary identities
 

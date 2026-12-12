@@ -65,7 +65,7 @@ pub fn authorize(stream: &UnixStream, policy: &Policy) -> Result<Peer> {
 
 /// Verifies the immutable on-disk app under the fixed certificate app profile.
 ///
-/// Ad-hoc signatures are accepted only with the exact administrator-approved CDHash.
+/// Requires the exact administrator-approved certificate-signed CDHash.
 ///
 /// # Errors
 /// Rejects mutable installations, invalid signatures and weakened runtime settings.
@@ -102,6 +102,34 @@ pub(crate) fn authorize_with_stop(
     policy: &Policy,
     stop: &AtomicBool,
 ) -> Result<Peer> {
+    authorize_peer(stream, policy, stop, AuthenticationStage::Request)
+}
+
+/// Check live pinned code before issuing a challenge, without granting a session.
+///
+/// The signed LOGIN must still pass the full uncached installation verification.
+pub(crate) fn admit_connection(
+    stream: &UnixStream,
+    policy: &Policy,
+    stop: &AtomicBool,
+) -> Result<Peer> {
+    authorize_peer(stream, policy, stop, AuthenticationStage::Connection)
+}
+
+/// Distinguish live challenge admission from full per-request authorization.
+#[derive(Clone, Copy)]
+enum AuthenticationStage {
+    Connection,
+    Request,
+}
+
+/// Apply the same kernel credentials and deadline to either authentication stage.
+fn authorize_peer(
+    stream: &UnixStream,
+    policy: &Policy,
+    stop: &AtomicBool,
+    stage: AuthenticationStage,
+) -> Result<Peer> {
     let verification = crate::filesystem::Verification {
         deadline: Instant::now() + crate::filesystem::VERIFICATION_BUDGET,
         stop,
@@ -114,10 +142,15 @@ pub(crate) fn authorize_with_stop(
         Identity::DevelopmentUser {
             acknowledge_same_user_trust: true,
         } => {}
-        Identity::PinnedCode { cdhash, app_bundle } => {
-            code::validate(peer.token, cdhash, app_bundle, &verification)
-                .map_err(|error| error.context("peer_code"))?
+        Identity::PinnedCode { cdhash, app_bundle } => match stage {
+            AuthenticationStage::Connection => {
+                code::validate_connection(peer.token, cdhash, app_bundle, &verification)
+            }
+            AuthenticationStage::Request => {
+                code::validate(peer.token, cdhash, app_bundle, &verification)
+            }
         }
+        .map_err(|error| error.context("peer_code"))?,
         _ => return Err(Error::Denied),
     }
     verification
@@ -129,21 +162,110 @@ pub(crate) fn authorize_with_stop(
 /// Inspect audit-token-bound processes and their signed installation using macOS APIs.
 mod code {
     use crate::{Error, Result};
+    use std::cell::Cell;
     use std::ffi::{CString, c_void};
     use std::ptr;
-    use std::time::Instant;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
-    /// Time one fixed identity phase without logging paths or identity data.
-    fn timed<T>(phase: IdentityPhase, operation: impl FnOnce() -> Result<T>) -> Result<T> {
-        let started = Instant::now();
-        let result = operation();
-        crate::logging::debug(&format!(
-            "identity_timing phase={} elapsed_ms={:.1} success={}",
-            phase.name(),
-            started.elapsed().as_secs_f64() * 1000.0,
-            result.is_ok()
-        ));
-        result
+    static NEXT_CHECK: AtomicUsize = AtomicUsize::new(1);
+    static ACTIVE_CHECKS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Accumulate overlapping phases locally and emit only one record per check.
+    struct Timings {
+        id: usize,
+        stage: &'static str,
+        started: Instant,
+        active_start: usize,
+        phases: [Cell<Option<Duration>>; 7],
+        static_status: Cell<Option<i32>>,
+    }
+
+    impl Timings {
+        /// Count simultaneous checks without serializing native validation.
+        fn new(stage: &'static str) -> Self {
+            Self {
+                id: NEXT_CHECK.fetch_add(1, Ordering::Relaxed),
+                stage,
+                started: Instant::now(),
+                active_start: ACTIVE_CHECKS.fetch_add(1, Ordering::Relaxed) + 1,
+                phases: std::array::from_fn(|_| Cell::new(None)),
+                static_status: Cell::new(None),
+            }
+        }
+
+        /// Execute a phase exactly once, retaining its original failure.
+        fn measure<T>(
+            &self,
+            phase: IdentityPhase,
+            operation: impl FnOnce() -> Result<T>,
+        ) -> Result<T> {
+            let started = Instant::now();
+            let result = operation();
+            self.phases[phase as usize].set(Some(started.elapsed()));
+            result
+        }
+
+        /// Format only fixed labels, counters, durations and sanitized error phases.
+        fn message<T>(&self, result: &Result<T>) -> String {
+            let mut message = format!(
+                "identity_timing check={} stage={} elapsed_ms={:.1} active_start={} active_end={} success={} failure={}",
+                self.id,
+                self.stage,
+                self.started.elapsed().as_secs_f64() * 1000.0,
+                self.active_start,
+                ACTIVE_CHECKS.load(Ordering::Relaxed),
+                result.is_ok(),
+                result
+                    .as_ref()
+                    .err()
+                    .and_then(Error::phase)
+                    .unwrap_or(if result.is_ok() {
+                        "none"
+                    } else {
+                        "unspecified"
+                    }),
+            );
+            for phase in [
+                IdentityPhase::Installation,
+                IdentityPhase::Signatures,
+                IdentityPhase::DynamicSignature,
+                IdentityPhase::StaticSignature,
+                IdentityPhase::StaticMetadata,
+                IdentityPhase::StaticValidation,
+                IdentityPhase::StaticCode,
+            ] {
+                let elapsed = self.phases[phase as usize].get().map_or_else(
+                    || "na".to_owned(),
+                    |duration| format!("{:.1}", duration.as_secs_f64() * 1000.0),
+                );
+                message.push_str(&format!(" {}_ms={elapsed}", phase.name()));
+            }
+            message.push_str(&format!(
+                " static_status={}",
+                self.static_status
+                    .get()
+                    .map_or_else(|| "na".to_owned(), |value| value.to_string())
+            ));
+            message
+        }
+
+        /// Keep failed checks available without enabling a live DEBUG stream.
+        fn record<T>(&self, result: &Result<T>) {
+            let message = self.message(result);
+            if result.is_ok() {
+                crate::logging::debug(&message);
+            } else {
+                crate::logging::event(&message);
+            }
+        }
+    }
+
+    impl Drop for Timings {
+        /// Release the diagnostic counter even during unwinding.
+        fn drop(&mut self) {
+            ACTIVE_CHECKS.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 
     /// Fixed, non-sensitive labels for peer verification phases.
@@ -153,6 +275,9 @@ mod code {
         Signatures,
         DynamicSignature,
         StaticSignature,
+        StaticMetadata,
+        StaticValidation,
+        StaticCode,
     }
 
     impl IdentityPhase {
@@ -163,6 +288,9 @@ mod code {
                 Self::Signatures => "code_signatures",
                 Self::DynamicSignature => "dynamic_signature",
                 Self::StaticSignature => "static_signature",
+                Self::StaticMetadata => "static_metadata",
+                Self::StaticValidation => "static_validation",
+                Self::StaticCode => "static_code",
             }
         }
     }
@@ -338,13 +466,7 @@ mod code {
     }
 
     /// Require the signed code flags to satisfy the selected hardened profile.
-    fn hardened_flags(code: &Owned<StaticCode>, profile: Profile) -> Result<()> {
-        let mut raw = ptr::null();
-        // SAFETY: The static code is live and raw is a valid output pointer.
-        if unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, &mut raw) } != 0 {
-            return Err(Error::Denied);
-        }
-        let information = Owned::<Dictionary>::new(raw)?;
+    fn hardened_flags(information: &Owned<Dictionary>, profile: Profile) -> Result<()> {
         // SAFETY: Security returns a dictionary; the borrowed value lives with information.
         let flags = unsafe { CFDictionaryGetValue(information.0, kSecCodeInfoFlags) };
         let mut value: u32 = 0;
@@ -470,12 +592,11 @@ mod code {
         requirement: &Owned<Requirement>,
         profile: Profile,
     ) -> Result<()> {
-        hardened_flags(code, profile)?;
-        hardened_entitlements(code, None, profile)?;
+        validate_static_metadata(code, None, profile)?;
         // SAFETY: The code and requirement remain live through static validation.
-        if unsafe { SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) }
-            != 0
-        {
+        let status =
+            unsafe { SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) };
+        if status != 0 {
             return Err(Error::Denied);
         }
         Ok(())
@@ -483,16 +604,29 @@ mod code {
 
     /// Reject weakening entitlements, except the app's required library-validation exception.
     fn hardened_entitlements(
-        code: &Owned<StaticCode>,
+        information: &Owned<Dictionary>,
         verification: Option<&crate::filesystem::Verification<'_>>,
         profile: Profile,
     ) -> Result<()> {
-        let information = signing_information(code)?;
-        let entitlements = entitlement_dictionary(&information, profile)?;
+        let entitlements = entitlement_dictionary(information, profile)?;
         if let Some(entitlements) = entitlements {
             verify_entitlements(&entitlements, verification, profile)?;
         }
         Ok(())
+    }
+
+    /// Validate flags and entitlements from one owned signing-information snapshot.
+    fn validate_static_metadata(
+        code: &Owned<StaticCode>,
+        verification: Option<&crate::filesystem::Verification<'_>>,
+        profile: Profile,
+    ) -> Result<()> {
+        let information =
+            signing_information(code).map_err(|error| error.context("peer_signing_information"))?;
+        hardened_flags(&information, profile)
+            .map_err(|error| error.context("peer_static_flags"))?;
+        hardened_entitlements(&information, verification, profile)
+            .map_err(|error| error.context("peer_entitlements"))
     }
 
     /// Copy the signing metadata dictionary while retaining native ownership.
@@ -613,16 +747,55 @@ mod code {
         bundle: &std::path::Path,
         verification: &crate::filesystem::Verification<'_>,
     ) -> Result<()> {
+        let timings = Timings::new("request");
+        let result = validate_peer(token, hash, bundle, verification, &timings);
+        timings.record(&result);
+        result
+    }
+
+    /// Authenticate live code before a challenge, deferring all disk trust to LOGIN.
+    pub(super) fn validate_connection(
+        token: [u32; 8],
+        hash: &str,
+        bundle: &std::path::Path,
+        verification: &crate::filesystem::Verification<'_>,
+    ) -> Result<()> {
+        let timings = Timings::new("connection");
+        let result = (|| {
+            verification.check()?;
+            validate_runtime(token)?;
+            let text = static_requirement_text(hash)?;
+            let code = audit_token_code(&token)?;
+            validate_code_path(&code, bundle)?;
+            let requirement = runtime_requirement(&text)?;
+            timings.measure(IdentityPhase::DynamicSignature, || {
+                validate_dynamic_signature(&code, &requirement)
+            })?;
+            validate_runtime(token)?;
+            verification.check()
+        })();
+        timings.record(&result);
+        result
+    }
+
+    /// Rebuild the complete peer verification for every signed request.
+    fn validate_peer(
+        token: [u32; 8],
+        hash: &str,
+        bundle: &std::path::Path,
+        verification: &crate::filesystem::Verification<'_>,
+        timings: &Timings,
+    ) -> Result<()> {
         verification.check()?;
         validate_runtime(token)?;
-        let text = CString::new(format!("cdhash H\"{hash}\"")).map_err(|_| Error::Invalid)?;
+        let text = static_requirement_text(hash)?;
         let code = audit_token_code(&token)?;
-        timed(IdentityPhase::Installation, || {
+        timings.measure(IdentityPhase::Installation, || {
             validate_peer_installation(&code, bundle, verification)
         })?;
         let requirement = runtime_requirement(&text)?;
-        timed(IdentityPhase::Signatures, || {
-            validate_code_signatures(&code, &requirement, verification)
+        timings.measure(IdentityPhase::Signatures, || {
+            validate_code_signatures(&code, &requirement, verification, timings)
         })?;
         // Recheck the audit-token-bound process after the potentially lengthy tree validation.
         validate_runtime(token)?;
@@ -710,23 +883,35 @@ mod code {
         code: &Owned<Code>,
         requirement: &Owned<Requirement>,
         verification: &crate::filesystem::Verification<'_>,
+        timings: &Timings,
     ) -> Result<()> {
-        timed(IdentityPhase::DynamicSignature, || {
-            // SAFETY: The code and compiled requirement remain owned for this call.
-            if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
-                return Err(Error::Denied.context("peer_dynamic_signature"));
-            }
-            Ok(())
+        timings.measure(IdentityPhase::DynamicSignature, || {
+            validate_dynamic_signature(code, requirement)
         })?;
-        let mut raw = ptr::null();
-        // SAFETY: The code is live and raw is a valid Copy output pointer.
-        if unsafe { SecCodeCopyStaticCode(code.0, 0, &mut raw) } != 0 {
-            return Err(Error::Denied.context("peer_static_code"));
-        }
-        let static_code = Owned::<StaticCode>::new(raw)?;
-        timed(IdentityPhase::StaticSignature, || {
-            validate_peer_static_code(&static_code, requirement, verification)
+        verification.check()?;
+        let static_code = timings.measure(IdentityPhase::StaticCode, || {
+            let mut raw = ptr::null();
+            // SAFETY: The code is live and raw is a valid Copy output pointer.
+            if unsafe { SecCodeCopyStaticCode(code.0, 0, &mut raw) } != 0 {
+                return Err(Error::Denied.context("peer_static_code"));
+            }
+            Owned::<StaticCode>::new(raw)
+        })?;
+        timings.measure(IdentityPhase::StaticSignature, || {
+            validate_peer_static_code(&static_code, requirement, verification, timings)
         })
+    }
+
+    /// Keep the exact dynamic requirement identical at admission and per request.
+    fn validate_dynamic_signature(
+        code: &Owned<Code>,
+        requirement: &Owned<Requirement>,
+    ) -> Result<()> {
+        // SAFETY: The code and compiled requirement remain owned for this call.
+        if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
+            return Err(Error::Denied.context("peer_dynamic_signature"));
+        }
+        Ok(())
     }
 
     /// Preserve the flag, entitlement and nested-signature checks between deadline checks.
@@ -734,19 +919,24 @@ mod code {
         code: &Owned<StaticCode>,
         requirement: &Owned<Requirement>,
         verification: &crate::filesystem::Verification<'_>,
+        timings: &Timings,
     ) -> Result<()> {
         verification.check()?;
-        hardened_flags(code, Profile::CertificateApp)
-            .map_err(|error| error.context("peer_static_flags"))?;
-        hardened_entitlements(code, Some(verification), Profile::CertificateApp)
-            .map_err(|error| error.context("peer_entitlements"))?;
+        timings.measure(IdentityPhase::StaticMetadata, || {
+            validate_static_metadata(code, Some(verification), Profile::CertificateApp)
+        })?;
         verification.check()?;
-        // SAFETY: Both code and requirement remain live through strict validation.
-        if unsafe { SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0) }
-            != 0
-        {
-            return Err(Error::Denied.context("peer_static_signature"));
-        }
+        timings.measure(IdentityPhase::StaticValidation, || {
+            // SAFETY: Both code and requirement remain live through strict validation.
+            let status = unsafe {
+                SecStaticCodeCheckValidity(code.0, STRICT_NESTED_VALIDATION, requirement.0)
+            };
+            timings.static_status.set(Some(status));
+            if status != 0 {
+                return Err(Error::Denied.context("peer_static_signature"));
+            }
+            Ok(())
+        })?;
         verification.check()?;
         Ok(())
     }
@@ -763,25 +953,35 @@ mod code {
         /// Timing must execute the check once and preserve success and failure.
         #[test]
         fn timed_identity_checks_preserve_results() {
+            let timings = Timings::new("request");
             let mut calls = 0;
-            let value = timed(IdentityPhase::Installation, || {
-                calls += 1;
-                Ok(42)
-            })
-            .unwrap();
+            let value = timings
+                .measure(IdentityPhase::Installation, || {
+                    calls += 1;
+                    Ok(42)
+                })
+                .unwrap();
             assert_eq!(value, 42);
             assert_eq!(calls, 1);
-            let failure = timed(IdentityPhase::Signatures, || -> Result<()> {
+            let failure = timings.measure(IdentityPhase::Signatures, || -> Result<()> {
                 calls += 1;
                 Err(Error::Denied.context("test_identity"))
             });
             assert!(matches!(failure, Err(Error::Context { .. })));
-            assert_eq!(failure.unwrap_err().phase(), Some("test_identity"));
+            assert_eq!(failure.as_ref().unwrap_err().phase(), Some("test_identity"));
             assert_eq!(calls, 2);
             assert_eq!(IdentityPhase::Installation.name(), "immutable_installation");
             assert_eq!(IdentityPhase::Signatures.name(), "code_signatures");
             assert_eq!(IdentityPhase::DynamicSignature.name(), "dynamic_signature");
             assert_eq!(IdentityPhase::StaticSignature.name(), "static_signature");
+            let message = timings.message(&failure);
+            assert!(message.contains("stage=request"));
+            assert!(message.contains("success=false failure=test_identity"));
+            assert!(!message.contains("immutable_installation_ms=na"));
+            assert!(!message.contains("code_signatures_ms=na"));
+            assert!(message.contains("static_validation_ms=na"));
+            assert_eq!(IdentityPhase::StaticMetadata.name(), "static_metadata");
+            assert_eq!(IdentityPhase::StaticValidation.name(), "static_validation");
         }
 
         #[link(name = "CoreFoundation", kind = "framework")]
@@ -1004,6 +1204,56 @@ int main(int argc, char **argv) {
                 };
                 let credentials = crate::identity::peer(&stream).unwrap();
                 let token = credentials.token;
+                let signature = Command::new("/usr/bin/codesign")
+                    .arg("-dvvv")
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(signature.status.success());
+                let signature = String::from_utf8(signature.stderr).unwrap();
+                let hash = signature
+                    .lines()
+                    .find_map(|line| line.strip_prefix("CDHash="))
+                    .unwrap();
+                let admission_stop = std::sync::atomic::AtomicBool::new(false);
+                let admission_verification = crate::filesystem::Verification {
+                    deadline: Instant::now() + crate::filesystem::VERIFICATION_BUDGET,
+                    stop: &admission_stop,
+                };
+                assert_eq!(
+                    validate_connection(token, hash, &binary, &admission_verification).is_ok(),
+                    accepted,
+                    "{options}"
+                );
+                assert!(
+                    validate_connection(token, &"0".repeat(40), &binary, &admission_verification)
+                        .is_err()
+                );
+                assert!(
+                    validate_connection(
+                        token,
+                        hash,
+                        std::path::Path::new("/nonexistent/swiftGuard.app"),
+                        &admission_verification
+                    )
+                    .is_err()
+                );
+                let expired = crate::filesystem::Verification {
+                    deadline: Instant::now(),
+                    stop: &admission_stop,
+                };
+                assert_eq!(
+                    validate_connection(token, hash, &binary, &expired)
+                        .unwrap_err()
+                        .phase(),
+                    Some("verification_deadline")
+                );
+                if accepted {
+                    // Live admission must never carry disk trust into LOGIN or later requests.
+                    for _ in 0..2 {
+                        assert!(validate(token, hash, &binary, &admission_verification).is_err());
+                    }
+                }
                 let policy = crate::policy::Policy {
                     version: 1,
                     uid: credentials.uid,
@@ -1066,6 +1316,31 @@ int main(int argc, char **argv) {
                         .phase(),
                     Some("verification_stopped")
                 );
+                assert_eq!(
+                    crate::identity::admit_connection(&stream, &pinned, &stop)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("verification_stopped")
+                );
+                assert_eq!(
+                    crate::identity::admit_connection(&stream, &wrong_uid, &admission_stop)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_uid_gid")
+                );
+                assert_eq!(
+                    crate::identity::admit_connection(&stream, &wrong_gid, &admission_stop)
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Some("peer_uid_gid")
+                );
+                assert!(
+                    crate::identity::admit_connection(&stream, &unacknowledged, &admission_stop)
+                        .is_err()
+                );
                 let result = validate_runtime(token);
                 let validation_stop = std::sync::atomic::AtomicBool::new(false);
                 let verification = crate::filesystem::Verification {
@@ -1102,6 +1377,12 @@ int main(int argc, char **argv) {
                     )
                     .is_err()
                 );
+                assert_eq!(
+                    validate_connection(token, hash, &binary, &stopped_verification)
+                        .unwrap_err()
+                        .phase(),
+                    Some("verification_stopped")
+                );
                 stream.write_all(&[0]).unwrap();
                 assert!(child.wait().unwrap().success());
                 assert_eq!(result.is_ok(), accepted, "{options}: {result:?}");
@@ -1116,6 +1397,68 @@ int main(int argc, char **argv) {
             assert_eq!(Profile::CertificateApp.forbidden_flags() & 0x2, 0x2);
             assert_eq!(Profile::CertificateApp.required_runtime_flags() & 0x2, 0);
             assert_eq!(Profile::CertificateApp.required_runtime_flags() & 0x1, 0x1);
+        }
+
+        /// Measure the installed app read-only, without contacting or changing its helper.
+        #[test]
+        #[ignore = "explicit installed-app diagnostic; runs native static checks under load"]
+        fn installed_app_static_signature_timings() {
+            assert_ne!(rustix::process::geteuid().as_raw(), 0, "Never run as root");
+            let identity = crate::trust::Trust::load().unwrap().identity();
+            let crate::policy::Identity::PinnedCode { cdhash, app_bundle } = identity else {
+                panic!("Production trust must pin the app");
+            };
+            for concurrency in [1, 3] {
+                for round in 1..=3 {
+                    let barrier = std::sync::Barrier::new(concurrency);
+                    std::thread::scope(|scope| {
+                        let handles: Vec<_> = (0..concurrency)
+                            .map(|_| {
+                                scope.spawn(|| {
+                                    barrier.wait();
+                                    let timings = Timings::new("static_diagnostic");
+                                    let stop = std::sync::atomic::AtomicBool::new(false);
+                                    let verification = crate::filesystem::Verification {
+                                        deadline: Instant::now()
+                                            + crate::filesystem::VERIFICATION_BUDGET,
+                                        stop: &stop,
+                                    };
+                                    let result = (|| {
+                                        timings.measure(IdentityPhase::Installation, || {
+                                            crate::filesystem::immutable_installation_checked(
+                                                &app_bundle,
+                                                &verification,
+                                            )
+                                        })?;
+                                        let code = timings
+                                            .measure(IdentityPhase::StaticCode, || {
+                                                static_code(&app_bundle)
+                                            })?;
+                                        let (_text, requirement) =
+                                            static_requirement(&static_requirement_text(&cdhash)?)?;
+                                        timings.measure(IdentityPhase::StaticSignature, || {
+                                            validate_peer_static_code(
+                                                &code,
+                                                &requirement,
+                                                &verification,
+                                                &timings,
+                                            )
+                                        })
+                                    })();
+                                    println!(
+                                        "concurrency={concurrency} round={round} {}",
+                                        timings.message(&result)
+                                    );
+                                    result
+                                })
+                            })
+                            .collect();
+                        for handle in handles {
+                            handle.join().unwrap().unwrap();
+                        }
+                    });
+                }
+            }
         }
 
         /// The approved application profile does not relax helper requirements.
@@ -1359,7 +1702,12 @@ int main(int argc, char **argv) {
                 );
                 let code = static_code(&binary);
                 assert_eq!(
-                    hardened_entitlements(&code, None, Profile::Helper).is_ok(),
+                    hardened_entitlements(
+                        &signing_information(&code).unwrap(),
+                        None,
+                        Profile::Helper
+                    )
+                    .is_ok(),
                     accepted,
                     "{key}"
                 );
@@ -1383,8 +1731,9 @@ int main(int argc, char **argv) {
                 String::from_utf8_lossy(&result.stderr)
             );
             let code = static_code(&binary);
-            assert!(hardened_entitlements(&code, None, Profile::Helper).is_ok());
-            assert!(hardened_entitlements(&code, None, Profile::CertificateApp).is_err());
+            let information = signing_information(&code).unwrap();
+            assert!(hardened_entitlements(&information, None, Profile::Helper).is_ok());
+            assert!(hardened_entitlements(&information, None, Profile::CertificateApp).is_err());
         }
     }
 }

@@ -22,6 +22,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Before its first byte, a signed LOGIN may need 5s peer auth + 10s key setup + 10s signing.
+const SIGNED_LOGIN_IDLE: Duration = Duration::from_secs(25);
+
 /// Bound connection idle time, including the total lifetime of health sessions.
 fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<Duration> {
     if !logged_in {
@@ -32,7 +35,7 @@ fn connection_idle(logged_in: bool, health_elapsed: Option<Duration>) -> Result<
             .checked_sub(elapsed)
             .filter(|remaining| !remaining.is_zero())
             .map(|remaining| remaining.min(Duration::from_secs(90)))
-            .ok_or(Error::Denied),
+            .ok_or_else(|| Error::Denied.context("health_session_lifetime")),
         None => Ok(Duration::from_secs(30)),
     }
 }
@@ -504,7 +507,7 @@ impl Service {
 
     /// Authenticate and process bounded, correlated requests on one connection.
     fn connection(&self, mut stream: UnixStream) -> Result<()> {
-        let peer = identity::authorize_with_stop(&stream, &self.policy, &self.stop)?;
+        let peer = identity::admit_connection(&stream, &self.policy, &self.stop)?;
         let mut signing = self.connection_signing(&mut stream)?;
         let mut state = ConnectionState::default();
         for _ in 0..256 {
@@ -538,7 +541,7 @@ impl Service {
         Ok(state.finish_request(&request, &response))
     }
 
-    /// Issue a signing challenge only for a live pinned-code connection.
+    /// Issue a challenge after live-code admission, not full session authorization.
     fn connection_signing(
         &self,
         stream: &mut UnixStream,
@@ -551,7 +554,8 @@ impl Service {
         {
             let signing = crate::signing::Connection::new()
                 .map_err(|error| error.context("signing_challenge"))?;
-            protocol::write_frame(stream, &signing.challenge()?)?;
+            protocol::write_frame(stream, &signing.challenge()?)
+                .map_err(|error| error.context("signing_challenge_write"))?;
             Ok(Some(signing))
         } else {
             Ok(None)
@@ -626,19 +630,42 @@ struct ConnectionState {
 }
 
 impl ConnectionState {
+    /// Allow client-side authentication only before the first production LOGIN byte.
+    fn read_idle(&self, signed: bool) -> Result<Duration> {
+        if signed && !self.logged_in {
+            Ok(SIGNED_LOGIN_IDLE)
+        } else {
+            connection_idle(
+                self.logged_in,
+                self.health_started.map(|start| start.elapsed()),
+            )
+        }
+    }
+
     /// Read and validate a frame before rechecking client identity.
     fn read_request(
         &self,
         stream: &mut UnixStream,
         signing: &mut Option<crate::signing::Connection>,
     ) -> Result<(Request, Option<Vec<u8>>, bool)> {
-        let frame = protocol::read_frame(
-            stream,
-            connection_idle(
-                self.logged_in,
-                self.health_started.map(|start| start.elapsed()),
-            )?,
-        )?;
+        let frame =
+            protocol::read_frame(stream, self.read_idle(signing.is_some())?).map_err(|error| {
+                match &error {
+                    Error::Io(source)
+                        if matches!(
+                            source.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+                        ) =>
+                    {
+                        error
+                    }
+                    _ => error.context(if self.logged_in {
+                        "request_frame"
+                    } else {
+                        "login_frame"
+                    }),
+                }
+            })?;
         let signature_started = Instant::now();
         let (request, key) = decode_request(&frame, signing)?;
         request.validate()?;
@@ -1542,7 +1569,116 @@ mod tests {
             Duration::from_secs(20)
         );
         for elapsed in [600, 601] {
-            assert!(connection_idle(true, Some(Duration::from_secs(elapsed))).is_err());
+            assert_eq!(
+                connection_idle(true, Some(Duration::from_secs(elapsed)))
+                    .unwrap_err()
+                    .phase(),
+                Some("health_session_lifetime")
+            );
+        }
+    }
+
+    /// Only the first signed LOGIN wait is extended; frames and later sessions are not.
+    #[test]
+    fn signed_login_idle_covers_client_setup_without_extending_frame_or_session_budgets() {
+        let mut state = ConnectionState::default();
+        assert_eq!(state.read_idle(true).unwrap(), Duration::from_secs(25));
+        assert_eq!(state.read_idle(false).unwrap(), Duration::from_secs(5));
+        assert_eq!(protocol::FRAME_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(
+            crate::filesystem::VERIFICATION_BUDGET,
+            Duration::from_secs(8)
+        );
+        state.logged_in = true;
+        assert_eq!(state.read_idle(true).unwrap(), Duration::from_secs(30));
+        state.health_started = Some(Instant::now() - Duration::from_secs(580));
+        assert!(state.read_idle(true).unwrap() <= Duration::from_secs(20));
+        state.health_started = Some(Instant::now() - Duration::from_secs(601));
+        assert_eq!(
+            state.read_idle(true).unwrap_err().phase(),
+            Some("health_session_lifetime")
+        );
+    }
+
+    /// A signed client finishing setup after five seconds reaches signature validation.
+    #[test]
+    fn signed_login_can_arrive_after_the_old_idle_deadline() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let (ready, waiting) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let state = ConnectionState::default();
+            let mut signing = Some(crate::signing::Connection::new().unwrap());
+            ready.send(()).unwrap();
+            state.read_request(&mut server, &mut signing)
+        });
+        waiting.recv().unwrap();
+        thread::sleep(Duration::from_millis(5_200));
+        protocol::write_frame(&mut client, b"{}").unwrap();
+        assert_eq!(
+            reader.join().unwrap().unwrap_err().phase(),
+            Some("request_signature")
+        );
+    }
+
+    /// Sending one header byte cannot turn the setup allowance into a longer frame budget.
+    #[test]
+    fn partial_signed_login_still_expires_at_the_frame_deadline() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let started = Instant::now();
+        client.write_all(&[0]).unwrap();
+        let state = ConnectionState::default();
+        let mut signing = Some(crate::signing::Connection::new().unwrap());
+        let error = state.read_request(&mut server, &mut signing).unwrap_err();
+        assert_eq!(error.phase(), Some("login_frame"));
+        assert!(error.diagnostic().contains("TimedOut"));
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
+
+    /// A peer failing live identity cannot obtain even a signing challenge.
+    #[test]
+    fn unpinned_connection_is_rejected_before_challenge() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let mut service = simulation_service(directory.path(), true);
+        let mut policy = service.policy.as_policy().clone();
+        policy.identity = crate::policy::Identity::PinnedCode {
+            cdhash: "a".repeat(40),
+            app_bundle: Path::new(crate::trust::APP).to_owned(),
+        };
+        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        service.simulation = false;
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let error = service.connection(server).unwrap_err();
+        assert_eq!(error.phase(), Some("peer_runtime_flags"));
+        assert!(protocol::read_frame(&mut client, Duration::from_millis(100)).is_err());
+        assert_eq!(service.journal.lock().unwrap().used(), 0);
+    }
+
+    /// A valid signed envelope does not replace full native authorization at LOGIN or STATUS.
+    #[test]
+    fn signed_requests_recheck_full_identity_before_enrollment_or_dispatch() {
+        let directory = tempfile::tempdir_in("target").unwrap();
+        let mut service = simulation_service(directory.path(), true);
+        let mut policy = service.policy.as_policy().clone();
+        policy.identity = crate::policy::Identity::PinnedCode {
+            cdhash: "a".repeat(40),
+            app_bundle: Path::new(crate::trust::APP).to_owned(),
+        };
+        service.policy = ValidatedPolicy::try_from(policy).unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/request-signing.json")).unwrap();
+        let mut signing = Some(crate::signing::Connection::test_vector());
+        let mut state = ConnectionState::default();
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        for envelope in [&fixture["requests"][0], &fixture["requests"][1]] {
+            protocol::write_frame(&mut client, &serde_json::to_vec(envelope).unwrap()).unwrap();
+            let error = service
+                .process_request(&mut server, &mut signing, &mut state, 0)
+                .unwrap_err();
+            assert_eq!(error.phase(), Some("peer_runtime_flags"));
+            assert_eq!(service.journal.lock().unwrap().used(), 0);
+            assert!(!service.stop.load(Ordering::Acquire));
+            // Emulate an established session for the second request; it must reauthenticate too.
+            state.logged_in = true;
         }
     }
 

@@ -877,7 +877,13 @@ Reinstall a freshly built approved package after resolving the reported cause;
 do not delete or reset the journal or enrollment records.
 
 Native `install-driver --check` reports its compiled plan without touching
-installed paths. `--fixture-native PATH` validates a bounded manifest fixture
+installed paths, including the exact daemon dictionary also used by installation.
+The native fixture compares that dictionary with the canonical helper plist.
+Both installer paths select `ProcessType=Standard`; `Background` can throttle
+native signature checks past their cooperative budget. Changing the source or
+restarting an older installed daemon does not replace its plist: a newly built,
+explicitly approved package must be installed.
+`--fixture-native PATH` validates a bounded manifest fixture
 as a non-root user only. `--fixture-filesystem OP PATH` exercises runtime,
 private-stage or cleanup checks on isolated user-owned directories only.
 These are diagnostics, not installation commands.
