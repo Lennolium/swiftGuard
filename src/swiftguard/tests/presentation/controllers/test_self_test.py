@@ -10,8 +10,8 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 import tempfile
@@ -277,6 +277,51 @@ class SelfTestControllerTests(unittest.TestCase):
 
         self.controller.stop()
         self.assertEqual(self.cancel.call_count, 2)
+
+    def test_helper_health_change_stops_running_test(self) -> None:
+        """
+        Stop promptly when a fresh helper check becomes unavailable.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.option_click()
+        self.controller._authenticated(self.request.call_args.args[0], True)
+        helper = self.window.session.helper
+        helper.changed.emit()
+        self.cancel.assert_not_called()
+
+        helper.health = HelperHealth("unavailable")
+        helper.changed.emit()
+
+        self.cancel.assert_called_once_with()
+        self.assertEqual(helper.health.state, "unavailable")
+        helper.self_test_finished.emit(
+            StressReport(100, completed=5, attempted=6, cancelled=True)
+        )
+        self.assertIn(
+            "Stop reason: Helper not ready",
+            self.window.model.events[-1].detail,
+        )
+
+    def test_helper_health_change_cancels_pending_authentication(self) -> None:
+        """
+        Retire a pending challenge when helper health is lost.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.option_click()
+        with patch.object(self.controller.authentication, "cancel") as cancel:
+            helper = self.window.session.helper
+            helper.health = HelperHealth("unavailable")
+            helper.changed.emit()
+
+        cancel.assert_called_once_with()
+        self.assertFalse(self.controller._pending)
+        self.start.assert_not_called()
 
     def test_defused_incident_no_longer_blocks(self) -> None:
         """

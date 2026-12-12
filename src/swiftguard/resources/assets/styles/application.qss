@@ -60,6 +60,11 @@ QWidget { font-family: ".AppleSystemUIFont", "Segoe UI", "DejaVu Sans";
     QScrollBar:vertical { width: 6px; background: transparent; }
     QScrollBar::handle:vertical { background: $line; border-radius: 3px; min-height: 24px; }
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QTextBrowser#acknowledgementsText QScrollBar:horizontal { height: 6px; background: transparent; }
+    QTextBrowser#acknowledgementsText QScrollBar::handle:horizontal {
+      background: $line; border-radius: 3px; min-width: 24px; }
+    QTextBrowser#acknowledgementsText QScrollBar::add-line:horizontal,
+    QTextBrowser#acknowledgementsText QScrollBar::sub-line:horizontal { width: 0; }
     QMenu, QMessageBox { background: $background; color: $ink; }
     QMenu { border: 1px solid $line; padding: 6px; }
     QMenu::item { padding: 9px 16px; }

@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 und neuer; unterstützt ab macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-130.8%20MiB-yellow?style=flat-square" alt="App size: 130.8 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-130.9%20MiB-yellow?style=flat-square" alt="App size: 130.9 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -174,7 +174,7 @@ Für den manuellen Download und die Prüfung:
    shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   Der Schlüsseldateiname ist ein Beispiel. Prüfe, ob die Signatur zum
+   Prüfe, ob die Signatur zum
    unabhängig authentifizierten Schlüssel gehört und dein ausgewähltes Paket
    `OK` meldet; die Prüfsummendatei kann beide Architekturen enthalten.
    Schlägt die Prüfung fehl oder lässt sich der Schlüssel nicht
@@ -187,8 +187,7 @@ Für den manuellen Download und die Prüfung:
    das überprüfte PKG oder die App blockiert, lies die Warnung und suche unter
    **Systemeinstellungen → Datenschutz & Sicherheit** nach **Dennoch öffnen**.
    PKG und App benötigen möglicherweise separate Freigaben. Siehe die
-   [Anleitung zum sicheren Öffnen](INSTALL.md#macos-security-warnings); umgehe
-   keine Warnungen über Malware, widerrufene, beschädigte oder veränderte Dateien.
+   [Anleitung zum sicheren Öffnen](INSTALL.md#macos-security-warnings).
 4. **Öffnen:** Starte swiftGuard aus dem Programme-Ordner.
 5. **Einrichten:** Folge der [Anleitung für den ersten Start](INSTALL.md#first-launch-and-setup).
    Prüfe Geräte, Sensoren und Reaktionen, bevor du den Schutz aktivierst:
@@ -291,8 +290,8 @@ Dateien. Der Build installiert die App nicht, sondern erstellt ein
 | **Jetzt** | **Als Nächstes** | **Später** |
 | --- | --- | --- |
 | Linux-Unterstützung hinzufügen | Weitere Übersetzungen hinzufügen | Unabhängige professionelle Sicherheitsprüfung |
-| Auf post-quantum-Verschlüsselung umstellen | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
-| Codequalität verbessern | Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Leistungsbenchmarks |
+| Auf Post-Quantum-Verschlüsselung umstellen | Automatische Updates und geführte Upgrades (aktuell: Benachrichtigung) | Apple Developer ID-Signierung und Notarisierung |
+| Homebrew Installation anbieten| Benutzerdefinierte lokale Gegenmaßnahmen hinzufügen | Leistungsbenchmarks |
 
 &nbsp;
 

@@ -172,11 +172,9 @@ the verified production bundle, never `Python main.py`. The private
 with the app's bundle identifier so macOS can use its name and icon.
 Bundle recognition also handles Nuitka reporting its bundled `Python` as
 `sys.executable`. Source and development-consent bundles retain the Python
-launcher. At app startup, migration validates an old `.login.plist` opt-in,
-disables the old job without killing a running app, then replaces its plist.
-The operation is asynchronous. Failed operations remain visible and never
-report a successful migration. Uninstallation unloads and removes both login
-labels and the system helper LaunchDaemon; it does not touch unrelated jobs.
+launcher. The app reads login startup state at launch and applies user changes
+asynchronously. Failures remain visible. Uninstallation removes swiftGuard's
+login item and system helper LaunchDaemon, but leaves unrelated jobs alone.
 
 Preference controls submit only edited fields to a shared `PreferenceWriter`.
 It coalesces edits for 500 ms and merges them into the latest authenticated
@@ -210,8 +208,9 @@ closing file-blocking apps, and the three authentication switches. Selected
 paths, SMTP fields and unrelated preferences are never included in this audit.
 
 The badge workflow publishes changed coverage and analysis counts through a
-pull request after a successful full CI run on `main`. It validates that only
-the four generated CI marker sections in `README.md` and `README.de.md` changed.
+pull request after a successful CI push run on `main` with ARM coverage and
+analysis. It validates that only the four generated CI marker sections in
+`README.md` and `README.de.md` changed.
 `BADGE_UPDATE_TOKEN` must be a fine-grained PAT restricted to this repository
 with Contents and Pull requests read/write permissions. Store it as an Actions
 repository secret and renew it before expiry. The token is used only for
@@ -665,12 +664,45 @@ QT_QPA_PLATFORM=cocoa SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m uni
 QT_QPA_PLATFORM=offscreen SWIFTGUARD_LIVE_HELPER=0 .venv-python315/bin/python -m unittest discover -s tests -t . -q
 ```
 
+### Identity timing and connection failures
+
+The helper emits one aggregated `identity_timing` record per pinned-code
+admission/request. Success remains DEBUG, but failures retain durations and
+the fixed failure phase at NOTICE priority. This permits post-failure diagnosis
+without a continuously running DEBUG stream. `login_frame` and `request_frame`
+identify frame failures; `health_session_lifetime` identifies session expiry.
+
+An opt-in Rust diagnostic reads the protected installed app and its approved
+pin, then measures immutable-tree and native static signature checks three
+times singly and in three concurrent threads. It never connects to, stops or
+installs the helper, enrolls keys or dispatches actions. It uses a path-created
+static code object, not a live audit-token-bound guest, so it is not proof of
+production authentication or end-to-end response latency. Normal Cargo test
+runs skip it.
+
+```bash
+cd ../swiftguardhelper
+cargo test --release --locked --lib \
+  identity::code::tests::installed_app_static_signature_timings \
+  -- --ignored --nocapture
+```
+
+For installed validation, build and explicitly install the matching app/helper
+PKG and confirm the installed daemon plist selects `Standard`. Run repeated
+non-destructive self-tests without a live DEBUG stream, then leave the app
+running for at least 30 minutes to cover multiple nine-minute health
+connection rotations. Compare app outcomes with helper failure phases and
+request timings.
+
 ### Helper soak, fuzz and self-test
 
-The production build and both CI test jobs run a 200-round soak against the
-release-configured test server when tests are enabled. Documentation-only
-CI changes skip the test steps. CI also fuzzes each parser for 60 seconds in
-a separate job and uploads crashing inputs as the `fuzz-artifacts` artifact.
+The production build and CI test jobs run a 200-round soak against the
+release-configured test server when tests are enabled. CI runs both
+architectures for code-changing pull requests and manual runs, but only ARM on
+pushes to `main`. Documentation-only changes skip the test steps. CI fuzzes
+each parser for 60 seconds on code-changing pull requests, manual runs and
+weekly scheduled runs, and uploads crashing inputs as the `fuzz-artifacts`
+artifact. Scheduled CI runs do not run the soak or source analysis.
 The self-test stays manual. The default unittest suite only runs a short soak
 smoke test when `target/debug/swiftguardhelper` exists. For local runs, build
 the test server once from `src/swiftguardhelper` with `cargo build`, then run
@@ -710,14 +742,18 @@ input under `fuzz/artifacts/`; replay it with
 
 Installed releases accept only the signed app, so they are checked with the
 in-app self-test: Option-click **Check** in Settings, confirm and
-authenticate. It runs up to 100 rounds with up to five concurrent health logins,
-using at most six of the helper's eight sockets for the test. The remaining
+authenticate. It runs up to 100 rounds. During burst rounds one of up to five
+additional connections uses a normal login and STATUS as a read-only
+response-readiness probe; the others use health-only logins. This does not
+execute or measure an incident action. The test uses at most six of the
+helper's eight sockets. The remaining
 capacity is not exclusively reserved: other connections can occupy it.
 A new incident or alarm requests cancellation. A sent helper operation may
 already be running. The result is recorded in the event log.
 `Rounds: 59/100` counts successful rounds out of those requested, not rounds
-attempted. `Failures` counts individual failed operations, so one burst
-round can add several. Production connections wait up to five seconds for a
+attempted. `Started rounds` reports attempts separately, and a known
+cancellation reason is recorded. `Failures` counts individual failed
+operations, so one burst round can add several. Production connections wait up to five seconds for a
 native identity or signing worker; each worker still handles only one
 operation at a time. Existing connection and request deadlines can end the
 wait sooner. A busy or stalled worker can still cause a connection or request

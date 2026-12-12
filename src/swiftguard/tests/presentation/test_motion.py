@@ -11,15 +11,15 @@ __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
 __version__ = "1.0.0"
-__build__ = "2026.40"
-__date__ = "2026-12-04"
+__build__ = "2026.41"
+__date__ = "2026-12-13"
 __status__ = "Development"
 
 # Imports.
 import os
 import unittest
 from typing import ClassVar
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -29,7 +29,7 @@ from PySide6.QtCore import (
     QPropertyAnimation,
     QVariantAnimation,
 )
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from presentation.components import (
@@ -52,6 +52,15 @@ from presentation.components.motion import (
     reveal_window,
     transition_label_color,
     window_dismissing,
+)
+from presentation.components.status_motion import (
+    FADE_MS,
+    PAUSE_DRAW_MS,
+    PULSE_MS,
+    PULSE_REST_MS,
+    SHIELD_DRAW_MS,
+    HelperIndicator,
+    ProtectionIndicator,
 )
 
 
@@ -98,6 +107,192 @@ class MotionTests(unittest.TestCase):
         self.host.close()
         self.host.deleteLater()
         self.app.processEvents()
+
+    def test_status_indicators_follow_state_and_visibility(self) -> None:
+        """
+        Animate eligible states and preserve urgent updates.
+
+        :return: None.
+        :rtype: None
+        """
+
+        mark = ProtectionIndicator()
+        dot = HelperIndicator()
+        self.body.addWidget(mark)
+        self.body.addWidget(dot)
+        self.app.processEvents()
+        mark.set_status("shield", "#398160", pulse=True, animate=True)
+        self.assertFalse(mark._drawing)
+        self.assertTrue(mark._timer.isActive())
+        mark.set_status("pause", "#b17c13", pulse=False, animate=True)
+        self.assertTrue(mark._drawing)
+        mark.set_status("pause", "#b17c13", pulse=False, animate=True)
+        self.assertTrue(mark._drawing)
+        mark.set_status("shield", "#398160", pulse=True, animate=True)
+        self.assertTrue(mark._drawing)
+        mark.set_status("alert", "#c74747", pulse=False, animate=False)
+        self.assertFalse(mark._drawing)
+        self.assertFalse(mark._timer.isActive())
+        dot.set_status("#398160", pulse=True)
+        self.assertTrue(dot._timer.isActive())
+        dot.set_status("#c74747", pulse=False)
+        self.assertFalse(dot._timer.isActive())
+        dot.set_status("#398160", pulse=True)
+        self.host.hide()
+        self.app.processEvents()
+        self.assertFalse(dot._timer.isActive())
+        self.host.show()
+        self.app.processEvents()
+        self.assertTrue(dot._timer.isActive())
+
+    def test_status_indicators_respect_reduced_motion(self) -> None:
+        """
+        Show complete static icons when optional motion is disabled.
+
+        :return: None.
+        :rtype: None
+        """
+
+        mark = ProtectionIndicator()
+        dot = HelperIndicator()
+        self.body.addWidget(mark)
+        self.body.addWidget(dot)
+        self.app.processEvents()
+        with patch(
+            "presentation.components.status_motion.motion_enabled",
+            return_value=False,
+        ):
+            mark.set_status("shield", "#398160", pulse=True, animate=True)
+            mark.set_status("pause", "#b17c13", pulse=False, animate=True)
+            dot.set_status("#398160", pulse=True)
+            self.assertFalse(mark._drawing)
+            self.assertFalse(mark._timer.isActive())
+            self.assertFalse(dot._timer.isActive())
+            self.assertFalse(mark.grab().isNull())
+            self.assertFalse(dot.grab().isNull())
+
+    def test_protection_fade_precedes_drawing_without_overlap(self) -> None:
+        """
+        Fade the old icon fully before drawing the faster pause symbol.
+
+        :return: None.
+        :rtype: None
+        """
+
+        mark = ProtectionIndicator()
+        self.body.addWidget(mark)
+        self.app.processEvents()
+        mark.set_status("shield", "#398160", pulse=True, animate=True)
+        mark.set_status("pause", "#b17c13", pulse=False, animate=True)
+        clock = Mock()
+        clock.elapsed.return_value = 0
+        with patch.object(mark, "_draw_clock", clock):
+            full = mark._icon_snapshot().toImage()
+            clock.elapsed.return_value = FADE_MS // 2
+            faded = mark._icon_snapshot().toImage()
+            full_alpha = sum(
+                full.pixelColor(x, y).alpha()
+                for x in range(full.width())
+                for y in range(full.height())
+            )
+            faded_alpha = sum(
+                faded.pixelColor(x, y).alpha()
+                for x in range(faded.width())
+                for y in range(faded.height())
+            )
+            self.assertGreater(faded_alpha, full_alpha * 0.45)
+            self.assertLess(faded_alpha, full_alpha * 0.55)
+            clock.elapsed.return_value = FADE_MS
+            blank = mark._icon_snapshot().toImage()
+            self.assertTrue(
+                all(
+                    blank.pixelColor(x, y).alpha() == 0
+                    for x in range(blank.width())
+                    for y in range(blank.height())
+                )
+            )
+            clock.elapsed.return_value = FADE_MS + PAUSE_DRAW_MS
+            mark._tick()
+            self.assertFalse(mark._drawing)
+            self.assertIsNone(mark._outgoing)
+            self.assertFalse(mark._timer.isActive())
+        self.assertLess(PAUSE_DRAW_MS, SHIELD_DRAW_MS)
+        mark.set_status("shield", "#398160", pulse=True, animate=True)
+        with patch.object(mark, "_draw_clock", clock):
+            clock.elapsed.return_value = FADE_MS + SHIELD_DRAW_MS - 1
+            mark._tick()
+            self.assertTrue(mark._drawing)
+            clock.elapsed.return_value += 1
+            mark._tick()
+            self.assertFalse(mark._drawing)
+            self.assertTrue(mark._timer.isActive())
+
+    def test_shield_pulse_uses_only_outline_and_has_a_rest(self) -> None:
+        """
+        Expand the shield contour without a checkmark or circular ring.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from presentation.components.status_motion import _paths
+
+        mark = ProtectionIndicator()
+        painter = Mock()
+        clock = Mock()
+        with patch.object(mark, "_clock", clock):
+            clock.elapsed.return_value = PULSE_MS // 2
+            mark._paint_pulse(painter)
+            painter.drawPath.assert_called_once_with(_paths("shield")[0])
+            painter.drawEllipse.assert_not_called()
+            for elapsed in (
+                PULSE_MS,
+                PULSE_MS + PULSE_REST_MS // 2,
+                PULSE_MS + PULSE_REST_MS - 1,
+            ):
+                painter.reset_mock()
+                clock.elapsed.return_value = elapsed
+                mark._paint_pulse(painter)
+                painter.drawPath.assert_not_called()
+            clock.elapsed.return_value = PULSE_MS + PULSE_REST_MS
+            mark._paint_pulse(painter)
+            painter.drawPath.assert_called_once()
+
+    def test_shield_wave_is_visible_outside_icon_without_clipping(
+        self,
+    ) -> None:
+        """
+        Render a visible outgoing contour with room on every edge.
+
+        :return: None.
+        :rtype: None
+        """
+
+        mark = ProtectionIndicator()
+        mark.set_status("shield", "#28678f", pulse=True, animate=False)
+        clock = Mock()
+        clock.elapsed.return_value = PULSE_MS // 2
+        pixmap = QPixmap(mark.size())
+        pixmap.fill(QColor(0, 0, 0, 0))
+        painter = QPainter(pixmap)
+        with patch.object(mark, "_clock", clock):
+            mark._paint_pulse(painter)
+        painter.end()
+        wave = pixmap.toImage()
+        icon = mark._icon_snapshot().toImage()
+        outside = [
+            wave.pixelColor(x, y).alpha()
+            for x in range(wave.width())
+            for y in range(wave.height())
+            if icon.pixelColor(x, y).alpha() == 0
+        ]
+        self.assertGreater(sum(alpha >= 40 for alpha in outside), 40)
+        for x in range(wave.width()):
+            self.assertEqual(wave.pixelColor(x, 0).alpha(), 0)
+            self.assertEqual(wave.pixelColor(x, wave.height() - 1).alpha(), 0)
+        for y in range(wave.height()):
+            self.assertEqual(wave.pixelColor(0, y).alpha(), 0)
+            self.assertEqual(wave.pixelColor(wave.width() - 1, y).alpha(), 0)
 
     def test_motion_exports_are_legacy_aliases_to_focused_modules(
         self,

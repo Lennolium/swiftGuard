@@ -10,7 +10,7 @@ automatically.
 
 The helper is [GPL-3.0-only](../../LICENSE). Its development service trusts
 same-user processes; production requires a matched, administrator-approved app
-and helper. Neither mode guarantees physical erasure or continuous protection.
+and helper. It does not ensure continuous protection or secure erasure.
 
 ## Start here
 
@@ -61,8 +61,6 @@ Filesystem workers are launched from this fixed installed path after checking
 its root-owned, non-writable installation chain; the running executable's
 discovered path is not used as the worker launch authority.
 `NSHumanReadableCopyright` identifies Lennart Haack and the GNU GPLv3 license.
-It supplements the license text; an embedded plist does not guarantee that
-Finder displays every field for a standalone executable.
 
 The extensionless filename keeps the full helper name visible in macOS privacy
 settings. Install matching app and helper releases rather than renaming a live
@@ -80,6 +78,19 @@ signature phase includes decoding/schema validation; dispatch includes
 snapshot and worker work where applicable. These events go to the helper's
 system log at DEBUG priority, not stderr or the app log. Client-side signing
 and round-trip timings are logged by the app.
+The helper emits one aggregated `identity_timing` record per pinned-code
+check, with a process-local check number, `stage=connection` or `stage=request`,
+total elapsed time, success/failure and the fixed failure phase. Concurrent-check
+counts at start/end are snapshots, not a measured peak or a queue length.
+`immutable_installation_ms` measures path/tree checks; `code_signatures_ms`
+includes `dynamic_signature_ms`, `static_code_ms` (copying the native static
+code handle) and `static_signature_ms`. The last includes `static_metadata_ms`
+(flags/entitlements from one signing-information snapshot) and
+`static_validation_ms` (strict nested validation). These nested times overlap;
+do not sum them. `na` means not run, not a zero-duration successful check.
+`static_status` is Apple's numeric result, or `na` before that call returns.
+There are no paths, hashes or request data. Success uses DEBUG; failures retain
+their timing at NOTICE priority without needing a live DEBUG stream.
 The app may retain a dedicated privacy-only connection for ten seconds after
 login and at most 16 probes, with closure after ten idle seconds. Every probe
 still traverses the existing signed-request and native client-identity checks;
@@ -201,22 +212,21 @@ system-log events.
 | `STATUS` | Service readiness, fixed runtime capabilities and execution mode. |
 | `VERSION`, `HELP` | Version and structured command/capability information. |
 | `SHUTDOWN` | `/sbin/shutdown -h now`; enabled in the fixed development runtime. |
-| `HIBERNATE` | `/usr/bin/pmset sleepnow`; enabled in the fixed development runtime and does **not** promise forced disk-only hibernation. |
+| `HIBERNATE` | Runs `/usr/bin/pmset sleepnow`; macOS determines the resulting sleep state. |
 | `SHRED` | Bounded per-target preflight, random overwrite and deletion of explicitly permitted user-owned files/trees; optional `force: true` closes verified file-holding user apps. |
 | `PERMISSIONS` | Run the same recursive, non-destructive preflight as SHRED, including read/write opens, advisory locks, writable directories and all traversal/resource limits. |
 | `PRIVACY_ACCESS` | Open fixed user-home `Library/Safari`, falling back on unavailable results to `Library/Mail` and `Library/Messages`; never enumerate or read contents. Report `accessible`, `denied` or `unavailable` test access. |
 | `LOGOUT` | Reply, then close only this connection. |
 | `EXIT` | If enabled, stop the daemon; launchd does not restart a successful exit. |
 
-`FILEVAULT` was an unimplemented placeholder and is not supported. There is no
-separate `SLEEP` or screen-lock command. No shell is used, no user sessions are
-killed, and failed shutdown is not silently replaced with a different action.
+The helper has no `FILEVAULT`, `SLEEP` or screen-lock command. No shell is used,
+no user sessions are killed, and failed shutdown is not silently replaced with
+a different action.
 `PERMISSIONS` writes no probe files and does not create missing directory trees, truncate an existing
 `.sg_perm_test`, grant macOS privacy permissions or guarantee a TCC dialog.
 
-`STATUS` advertises `capabilities.permissions_preemption: true`. New GUI
-selections require this capability before sending `PERMISSIONS`; an older
-installed binary must be explicitly updated. Alarm actions (`SHRED`, `HIBERNATE`
+`STATUS` advertises `capabilities.permissions_preemption: true`. The app checks
+this capability before sending `PERMISSIONS`. Alarm actions (`SHRED`, `HIBERNATE`
 and `SHUTDOWN`, as well as an authorized `EXIT`) preempt a running read-only
 check: its worker is killed and reaped before the reserved action slot is
 released to the waiting action. Cleanup waits at most two seconds; failed child
@@ -231,8 +241,8 @@ compiled two-minute filesystem budget, including time spent awaiting macOS
 privacy approval during the worker's own opens. The GUI leaves those opens to
 the helper and waits with a five-second transport/cleanup margin. Selecting
 targets again after failure sends a fresh request; request IDs are never
-replayed and no file is deleted by these checks. A macOS privacy dialog is
-controlled by macOS and cannot be guaranteed by the helper.
+replayed and no file is deleted by these checks. macOS controls whether a
+privacy dialog appears.
 This preflight is a point-in-time assessment,
 not a guarantee that later execution can delete a changed target.
 The app stores selected paths, not a list of their children. SHRED walks each
@@ -347,9 +357,8 @@ reserves one second for reporting. The scan/kill budget is part of that same
 execution budget, not extra time. Remaining time is divided across requested
 targets and file writes so a slow file cannot monopolize the full cooperative
 budget. A stuck OS call may still require the parent's timeout kill. App
-closure is best effort, not a deletion or sanitization guarantee. Older helper
-installations may still apply a 20-second cap to forced requests; updating the
-application alone does not replace the installed helper.
+closure is best effort. It does not change the file deletion or sanitization
+limits.
 
 Worker stdout carries only bounded `completed_indices` / `failed_indices` arrays
 referring to the original request, never file paths. The root parent validates
@@ -381,6 +390,12 @@ advisory locks. Socket readiness polling also uses rustix; it retains the
 absolute deadline, millisecond rounding and retry-on-interruption behavior.
 Readiness from a hangup or error still leads to the ordinary nonblocking socket
 operation rather than being treated as a successful exchange.
+The listener waits for connections, termination signals and worker-completion
+notifications instead of sleeping every 20 ms while idle. A one-second fallback
+checks the stop flag if a wakeup fails; a recently completed worker is rechecked
+at 20-ms intervals until its thread can be joined. Completion wakeup failures
+are logged and stop the service. Finished workers are still joined and a panic
+still fails the service; the eight-connection limit remains unchanged.
 Runtime/state creation retains descriptor-relative `mkdirat`
 and its existing-entry validation; socket ownership changes retain pathname
 `chown` semantics within the root-controlled runtime directory. Journal flushing
@@ -420,6 +435,9 @@ logged `connection_capacity` count must match these probes. With
 sockets, leaving capacity for health and incident connections. Those slots
 are not reserved and may be occupied by other connections. It never sends
 power commands.
+The app's self-test replaces one burst login with a separate action-style
+login and fresh STATUS. This read-only readiness probe does not exercise an
+incident or action, or establish priority over concurrent work.
 From `src/swiftguard`, after `cargo build`:
 
 ```sh
@@ -449,7 +467,8 @@ cargo fuzz run -s none -O frame -- -max_total_time=60 -max_len=70000
 
 `Done N runs` without a crash is a pass; a crash stops the run and saves the
 input under `fuzz/artifacts/`. The production build and CI run a 200-round
-soak; CI also fuzzes each target for 60 seconds. See the
+soak when tests are enabled. CI fuzzes each target for 60 seconds on
+code-changing pull requests, manual runs and weekly scheduled runs. See the
 [development reference](../../docs/reference/DEVELOPMENT-REFERENCE.md#helper-soak-fuzz-and-self-test)
 for options and result interpretation.
 
@@ -562,9 +581,9 @@ TCC. After approval, an isolated system Python interpreter (`-I -S`) receives th
 captured code as an argument with a cleared environment; it does not load a
 checkout script. It stages the helper under root control and verifies its
 approved digest before stopping the service. It generates the entire launchd
-configuration itself; it never loads a user-supplied template. It uses the
-shared installation and service locks, preserves and verifies the replay
-journal, retires the former helper path and starts the development daemon.
+configuration itself; it never loads a user-supplied template. It uses shared
+installation and service locks, preserves and verifies the replay journal,
+installs the helper at its protected path and starts the development daemon.
 Failures after stopping can leave the service stopped; inspect and explicitly
 retry, never reset the journal. This is a real, same-user-trusting privileged
 service, not a simulation or production authentication. For isolated tests,
@@ -637,13 +656,32 @@ DYLD exceptions remain required. The app and helper have separate fixed profiles
 the helper additionally requires explicit restrict/library-validation flags and
 rejects all library-validation exceptions. Only the app has the narrowly
 approved exception below.
-The daemon repeats this full peer verification for each connection and each
-request, within an eight-second cooperative budget per check. Expiry and
-service stop are logged as `verification_deadline` and `verification_stopped`
-and fail closed. The app allows ten seconds for each identity-checked
-challenge and request. The launchd job uses `ProcessType` `Standard`:
+Before the challenge, the daemon checks UID/GID, the full kernel audit token,
+live runtime flags, the approved executable path and dynamic signature against
+the exact CDHash, then rechecks runtime flags. This admits only a challenge,
+not a session. The signed LOGIN and every later request rebuild the full peer,
+immutable-tree, certificate-profile, entitlement and nested-signature checks;
+no successful result is cached. Key enrollment and dispatch remain after full
+verification. A pinned live process with an invalid or mutable bundle can reach
+the bounded envelope parser before being denied at LOGIN.
+
+The eight-second cooperative identity budget is unchanged. Expiry and service
+stop are logged as `verification_deadline` and `verification_stopped` and fail
+closed. The first signed LOGIN byte may wait up to 25 seconds after the challenge
+to cover the app's existing 5-second helper authentication, 10-second
+challenge/key setup and 10-second LOGIN signing/exchange limits. Once a byte
+arrives, the entire remaining frame still has five seconds. Unsigned initial
+frames retain five seconds; subsequent idle, health-lifetime and action limits
+are unchanged. A dynamically admitted client can occupy a pre-LOGIN slot longer;
+the eight-connection cap still applies. Read errors distinguish `login_frame`
+from `request_frame`; expired health lifetime is `health_session_lifetime`.
+
+Both installer paths use `ProcessType` `Standard`:
 `Background` throttling slowed nested validation of the full bundle about
-2.7-fold and caused denials during incidents. The release audit fails when the
+2.7-fold and caused denials during incidents. The native PKG driver's `--check`
+reports the same daemon configuration that installation writes, and its fixture
+compares it with the canonical production plist to prevent drift.
+The release audit fails when the
 app's nested `codesign` verification takes more than four seconds.
 The production profiles reject ad-hoc signatures and require the dedicated
 self-signed certificate profile. No Developer ID is required. This
@@ -766,9 +804,9 @@ administrator-approved helper hash in the trust file. The installer manifest
 and app's helper pin still establish which build is approved.
 Native path and signing queries use bounded FFI buffers behind safe Rust
 functions; the calls themselves require documented `unsafe` blocks.
-Trust schema v2 binds the service to the installer-approved numeric `service_uid`
-(at least 501). Old v1 trust is intentionally rejected; an explicitly authorized
-reinstallation is required. The release manifest remains schema v1.
+The production trust record uses schema v2 and binds the service to the
+installer-approved numeric `service_uid` (at least 501). The release manifest
+uses schema v1.
 Root-owned/non-writable means immutable **against unprivileged users** here,
 not a `chflags` flag preventing deliberate root maintenance.
 
@@ -883,10 +921,9 @@ investigate and explicitly repair the enrollment transaction without deleting
 the durable mutation journal or silently replacing an enrolled key. Losing
 the client Keychain key similarly requires explicit administrator recovery.
 
-Every newly signed build requires another explicit administrator-approved
-installation. Pin changes do not happen automatically. There is no trusted
-monotonic version counter or anti-rollback guarantee: an administrator can
-deliberately approve an older signed build. Root compromise, a malicious
+Every newly signed build requires explicit administrator approval. Pin changes
+do not happen automatically. No monotonic version counter prevents an
+administrator from installing an older signed build. Root compromise, a malicious
 administrator, source/build-tool compromise, socket delegation and compromise
 inside already authenticated app code remain outside this boundary.
 
@@ -1009,47 +1046,24 @@ journal records are retained. For journaled actions, a lost reply, cancellation,
 duplicate ID or worker failure must never trigger automatic replay, even with
 a new ID. This is at-most-once dispatch, **not** exactly-once completion: a crash
 after reservation can mean the action never started. The journal stores IDs,
-not file paths; this version has a fixed 300,000-slot limit. Each record is
+not file paths; it has a fixed 300,000-slot limit. Each record is
 32 hexadecimal ASCII bytes plus a newline, so the file content is bounded to
 9,900,000 bytes (9.9 MB decimal, about 9.44 MiB). Filesystem allocation and the
-in-memory ID set require additional space. Existing journals, including
-those at the former 32,768-slot limit, are read unchanged; no IDs are removed
-or rewritten. Install the updated helper explicitly to obtain the higher
-limit. After more than 32,768 records have accumulated, an older helper will
-reject the larger file; do not truncate it to make a downgrade work.
+in-memory ID set require additional space. No IDs are removed or rewritten.
 `LOGIN` and `STATUS`
 report `journal.capacity`, `journal.used`, `journal.remaining`, and
 `journal.warning`; the warning is set when at most 10% remains or the journal is
 poisoned. Exhaustion blocks further journaled actions, including client-requested exit.
 Read-only queries and authorized checks remain available on a running
 service; a corrupt journal discovered at startup prevents startup entirely.
-There is **no safe reset or rotation** in this version. Administrators should
-monitor the warning and plan before exhaustion. Stop clients and service using
-the normal administrative service controls, retain the original root-owned
-journal and a protected, verified complete backup, and inspect its count and
-integrity without changing it. Preserve all IDs when migrating to a future
-compatible release that explicitly supports a larger retained-ID store; verify
-the migrated store includes every ID, is durable, and rejects old IDs before
-resuming. Merely exporting or archiving the journal does not free capacity.
-Never restart with an empty, truncated, rotated, or older journal, including
-during rollback. Until such a compatible release is available, exhaustion
-requires the service to remain unavailable for mutations.
+The journal has no reset or rotation operation. When it reaches capacity,
+journaled actions stop. Do not truncate or replace the journal.
 Each reservation requires `sync_all` followed by macOS `F_FULLFSYNC` before
 dispatch. A write or flush failure poisons the journal until restart and prevents
 further dispatch. State-directory metadata is synchronized and the journal fully
 flushed at startup too. There is no weaker-flush fallback; unsupported filesystems
 are rejected. This requests device-cache durability from macOS, not a guarantee
 against defective hardware or dishonest storage firmware.
-When updating an older installation that used
-`/Library/Application Support/swiftGuard`, stop all app clients and the daemon
-before migrating. Move the entire root-owned directory to
-`/Library/Application Support/dev.lennolium.swiftguard` and install the matching
-new binary/client together. Preserve ownership, modes and especially
-`helper-state/requests.journal`; do not recreate or clear it. Verify the journal's
-inode/content before and after the move and verify the service profile before
-starting the new service. Rollback must restore the matching binary and
-directory together, never replace the journal with an older copy. No automatic
-fallback to the old socket or automatic state reset is provided.
 Python interoperability checks can be run with
 `python3 -B -m unittest discover -s tests -p '*_test.py'` after `cargo build`.
 Real development-service filesystem operations use the fixed 120-second budget,

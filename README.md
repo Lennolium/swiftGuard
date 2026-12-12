@@ -18,7 +18,7 @@
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-130.8%20MiB-yellow?style=flat-square" alt="App size: 130.8 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-130.9%20MiB-yellow?style=flat-square" alt="App size: 130.9 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -168,7 +168,7 @@ To download and verify manually:
    shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-   The key filename is an example. Check that the signature belongs to the
+   Check that the signature belongs to the
    independently authenticated key and that your selected package reports
    `OK`; the checksum file can list both architectures.
    If verification fails or the key cannot be authenticated, do not install.
@@ -179,8 +179,7 @@ To download and verify manually:
    self-signed. If macOS blocks the verified PKG or app, review the warning
    and look for **Open Anyway** under **System Settings → Privacy & Security**.
    The PKG and app may require separate approval. See
-   [how to open it safely](INSTALL.md#macos-security-warnings); do not override
-   malware, revoked, damaged or modified-file warnings.
+   [how to open it safely](INSTALL.md#macos-security-warnings).
 4. **Open:** Start swiftGuard from Applications.
 5. **Set up:** Follow the [first-launch guide](INSTALL.md#first-launch-and-setup).
    Review your devices, sensors and responses before enabling protection:
@@ -270,7 +269,7 @@ creates a `.pkg` installer in the `dist/` directory.
 | --- | --- | --- |
 | Add Linux support | Add more translations | Independent professional security review |
 | Switch to post quantum encryption | Auto update/guided upgrading (currently: notifying)  | Apple Developer ID signing and notarization |
-| Improve Code Quality| Add user defined local (counter) actions   | Performance benchmarks|
+| Add Homebrew installation| Add user defined local (counter) actions   | Performance benchmarks|
 
 &nbsp;
 
