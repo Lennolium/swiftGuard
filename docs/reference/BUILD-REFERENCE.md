@@ -85,11 +85,9 @@ The fixed `certificate_pinned_v1` production profile rejects ad-hoc app/helper
 signatures while preserving exact CDHash pins, runtime/hard/kill enforcement,
 strict helper Library Validation and the app-only library exception, which a
 CDHash Library Load Constraint narrows to the bundled libraries.
-An upgrade must install the newly signed app **and** helper with the newly
-approved manifest; an old running helper is not granted a signature fallback.
-The installer preserves enrollment/journal state. Keychain access, Full Disk
-Access or other macOS consent can need renewed approval after identity changes;
-a stable certificate alone does not guarantee prompt-free upgrades.
+Install the app and helper together with their approved manifest. The installer
+preserves enrollment and journal state. macOS may request Keychain, Full Disk
+Access or other consent again after an identity change.
 
 Build both the Rust helper and a **standalone macOS `.app` using
 `pyside6-deploy`**, which invokes Nuitka internally:
@@ -340,12 +338,10 @@ authentication, nonce uniqueness, path safety or control-flow correctness.
 The worker checks are presence checks; they do not prove execution order or
 interprocedural behavior.
 
-The scanner uses one explicit repository root for Python and Rust, including
-when no Git repository exists, so scoped rules are not silently omitted for
-separate source-directory targets. The Semgrepignore v2 flag preserves
-compatibility with the supported older scanner versions; newer versions may
-report that the flag is redundant. Every rule has positive and negative inert
-fixtures, checked with absolute, relative and separate-directory targets.
+The scanner uses the Semgrepignore v2 flag and one explicit repository root for
+Python and Rust. Scoped rules remain active when scans target source directories
+without a Git repository. Positive and negative fixtures check each rule with
+absolute, relative and separate-directory targets.
 Builds do not download rules or upload source code. Telemetry and version
 checks are disabled. Reviewed Ruff `S314`/`S603` exceptions carry
 line-specific `noqa` comments explaining their trust boundaries. Other rules
@@ -446,11 +442,10 @@ Python coverage data and HTML/JSON reports are saved under
 `../../build/coverage/python/`; Rust HTML, JSON, LCOV and text reports are
 under `../../build/coverage/rust/` (paths relative to `src/swiftguard/`).
 Install `coverage` from `requirements-build.txt` and provision the helper's
-existing `cargo-llvm-cov`/matching LLVM tools (see its README). Missing tools,
-failed tests or failed report generation abort the build; old reports are
-not evidence of a successful run. Coverage is execution evidence, not a
-security score. A combined ARM/Intel build runs both
-suites once on ARM; a standalone build runs them on its target architecture.
+`cargo-llvm-cov` and matching LLVM tools (see its README). Missing tools,
+failed tests or failed report generation abort the build. Coverage shows which
+code ran, not whether it is secure. A combined ARM/Intel build runs both suites
+once on ARM; a standalone build runs them on its target architecture.
 Python tests run offscreen with live-helper integration explicitly disabled.
 English UI assertions select English explicitly, independent of the host's
 system language. The test-only Qt handler suppresses exactly the offscreen
@@ -646,15 +641,14 @@ authorization. Onefile extraction and live-source Python launchers are not used.
 The build compiles Qt resources in staging, not over the development assets.
 It preserves build work for diagnosis rather than deleting existing output.
 
-The compiled `--verify-build` entry point is intentionally inert: it verifies
+The compiled `--verify-build` entry point verifies
 the native Qt application initialization and the production logging setup
 using temporary files. It verifies that a startup record reaches disk and
 cleans up its handlers and files. Fault-handler `EPERM` follows the same
 explicit warning path as normal startup; other logging errors fail the build.
 This runs after signing on each build architecture, even with `--skip-tests`.
-It does not establish full compatibility with other macOS versions or
-exercise installed permissions, saved settings or live monitoring.
-The remaining checks cover
+It checks startup logging and imports, not installed permissions or live
+monitoring. The remaining checks cover
 imports, embedded resources, native bridge availability and the shared SMTP
 worker launch with an invalid, network-free request without constructing
 the monitored interface, monitoring hardware, prompting for permissions, using Keychain
@@ -776,14 +770,10 @@ Localized welcome and completion pages use system-font typography and the
 version/build from the packaged app's `Info.plist`. A separate native Installer
 license step displays the complete, unchanged root `LICENSE`; no additional
 license terms are introduced.
-The package targets the build Mac's architecture. All packages, including
-production releases, intentionally allow installation on **macOS 14.0+**;
-Installer blocks older systems. The localized welcome explains that
-**macOS 26+ is the supported range**, while macOS 14 and 15 are permitted
-at the user's own risk, without a runtime compatibility guarantee.
-At app startup, before FileVault and monitoring services are constructed,
-the version check logs a warning below macOS 26, or logs an error and exits
-below macOS 14 (also when the version cannot be determined).
+The package targets the build Mac's architecture. Installer permits macOS 14
+and newer; swiftGuard supports macOS 26 and newer. At startup, before it
+constructs FileVault or monitoring services, the app warns below macOS 26 and
+exits below macOS 14 or when it cannot determine the version.
 Every Mach-O slice in the complete app and helper is still inspected;
 missing deployment metadata or non-macOS platforms fail the package build.
 The build reports the highest bundled requirement separately from this
@@ -797,17 +787,16 @@ are both `14.0`, matching the installer policy; the helper is also compiled
 with `MACOSX_DEPLOYMENT_TARGET=14.0`. GUI, multimedia and other runtime paths
 must be validated on supported macOS versions; installation eligibility alone
 does not establish compatibility.
-`minimum_system_version(release: Path) -> str` exposes the same inspection
-for build-side metadata consumers.
+`minimum_system_version(release: Path) -> str` returns the highest bundled
+deployment target.
 
 Before replacing code, the authorized installer checks the protected canonical
 executable and finds its running instances using kernel process enumeration,
-independently of root's GUI session, and sends SIGTERM, including when
-protection is active. An existing legacy app directory under Applications is
-untrusted: the installer never signals a process selected by that directory
-and instead asks the user to quit it before retrying. The app's existing
-signal handler performs cleanup. No Apple Events, app-authentication prompt or
-name-based process killing is used. It waits up to 30 seconds; failure aborts
+independently of root's GUI session, then sends SIGTERM even when protection is
+active. It does not signal a process based only on an unverified app directory.
+The installer asks the user to quit that app before retrying. The app's signal
+handler performs cleanup. The installer uses no Apple Events, app-authentication
+prompt or name-based process killing. It waits up to 30 seconds; failure aborts
 replacement rather than force-killing the app. It checks again immediately
 before the artifact exchange. The helper is stopped separately through launchd.
 
@@ -849,40 +838,34 @@ root-protected enrollment permit for that UID. Existing enrollment records and
 the replay journal are preserved. Pending or conflicting enrollment state
 fails closed rather than silently resetting trust.
 
-The installed `production-trust.json` uses schema version 2 and records that
-explicitly administrator-approved console UID as `service_uid`. The release
-manifest remains version 1. After reboot, the helper waits for this specific
-user before creating its socket or accepting actions, then validates the user's
-home before binding. It never substitutes an arbitrary future console user.
-Older trust schemas fail closed until an administrator authorizes a reinstall;
+The installed `production-trust.json` uses schema version 2 and records the
+administrator-approved console UID as `service_uid`. The release manifest
+uses schema version 1. After reboot, the helper waits for this user before
+creating its socket or accepting actions, then validates the user's home.
 `KeepAlive` remains false.
 
-All artifacts are validated before the helper is stopped. The installer keeps
-the existing `launchd` deployment and `KeepAlive=false`; it does not migrate
-to SMAppService.
+All artifacts are validated before the helper is stopped. The installer uses
+`launchd` with `KeepAlive=false`.
 The daemon plist includes `AssociatedBundleIdentifiers` pointing to
 `dev.lennolium.swiftguard` as descriptive association metadata, not
 authentication. Ad-hoc signing has no Apple Team ID, so macOS UI attribution
 is not guaranteed; no fabricated TeamIdentifier or broader entitlement is added.
 App, helper and daemon plist replacements precede the final trust-pin commit.
-On a cross-artifact failure the installer attempts to stop the service and
-reports whether that stop was confirmed; no automatic rollback is claimed.
-Protected stages and the previous app remain available for explicit
-administrator recovery after a failed transaction. Successful transactions
-remove their exact payload and replacement stages, including the previous app,
-using descriptor-relative, no-follow traversal; they do not accumulate a
-recovery copy per update. Cleanup failure is reported separately from service
-registration and is not reported as full installation success.
+If installation fails across artifacts, the installer attempts to stop the
+service and reports whether it stopped. It does not roll back automatically;
+protected stages remain available for administrator recovery. Successful
+installation removes staged payloads and the replaced app bundle using
+descriptor-relative, no-follow traversal. Cleanup failure is reported
+separately from service registration.
 Reinstall a freshly built approved package after resolving the reported cause;
 do not delete or reset the journal or enrollment records.
 
 Native `install-driver --check` reports its compiled plan without touching
 installed paths, including the exact daemon dictionary also used by installation.
 The native fixture compares that dictionary with the canonical helper plist.
-Both installer paths select `ProcessType=Standard`; `Background` can throttle
-native signature checks past their cooperative budget. Changing the source or
-restarting an older installed daemon does not replace its plist: a newly built,
-explicitly approved package must be installed.
+Both installer paths set `ProcessType=Standard`. The native `--check` output
+uses the same daemon configuration as installation, and its fixture compares
+that configuration with the canonical helper plist. Install the PKG to apply it.
 `--fixture-native PATH` validates a bounded manifest fixture
 as a non-root user only. `--fixture-filesystem OP PATH` exercises runtime,
 private-stage or cleanup checks on isolated user-owned directories only.

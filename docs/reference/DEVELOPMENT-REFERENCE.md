@@ -172,11 +172,9 @@ the verified production bundle, never `Python main.py`. The private
 with the app's bundle identifier so macOS can use its name and icon.
 Bundle recognition also handles Nuitka reporting its bundled `Python` as
 `sys.executable`. Source and development-consent bundles retain the Python
-launcher. At app startup, migration validates an old `.login.plist` opt-in,
-disables the old job without killing a running app, then replaces its plist.
-The operation is asynchronous. Failed operations remain visible and never
-report a successful migration. Uninstallation unloads and removes both login
-labels and the system helper LaunchDaemon; it does not touch unrelated jobs.
+launcher. The app reads login startup state at launch and applies user changes
+asynchronously. Failures remain visible. Uninstallation removes swiftGuard's
+login item and system helper LaunchDaemon, but leaves unrelated jobs alone.
 
 Preference controls submit only edited fields to a shared `PreferenceWriter`.
 It coalesces edits for 500 ms and merges them into the latest authenticated
@@ -673,7 +671,6 @@ admission/request. Success remains DEBUG, but failures retain durations and
 the fixed failure phase at NOTICE priority. This permits post-failure diagnosis
 without a continuously running DEBUG stream. `login_frame` and `request_frame`
 identify frame failures; `health_session_lifetime` identifies session expiry.
-Do not treat absent DEBUG records as evidence that checks succeeded.
 
 An opt-in Rust diagnostic reads the protected installed app and its approved
 pin, then measures immutable-tree and native static signature checks three
@@ -690,37 +687,12 @@ cargo test --release --locked --lib \
   -- --ignored --nocapture
 ```
 
-In a local read-only comparison on 2026-12-11, normal task policy produced
-approximately 0.17s median native static validation singly (n=6) and 0.32s
-with three concurrent checks (n=18). Running the same diagnostic under
-`taskpolicy -b` between those normal-policy runs gave 0.70s (n=3) and 1.36s
-(n=9), respectively. This isolates a background task-policy effect, not the
-complete installed launchd/handshake path or battery consumption. A separate
-PID-selected diagnostic of the live app showed similarly short dynamic/static
-phases, but deliberately was not used for authentication. The installed PKG
-daemon still selected `Background` although the alternative installer selected
-`Standard`. The native package plan now shares and tests its actual daemon
-dictionary against the canonical plist. These observations identify a real
-configuration regression; they do not prove every historical timeout had the
-same cause. Warm caches and local load affect the measurements.
-
-The same installed bundle contained 4,471 regular files (130.95 MiB logical),
-including 113 Mach-O objects and 4,350 third-party notice/resource files
-(5.96 MiB). File count and native nested code both contribute to validation.
-Do not delete licenses, codecs, plugins or native dependencies based on size
-alone, or introduce hardlinks/symlinks that violate immutable-tree policy.
-Scheduling and redundant handshake work are addressed before changing that
-bundle layout.
-
 For installed validation, build and explicitly install the matching app/helper
-PKG, confirm the installed daemon plist selects `Standard`, then compare app
-starts and repeated non-destructive self-tests without a live DEBUG stream.
-Include at least 30 minutes of regular health polling to cross multiple
-nine-minute connection rotations. Check persisted failure phases alongside
-the app's completed/aborted round counts and latency tails. A failed native
-call, an eight-second verification expiry and a pre-LOGIN transport timeout
-must remain distinguishable. Successful soak runs increase confidence; they
-cannot prove that arbitrary future macOS stalls are impossible.
+PKG and confirm the installed daemon plist selects `Standard`. Run repeated
+non-destructive self-tests without a live DEBUG stream, then leave the app
+running for at least 30 minutes to cover multiple nine-minute health
+connection rotations. Compare app outcomes with helper failure phases and
+request timings.
 
 ### Helper soak, fuzz and self-test
 

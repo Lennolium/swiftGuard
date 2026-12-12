@@ -18,9 +18,9 @@ a promise that every attack will be detected or stopped.
 **Audience:** Mac users assessing the protection they can expect, administrators
 reviewing helper permissions, and developers maintaining the response pipeline.
 
-**Source version:** [version `1.0.0`, build `2026.40`](src/swiftguard/release-metadata.json).
-The descriptions below refer to the current source tree, not verification of
-an installed release.
+The [release metadata](src/swiftguard/release-metadata.json) identifies the
+source version and build described here. This document describes the source
+tree, not a particular installed package.
 
 The [application README](src/swiftguard/README.md) introduces setup and links to the detailed
 [build](docs/reference/BUILD-REFERENCE.md), [runtime](docs/reference/RUNTIME-REFERENCE.md) and
@@ -42,7 +42,7 @@ trust record and a matching installed app and helper.
 6. [Shredding and forced app closure](#6-shredding-and-forced-app-closure)
 7. [Storage, integrity and operational state](#7-storage-integrity-and-operational-state)
 8. [Development mode, testing and deployment](#8-development-mode-testing-and-deployment)
-9. [Operational decisions and remaining work](#9-operational-decisions-and-remaining-work)
+9. [Operational decisions and limits](#9-operational-decisions-and-limits)
 10. [Evidence and references](#10-evidence-and-references)
 
 For an installation decision, start with [first-run setup](#initial-setup-is-not-automatic-approval),
@@ -117,10 +117,9 @@ swiftGuard checks `fdesetup isactive` asynchronously with a three-second
 deadline and warns when the result is disabled or unverifiable. It does not
 enable FileVault, verify every attached volume or change encryption settings.
 
-The UI action called **Hibernate** currently requests `pmset sleepnow`. That is
-not a guarantee of disk-only hibernation, a cleared memory image or a locked
-encryption key. The actual macOS sleep behavior depends on the system. Neither
-Hibernate nor shutdown is guaranteed merely because it was requested.
+The **Hibernate** action requests `pmset sleepnow`. macOS determines the
+resulting sleep state. Neither Hibernate nor shutdown confirms that the
+requested power transition completed.
 
 ### Attacks and boundaries
 
@@ -723,7 +722,7 @@ does not authenticate its mutable Python program.
 
 1. The client checks the fixed socket path and root peer. For production it binds macOS dynamic-code, runtime and on-disk signature checks to the connected helper's kernel audit token and pinned identity. A matching filename, PID or release string alone is not enough. Before offering its challenge, the helper checks the app's kernel UID/GID and audit token, runtime flags, approved executable path and exact dynamic CDHash, then rechecks runtime flags. This admits a challenge only, not a session.
 2. The helper generates a fresh 32-byte challenge. The app uses a **software P-256 private key requested as sensitive and nonextractable** through Security.framework. The signature covers a protocol-specific domain, challenge, exact sequence and request payload bytes, using ECDSA/SHA-256. It is not a shared password, Secure Enclave attestation, a TLS handshake or encryption.
-3. The first signed command is `LOGIN`. Before enrollment or dispatch, the helper performs the full fresh peer verification, including the immutable installation tree, static certificate flags/entitlements and strict nested signatures. Unlike the previous handshake, this disk verification is not also run before the challenge. A pinned live process whose bundle is invalid or mutable can therefore reach the bounded envelope parser, but cannot obtain a session or enroll a key without passing full verification. On first enrollment the helper additionally requires a root-controlled, per-user administrator permit before persisting the **public** key. Subsequent logins require the enrolled key; interrupted or contradictory enrollment state is not silently repaired. Enrollment is not the same as the user's first-run device review.
+3. The first signed command is `LOGIN`. Before enrollment or dispatch, the helper performs fresh peer verification, including the immutable installation tree, static certificate flags and entitlements, and strict nested-signature checks. A pinned live process with an invalid or mutable bundle can reach the bounded envelope parser, but cannot obtain a session or enroll a key without passing full verification. First enrollment also requires a root-controlled, per-user administrator permit before the helper stores the **public** key. Later logins require the enrolled key; interrupted or contradictory enrollment state is not silently repaired. Enrollment is separate from the user's first-run device review.
 4. For subsequent requests the helper verifies the signed frame and sequence, rechecks native peer identity, enforces session restrictions and authorizes the command against the current policy. The app requires matching release version/build at login. Replies are validated for schema, request correlation and permitted outcomes; **they are not separately signed**. No direction is encrypted at the protocol layer. Local OS isolation remains essential.
 
 ### Replay protection and journal
@@ -744,10 +743,10 @@ in-memory ID set require additional space. Existing IDs are preserved.
 `LOGIN` and `STATUS` report
 capacity, usage, remaining slots and a warning at 10% remaining or when
 poisoned. Exhaustion blocks journaled actions. A write/flush failure poisons the
-journal; corruption can prevent startup. There is currently **no safe reset or rotation**. Never replace it with an
-empty, older or truncated journal. Monitor capacity and plan any future compatible migration
-that preserves every ID. See the helper README for the administrative
-inspection and backup procedure.
+journal; corruption can prevent startup. The journal has no reset or rotation
+operation. Monitor `journal.remaining`; journaled actions stop at capacity.
+Never truncate or replace the journal. See the helper README for its current
+limits.
 
 All requests carry an ID, and duplicates on the same connection are rejected
 using an in-memory set. `LOGIN`, `VERSION` and `STATUS` are read-only and do
@@ -1286,7 +1285,7 @@ can contain multiple failed operations.
 
 ### Release, installation and maintenance
 
-The [installation guide](INSTALL.md) lists macOS 26 or newer as supported; the installer also admits macOS 14 and 15, without a compatibility guarantee. Install while logged in as the intended user: administrator consent grants installation rights, not helper access to every account on the machine.
+The [installation guide](INSTALL.md) lists macOS 26 or newer as supported. The installer permits macOS 14 and newer, but earlier systems are unsupported. Install while logged in as the intended user: administrator consent grants installation rights, not helper access to every account on the machine.
 
 **Discovery is not installation.** A manual check or an enabled weekly check
 requests stable release metadata from the project's GitHub endpoint. Automatic
@@ -1303,7 +1302,7 @@ Three different signatures or pins matter. **Release verification** checks packa
 
 Updates preserve enrollment and the entire replay journal. An explicitly authorized **uninstall** is different: maintenance removes the system installation, including helper state. Personal data for the user is kept unless removal is explicitly selected. Reinstallation is not a way to rotate a live journal while claiming continuity. For administrator decisions use the [installation guide](INSTALL.md), [native installer](src/swiftguard/deployment/pkg/Install.swift), [maintenance implementation](src/swiftguard/deployment/Maintenance.swift), [app entitlements](src/swiftguard/deployment/app.entitlements), [runtime isolation](src/swiftguard/core/platform/production_runtime.py) and [artifact audit](src/swiftguard/scripts/release_audit.py).
 
-## 9. Operational decisions and remaining work
+## 9. Operational decisions and limits
 
 ### STRIDE-A: residual risk register
 
@@ -1344,23 +1343,6 @@ shredding before power keeps the machine active during the filesystem attempt.
 Neither option eliminates previously copied data. A failed or unknown result
 requires inspection, not automatic retry or blind quarantine removal.
 
-### Implemented, incomplete and unvalidated
-
-| Area | Current state | Remaining work or limitation |
-| --- | --- | --- |
-| Port-independent USB approval | Implemented using vendor/product and available serial. | Identifier spoofing remains possible; no-serial matching distinguishes models, not individual devices. |
-| Persistent pause | Implemented in authenticated preferences. | Pausing does not cancel an existing incident. |
-| Helper availability checks | Implemented every 60 seconds without overlapping probes. | Status is sampled; availability can change before dispatch. |
-| Sleep-inclusive incident timing | Implemented for the incident countdown and notification wait. | Actions cannot run during sleep; other timeout layers use their own clocks and callbacks. |
-| Shredding estimates and notification coordination | Implemented with the limits in sections 4 and 6. | Estimates are heuristics; bounded notification waiting does not guarantee delivery. |
-| First-run review | Implemented as paused setup with explicit completion and individual approvals. | Not a trusted installation counter against removal of all user-level evidence. |
-| Startup identity reconciliation | Implemented for USB, Bluetooth and WLAN, including resume and sensor reactivation. | Requires successful acquisition after launch; power intentionally uses a quiet initial reading. |
-| Packaged production-client authentication | Implemented for the approved, pinned installation and signed requests. | Requires a matched installation and deployment validation; the self-signed certificate does not establish an Apple-verified publisher. |
-| Replay-journal capacity | Bounded at 300,000 IDs. | No reset or rotation. Prior IDs remain; status and access checks consume no slots. |
-
-The limitations are not instructions to change settings or clear state. In
-particular, resetting the journal is not a remedy for capacity exhaustion.
-
 ### Deployment acceptance
 
 For an initial observation-only trial, select **Log only**, turn **shredding
@@ -1397,12 +1379,10 @@ run.
 
 ## 10. Evidence and references
 
-This paper distinguishes three evidence types: platform documentation for
-macOS security properties, source code for implemented behavior, and isolated
-regression tests for specific expected results. Source and tests do not establish
-the installed configuration, a detection-rate benchmark or independent security
-certification. The timing examples are explanatory arithmetic; the throughput
-used by the GUI is an assumption, not test data.
+This paper draws on macOS documentation, source code and regression tests.
+Tests cover specific behavior; they do not establish the installed configuration,
+detection rates or independent security certification. The GUI's shredding
+throughput is an estimate, not a measured drive speed.
 
 **Evidence and limits of this review:** the source links above identify the mechanisms; [Python tests](src/swiftguard/tests), [Rust tests](src/swiftguardhelper/tests) and inline Rust unit tests exercise specific contracts. In particular, see [hybrid USB](src/swiftguard/tests/core/protection/test_usb_hybrid.py), [request signing](src/swiftguard/tests/core/platform/test_helper_signing.py), [configuration integrity](src/swiftguard/tests/core/storage/test_integrity.py) and [installer fixtures](src/swiftguard/tests/scripts/test_build_pkg.py). The [CI definition](.github/workflows/ci.yml) and [explicit live-helper check](src/swiftguard/tests/integration/test_helper_live.py) distinguish isolated coverage from deployment validation. This paper is not a hardware detection-rate measurement, independent penetration test, proof of leak freedom, or verification of an installed release on either CPU architecture. Recheck the relevant authority and test when a release changes its defaults, limits, pins or failure semantics.
 
@@ -1455,12 +1435,7 @@ change as the source evolves.
 
 ### Maintaining this document
 
-Update the affected sections whenever app/helper behavior,
-security assumptions, protocol, limits or sequencing change. Resolve
-disagreements against the implementation and relevant tests, keeping planned
-features, submitted requests and verified outcomes distinct. Historical
-installation checks must retain their date and must not be presented as
-evidence of the currently running system.
-Refresh the response settings screenshot when the controls or their meaning change, using an
-isolated fixture without live monitoring or transport. Screenshots should
-clarify an operational choice rather than serve as evidence that an action ran.
+Keep behavior claims consistent with the implementation and related tests.
+Refresh the response settings screenshot when the controls or their meaning
+change. Use an isolated fixture; screenshots show the interface, not proof that
+an action ran.

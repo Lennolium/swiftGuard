@@ -75,10 +75,8 @@ the helper's ten-minute session limit. It closes after 75 idle seconds; failed
 exchanges are not automatically replayed. Action connections have separate
 authorization.
 The helper journal retains up to 300,000 IDs in the existing format
-(about 9.9 MB of file content). Existing IDs are preserved; an updated helper
-is required for the increased capacity. Access checks and status polling
-consume no new journal slots. Older helpers reject journals exceeding their
-former 32,768-record limit; never truncate the file for a downgrade.
+(about 9.9 MB of file content). Installation preserves existing IDs. Access
+checks and status polling consume no journal slots.
 Explicit shredding privacy checks emit `Helper privacy timing` DEBUG records
 for `connect` (peer verification, signing-session setup and login),
 `probe` (the complete helper request) and `total`, in monotonic milliseconds.
@@ -198,10 +196,9 @@ About provides **Show logs**, opening the actual app log directory in
 Finder rather than Console, and **Uninstall swiftGuard**. The nonblocking
 confirmation defaults to keeping personal data; the optional checkbox removes
 the current console user's settings, history, logs, caches and three owned
-Keychain items. Other users' data, exported backups and any files selected for
-shredding are never touched. Login startup is removed either way, including
-both the current `dev.lennolium.swiftguard` LaunchAgent and its older `.login`
-entry. The helper uses a system LaunchDaemon, not a user LaunchAgent. The protected
+Keychain items. Other users' data, exported backups and files selected for
+shredding are not touched. Uninstallation removes swiftGuard's login startup
+and system LaunchDaemon. The protected
 app, Applications link, daemon, helper, trust and persistent helper state
 (including its replay journal) are removed only during explicit uninstallation,
 not restart or upgrade.
@@ -261,13 +258,11 @@ shredding still permits the **distinct** power request; both results are recorde
 separately without target paths in history. Mutations use stable per-incident,
 per-command IDs and are never automatically replayed. A reconnect after a failed
 SHRED is solely for the separate power command. Log only skips the primary action
-but still permits explicitly selected shredding. Lock screen is no longer
-selectable. Existing saved Lock screen preferences migrate to Log only with a
-warning rather than silently enabling a power action. Historical incident rules
-are unchanged. New defaults select Hibernate.
+but still permits explicitly selected shredding. The response choices are
+Hibernate, Shutdown and Log only. New defaults select Hibernate.
 
-`HIBERNATE` retains the helper's actual `pmset sleepnow` semantics, not guaranteed
-disk-only hibernation. Filesystem work drops root credentials and is limited to
+`HIBERNATE` runs `pmset sleepnow`; macOS determines the resulting sleep state.
+Filesystem work drops root credentials and is limited to
 user-owned descendants of the verified home and eligible volumes. Root-only/other-user
 files remain unsupported. APFS/SSD overwriting does not guarantee erasure of
 snapshots, clones or backups. See the [helper README](../../src/swiftguardhelper/README.md).
@@ -299,15 +294,12 @@ hardware incidents. Arming/disarming refreshes it immediately.
 Responses offers **Close file-blocking apps** beneath **Shred selected files**, off by
 default and disabled while shredding is off. Its tooltip warns that other unsaved
 documents in those apps can be lost. Explicit consent is persisted in encrypted
-preferences and captured at incident start. With a supporting helper, verified
-same-user app holders receive SIGKILL, without a save prompt; system processes
+preferences and captured at incident start. Verified same-user app holders
+receive SIGKILL without a save prompt; system processes
 and swiftGuard are excluded. Enumeration/closure has a shared 1.5-second budget
 within the fixed 120-second worker limit, the same limit as normal
-shredding. The GUI allows 125 seconds for either reply. Older installed helpers
-may still cap forced workers at 20 seconds; updating the app alone does not
-replace the helper. Failures do not prevent attempting
-other targets or the separately selected power response. Older helpers cannot
-silently downgrade a force request; the shredding result reports unsupported.
+shredding. The GUI allows 125 seconds for either reply. Failures do not prevent
+attempting other targets or the separately selected power response.
 Ordinary simulations never send force or any other real action.
 
 Confirmed shredded targets are removed from the selection UI and encrypted
@@ -326,7 +318,6 @@ a per-target budget. Metadata scans are bounded and may report unavailable,
 including for unsupported or inaccessible selections. Reopen the shredding
 window to recalculate after files change. A blocked OS call cannot be
 interrupted, although the UI reports a stalled scan and remains responsive.
-Estimates are not guarantees.
 
 For live development, the fixed-rule helper permits user-owned selected files
 within the verified user's home and eligible mounted volumes under `/Volumes`,
@@ -355,8 +346,8 @@ user switching; it does not automatically authorize the newly active user.
 `private`, `usr`, `bin`, `sbin` or `dev` are excluded case-insensitively at
 every depth. Selecting a parent containing them fails preflight or is reported
 incomplete, not successfully shredded. Known system-volume devices are excluded.
-Eligible `/Volumes` roots are genuine direct local mounts, not a guarantee
-of physically removable hardware. Mounts refresh per filesystem request
+Eligible `/Volumes` roots are local mounts. The helper checks the mount and
+device identity, not whether the media is physically removable. Mounts refresh per filesystem request
 without a restart and are bound to device/filesystem identity in the worker;
 more than 32 eligible volume roots or failed required system checks fail closed.
 The helper's `--serve` production entry point requires the separately installed
@@ -365,10 +356,8 @@ Missing or invalid production trust refuses startup. Source development
 uses `--serve-development`, compiled only with the opt-in Cargo feature
 `development-service`. Default and production helper builds exclude that entry
 point. GUI `--dev` is source-build-only and is rejected by production apps;
-it is not a production authentication switch.
-Installing this new binary requires explicit administrative approval and
-preserving the replay journal. An older installed binary may still use its
-previous external policy until replaced.
+it is not a production authentication switch. Installing the development
+service requires administrator approval and preserves its replay journal.
 
 The production app also authenticates the helper **before sending LOGIN**.
 Its isolated build replaces `core/platform/_production_identity.py` with
