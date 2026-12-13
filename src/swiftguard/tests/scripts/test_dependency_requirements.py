@@ -260,9 +260,9 @@ class DependencyRequirementsTests(unittest.TestCase):
         self.assertIn("Refusing source compilation", result.stderr)
         self.assertNotIn("Unexpected Homebrew installation", result.stderr)
 
-    def test_release_syft_checksum_failure_never_executes(self) -> None:
+    def test_release_tools_checksum_failure_never_executes(self) -> None:
         """
-        Reject a modified download before extracting or running Syft.
+        Reject modified downloads before extracting or running tools.
 
         :return: None.
         :rtype: None
@@ -272,30 +272,57 @@ class DependencyRequirementsTests(unittest.TestCase):
             PROJECT_ROOT.parents[1]
             / ".github/scripts/install-release-tools.sh"
         )
-        with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [
-                    "bash",
-                    "-c",
-                    (
-                        'source "$1"; '
-                        'curl() { printf "modified archive" > "${@: -1}"; }; '
-                        'tar() { echo "Unexpected extraction" >&2; '
-                        "return 99; }; "
-                        "install_syft x86_64"
-                    ),
-                    "test",
-                    str(script),
-                ],
-                env=os.environ | {"RUNNER_TEMP": directory},
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("FAILED", result.stdout)
-        self.assertNotIn("Unexpected extraction", result.stderr)
+        for tool in ("syft", "trivy"):
+            for machine in ("arm64", "x86_64"):
+                with (
+                    self.subTest(tool=tool, machine=machine),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            (
+                                'source "$1"; '
+                                'curl() { printf "modified archive" '
+                                '> "${@: -1}"; }; '
+                                'tar() { echo "Unexpected extraction" >&2; '
+                                'return 99; }; "install_$2" "$3"'
+                            ),
+                            "test",
+                            str(script),
+                            tool,
+                            machine,
+                        ],
+                        env=os.environ | {"RUNNER_TEMP": directory},
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("FAILED", result.stdout)
+                    self.assertNotIn("Unexpected extraction", result.stderr)
+
+    def test_release_trivy_is_installed_for_both_architectures(self) -> None:
+        """
+        Keep SBOM tooling independent of ARM-only source analysis.
+
+        :return: None.
+        :rtype: None
+        """
+
+        repository = PROJECT_ROOT.parents[1]
+        workflow = (repository / ".github/workflows/release.yml").read_text()
+        self.assertIn(
+            'run: bash .github/scripts/install-release-tools.sh "$ARCH"',
+            workflow,
+        )
+        self.assertNotIn("brew install trivy", workflow)
+        script = (
+            repository / ".github/scripts/install-release-tools.sh"
+        ).read_text()
+        self.assertIn('    install_trivy "$1"\nfi\n', script)
 
     def test_release_gpg_is_offline_and_fingerprint_pinned(self) -> None:
         """
