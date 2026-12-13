@@ -14,6 +14,8 @@ __date__ = "2026-12-13"
 __status__ = "Development"
 
 # Imports.
+import subprocess
+import sys
 import threading
 import unittest
 from collections.abc import Callable
@@ -197,6 +199,33 @@ class AudioWorkerTests(unittest.TestCase):
         self.worker.stop()
         self.wait_for(lambda: len(self.core.output.writes) == 4)
         self.assertEqual(self.core.output.values, {"volume": 0.3, "mute": 1})
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS media backend")
+    def test_native_backend_is_selected_before_playback(self) -> None:
+        """
+        Override FFmpeg before any multimedia objects are constructed.
+
+        :return: None.
+        :rtype: None
+        """
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                (
+                    "import os; os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'; "
+                    "import core.platform.audio_routing; "
+                    "assert os.environ['QT_MEDIA_BACKEND'] == 'darwin'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_fallback_keeps_volume_when_not_requested(self) -> None:
         """
