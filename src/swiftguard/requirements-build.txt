@@ -1,5 +1,7 @@
 -r requirements.txt
 -r requirements-test.txt
+PySide6==6.12.1
+apsw-sqlite3mc==3.54.1.0
 Nuitka==4.4.2
 ordered-set>=4.1,<5
 zstandard>=0.25,<1
