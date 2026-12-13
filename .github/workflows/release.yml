@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           if test "$ARCH" = arm64; then
-            brew install trivy pmd gitleaks
+            brew install pmd gitleaks
           fi
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked

@@ -566,10 +566,11 @@ This is not a general recommendation to use 2.5.21 for arbitrary keys or
 network operations. Other versions are installed only after checking
 compatible Homebrew bottles for their dependency tree.
 Missing bottles fail early instead of compiling tools from source.
-Syft 1.57.2 is downloaded from its official GitHub release for each
-architecture and verified against a SHA-256 digest pinned in
+Syft 1.57.2 and Trivy 0.77.0 are downloaded from their official GitHub
+releases for each architecture and verified against SHA-256 digests pinned in
 `.github/scripts/install-release-tools.sh`. No tests, package analyses or
-signature checks are omitted.
+signature checks are omitted. Trivy is required on both architectures for
+SBOM generation and package scanning even when source analysis runs only on ARM.
 It creates `SHA256SUMS` for the final architecture-labelled PKG and the
 separate source files, plus an ASCII
 armored detached signature `SHA256SUMS.asc`, then verifies the signature.
