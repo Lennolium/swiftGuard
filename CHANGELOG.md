@@ -1,34 +1,44 @@
 # Changelog
 
-## Unreleased
+## [1.0.0] - 2026-12-13
 
-### Changed
+swiftGuard 1.0.0 is a complete redesign of the USB-only v0.0.2 application,
+with a new macOS interface and a separate privileged helper.
 
-- Use a Python/PySide6 interface and a Rust helper for privileged responses.
-- Package Apple Silicon and Intel builds as separate PKGs.
-- Support macOS 26 and newer; packages also permit installation on macOS 14 and newer.
-- Provide device, sensor, response and event views with light and dark appearances.
-- Authenticate the app and helper mutually, and verify installed code identities before privileged actions.
-- Group identical remembered devices and clear disconnected entries without removing approvals or dead-man switches.
+### What's new
 
-### Added
+- Redesigned menu-bar interface with dedicated device, sensor, response and
+  event views, plus light and dark appearances.
+- USB, Bluetooth, Wi-Fi and power monitoring with independent sensor settings.
+  Dead-man switches trigger an incident when an approved device or network disconnects.
+- Configurable incident countdowns, email notifications with optional webcam
+  photos, and Hibernate, Shutdown or Log only responses.
+- Optional shredding of selected files and folders, with an option to close
+  apps that block access to those files.
+- Touch ID or password authentication for defusal and protected controls.
+  Settings and event history are encrypted using keys backed by macOS Keychain.
+- A separate Rust helper for privileged responses, with mutual app/helper
+  authentication and administrator-approved installation identities.
 
-- Monitor Bluetooth, Wi-Fi and power alongside USB, with independent sensor settings.
-- Use dead-man switches for approved USB and Bluetooth devices or Wi-Fi networks.
-- Send optional incident emails with webcam photo attachments.
-- Shred selected files and folders through the helper, within its path and execution limits.
-- Require Touch ID or password authentication for defusal and selected settings actions.
-- Protect critical response settings and device approvals with authentication.
-- Encrypt settings and event history, with separate keys derived from the Keychain root.
-- Configure global hotkeys and countdown sounds.
-- Check for updates without downloading or installing them automatically.
-- Verify downloads with signed checksums and use native maintenance operations.
-- Document installation, accessibility and security limits.
+### Installation and upgrading
 
-### Fixed
+Apple Silicon and Intel builds are available as separate PKG installers.
+They replace the DMG distribution used by v0.0.2. Upgrading from v0.0.2
+requires fresh setup; its settings are not migrated.
 
-- Detect disconnected dead-man devices during the first scan after protection or sensor activation.
-- Report history initialization, write and recovery failures.
-- Keep countdown deadlines accurate despite floating-point rounding.
-- Start when macOS denies native fault-handler registration and log the missing crash-stack capture.
-- Render Wi-Fi names as plain text to prevent SSID markup injection.
+macOS 26 and newer is supported. The installer also permits macOS 14 and newer,
+but versions below 26 are unsupported.
+
+Follow the [installation guide](https://github.com/Lennolium/swiftGuard/blob/v1.0.0/INSTALL.md)
+for guided installation or manual download verification. The packages contain
+self-signed app and helper binaries; they are not Apple Developer ID signed or
+notarized. Release downloads include GPG-signed checksums.
+
+### Security limits
+
+Device identifiers can be spoofed, and file overwriting cannot ensure secure
+erasure on SSDs, APFS snapshots or backups. Keep FileVault enabled and maintain
+backups. The [security whitepaper](https://github.com/Lennolium/swiftGuard/blob/v1.0.0/WHITEPAPER.md)
+describes the threat model and response limits.
+
+[Full changelog](https://github.com/Lennolium/swiftGuard/compare/v0.0.2...v1.0.0)
