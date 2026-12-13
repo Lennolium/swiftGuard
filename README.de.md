@@ -144,11 +144,17 @@ Weitere Detailansichten der Oberfläche findest du in der [Screenshot-Galerie](d
 
 ## Installation
 
-**Geführte Installation:** Speichere [`install.sh`](install.sh) im Downloads-Ordner,
-prüfe das Skript und führe `bash ~/Downloads/install.sh` im Terminal ohne `sudo`
-aus. Es wählt das passende Paket, prüft den Download und führt dich durch die
-Installation. Voraussetzungen und die Prüfung des Signierschlüssels stehen in
-der [Skriptanleitung](INSTALL.md#guided-download-script).
+**Geführte Installation:** Kopiere diesen Befehl ins macOS-Terminal.
+Er lädt [`install.sh`](install.sh) herunter und führt es aus. Das Skript
+wählt das passende Paket, prüft den Download und fragt vor dem Öffnen des
+Installationsprogramms nach.
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Lennolium/swiftGuard/main/install.sh)"
+```
+
+Prüfe das [Skript](install.sh), bevor du den Befehl ausführst. Voraussetzungen und
+die Prüfung des Signierschlüssels stehen in der [Skriptanleitung](INSTALL.md#guided-download-script).
 
 Für den manuellen Download und die Prüfung:
 
