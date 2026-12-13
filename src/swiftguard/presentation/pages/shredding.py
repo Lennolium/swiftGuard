@@ -579,7 +579,7 @@ class EstimateService(QObject):
         :rtype: None
         """
 
-        if paths == self.paths:
+        if self.closed.is_set() or paths == self.paths:
             return
         self.paths = paths
         self.results = {}
@@ -629,6 +629,8 @@ class EstimateService(QObject):
         :rtype: None
         """
 
+        if self.closed.is_set():
+            return
         self.results = {}
         self.generation += 1
         if not self.enabled:
@@ -645,6 +647,8 @@ class EstimateService(QObject):
         :rtype: None
         """
 
+        if self.closed.is_set():
+            return
         self.results = dict.fromkeys(self.paths)
         self.changed.emit()
 
@@ -662,6 +666,8 @@ class EstimateService(QObject):
         :rtype: None
         """
 
+        if self.closed.is_set():
+            return
         self.timeout.stop()
         self.running = False
         if generation == self.generation:
@@ -669,6 +675,18 @@ class EstimateService(QObject):
             self.changed.emit()
         elif self.paths:
             self._start()
+
+    def stop(self) -> None:
+        """
+        Retire callbacks before the window starts destroying widgets.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.closed.set()
+        self.timeout.stop()
+        self.generation += 1
 
 
 def estimate_text(value: Estimate | None) -> str:
