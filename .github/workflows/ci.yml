@@ -94,7 +94,7 @@ jobs:
         working-directory: src/swiftguard
         timeout-minutes: 25
         run: |
-          python -B -m coverage run -m unittest discover -s tests -t . -v -b
+          python -B -m coverage run -m scripts.run_tests discover -s tests -t . -v -b
           python -B -m coverage report
           python -B -m coverage json
       - name: Set up Rust coverage tools

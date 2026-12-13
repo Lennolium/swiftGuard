@@ -447,6 +447,8 @@ failed tests or failed report generation abort the build. Coverage shows which
 code ran, not whether it is secure. A combined ARM/Intel build runs both suites
 once on ARM; a standalone build runs them on its target architecture.
 Python tests run offscreen with live-helper integration explicitly disabled.
+CI and release builds print each Python test name. A test lasting more than
+60 seconds emits thread tracebacks every minute, including during cleanup.
 English UI assertions select English explicitly, independent of the host's
 system language. The test-only Qt handler suppresses exactly the offscreen
 plugin's unsupported `raise()` and `propagateSizeHints()` warnings; all other
@@ -542,6 +544,11 @@ does not guarantee removal of its collected native dependencies.
 It rejects the plugin, bare QtPdf library or QtPdf framework in the
 bundle; verify this against each newly built artifact. The other image,
 multimedia and TLS plugins are retained.
+Countdown audio selects the bundled native macOS (`darwin`) multimedia
+backend before media objects are constructed. FFmpeg renderer teardown
+can deadlock PySide's Python GIL against Qt's QObject mutex during UI
+updates or shutdown; the native backend preserves device routing without
+that renderer path.
 
 The standard release build requires GPG and the private signing key matching
 the default fingerprint configured in `scripts/build_production.py`.
