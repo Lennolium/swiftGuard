@@ -18,6 +18,7 @@ __status__ = "Development"
 # Imports.
 import atexit
 import logging
+import os
 import queue
 import sys
 import threading
@@ -32,6 +33,10 @@ from PySide6.QtMultimedia import (
 
 from core.platform.audio_volume import VolumeOverride
 from core.platform.core_audio import CoreAudio
+
+if sys.platform == "darwin":
+    # FFmpeg teardown can invert the Qt QObject mutex and Python GIL.
+    os.environ["QT_MEDIA_BACKEND"] = "darwin"
 
 LOGGER = logging.getLogger(__name__)
 _SOUND = "/System/Library/Sounds/Submarine.aiff"
