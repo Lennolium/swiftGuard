@@ -1760,6 +1760,8 @@ class SwiftGuardWindow(Box):
         :rtype: None
         """
 
+        if getattr(self, "_resources_closed", False):
+            return
         for launcher in self.launchers():
             self.clear_stale_hover(launcher)
         for key, control in self.open_buttons.items():
@@ -2722,6 +2724,7 @@ class SwiftGuardWindow(Box):
             prompt.deleteLater()
         failures: list[Exception] = []
         operations = [
+            self.shred_estimates.stop,
             self.preferences.stop,
             lambda: self.session.close(save_preferences),
             self.autostart_controller.stop,

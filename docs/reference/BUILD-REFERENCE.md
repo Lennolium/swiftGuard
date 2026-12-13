@@ -449,6 +449,8 @@ once on ARM; a standalone build runs them on its target architecture.
 Python tests run offscreen with live-helper integration explicitly disabled.
 CI and release builds print each Python test name. A test lasting more than
 60 seconds emits thread tracebacks every minute, including during cleanup.
+On macOS an independent watchdog also samples native thread stacks, so
+Qt mutex waits remain diagnosable even when the Python GIL is blocked.
 English UI assertions select English explicitly, independent of the host's
 system language. The test-only Qt handler suppresses exactly the offscreen
 plugin's unsupported `raise()` and `propagateSizeHints()` warnings; all other
