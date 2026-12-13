@@ -447,6 +447,8 @@ failed tests or failed report generation abort the build. Coverage shows which
 code ran, not whether it is secure. A combined ARM/Intel build runs both suites
 once on ARM; a standalone build runs them on its target architecture.
 Python tests run offscreen with live-helper integration explicitly disabled.
+CI and release builds print each Python test name. A test lasting more than
+60 seconds emits thread tracebacks every minute, including during cleanup.
 English UI assertions select English explicitly, independent of the host's
 system language. The test-only Qt handler suppresses exactly the offscreen
 plugin's unsupported `raise()` and `propagateSizeHints()` warnings; all other

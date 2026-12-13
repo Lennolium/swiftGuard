@@ -723,7 +723,7 @@ class ProductionBuildTests(unittest.TestCase):
                             and self.failing_suite == "cargo"
                         )
                         or (
-                            "unittest" in command
+                            "scripts.run_tests" in command
                             and self.failing_suite == "unittest"
                         )
                         or (
@@ -938,7 +938,7 @@ class ProductionBuildTests(unittest.TestCase):
                         )
                         self.assertTrue(stream)
                         self.checks.append((self.build_machine, command))
-                    elif "unittest" in command:
+                    elif "scripts.run_tests" in command:
                         self.assertEqual(cwd, self.fixture_root)
                         self.assertEqual(
                             command,
@@ -949,13 +949,13 @@ class ProductionBuildTests(unittest.TestCase):
                                 "coverage",
                                 "run",
                                 "-m",
-                                "unittest",
+                                "scripts.run_tests",
                                 "discover",
                                 "-s",
                                 "tests",
                                 "-t",
                                 ".",
-                                "-q",
+                                "-v",
                                 "-b",
                             ],
                         )
