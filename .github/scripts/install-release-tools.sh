@@ -78,6 +78,35 @@ install_syft() {
     rmdir "$directory"
 }
 
+install_trivy() {
+    local machine checksum directory archive
+    case "$1" in
+        arm64)
+            machine=ARM64
+            checksum=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+            ;;
+        x86_64)
+            machine=64bit
+            checksum=80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+            ;;
+        *) echo "Unsupported release architecture: $1" >&2; return 1 ;;
+    esac
+    directory="$(mktemp -d "$RUNNER_TEMP/swiftguard-trivy.XXXXXX")"
+    archive="$directory/trivy.tar.gz"
+    echo "Downloading and verifying official Trivy 0.77.0 ($machine)"
+    curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 \
+        "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-$machine.tar.gz" \
+        -o "$archive"
+    printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
+    tar -xzf "$archive" -C "$directory" trivy
+    mkdir -p "$RUNNER_TEMP/swiftguard-tools"
+    install -m 755 "$directory/trivy" "$RUNNER_TEMP/swiftguard-tools/trivy"
+    "$RUNNER_TEMP/swiftguard-tools/trivy" --version
+    printf '%s\n' "$RUNNER_TEMP/swiftguard-tools" >> "$GITHUB_PATH"
+    rm "$archive" "$directory/trivy"
+    rmdir "$directory"
+}
+
 if test "${BASH_SOURCE[0]}" = "$0"; then
     case "${1:-}" in
         arm64|x86_64) ;;
@@ -85,4 +114,5 @@ if test "${BASH_SOURCE[0]}" = "$0"; then
     esac
     install_gpg "$1"
     install_syft "$1"
+    install_trivy "$1"
 fi
