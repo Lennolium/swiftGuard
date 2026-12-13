@@ -15,7 +15,12 @@ __date__ = "2026-12-13"
 __status__ = "Development"
 
 import ast
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from pip._vendor.packaging.requirements import Requirement
 
@@ -161,3 +166,159 @@ class DependencyRequirementsTests(unittest.TestCase):
         )
         self.assertIn("PySide6==6.12.1", lines)
         self.assertIn("apsw-sqlite3mc==3.54.1.0", lines)
+
+    def test_release_gpg_reuse_requires_current_version(self) -> None:
+        """
+        Reject outdated GnuPG before reusing the runner installation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = (
+            PROJECT_ROOT.parents[1]
+            / ".github/scripts/install-release-tools.sh"
+        )
+        for version, expected in (
+            ("2.5.20", 1),
+            ("2.5.21", 0),
+            ("2.5.22", 1),
+            ("2.5.23", 1),
+            ("2.5.24", 0),
+            ("2.5.25", 0),
+        ):
+            with self.subTest(version=version):
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        (
+                            'source "$1"; fixture_version="$2"; '
+                            'gpg() { printf "gpg (GnuPG) %s\\n" '
+                            '"$fixture_version"; }; '
+                            "check_gpg"
+                        ),
+                        "test",
+                        str(script),
+                        version,
+                    ],
+                    env=os.environ
+                    | {
+                        "PATH": os.pathsep.join(
+                            (
+                                str(Path(sys.executable).parent),
+                                os.environ["PATH"],
+                            )
+                        )
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_release_gpg_missing_bottles_never_installs(self) -> None:
+        """
+        Reject installation when a dependency lacks prebuilt packages.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = (
+            PROJECT_ROOT.parents[1]
+            / ".github/scripts/install-release-tools.sh"
+        )
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                (
+                    'source "$1"; '
+                    "check_gpg() { return 1; }; "
+                    'sw_vers() { printf "15.8\\n"; }; '
+                    "brew() { "
+                    'case "$1" in '
+                    'deps) printf "libgcrypt\\n";; '
+                    "info) printf '%s' "
+                    '\'{"formulae":[{"name":"libgcrypt","bottle":{}}]}\';; '
+                    '*) echo "Unexpected Homebrew installation" >&2; '
+                    "return 99;; esac; }; install_gpg x86_64"
+                ),
+                "test",
+                str(script),
+            ],
+            env=os.environ
+            | {"PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Refusing source compilation", result.stderr)
+        self.assertNotIn("Unexpected Homebrew installation", result.stderr)
+
+    def test_release_syft_checksum_failure_never_executes(self) -> None:
+        """
+        Reject a modified download before extracting or running Syft.
+
+        :return: None.
+        :rtype: None
+        """
+
+        script = (
+            PROJECT_ROOT.parents[1]
+            / ".github/scripts/install-release-tools.sh"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    (
+                        'source "$1"; '
+                        'curl() { printf "modified archive" > "${@: -1}"; }; '
+                        'tar() { echo "Unexpected extraction" >&2; '
+                        "return 99; }; "
+                        "install_syft x86_64"
+                    ),
+                    "test",
+                    str(script),
+                ],
+                env=os.environ | {"RUNNER_TEMP": directory},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAILED", result.stdout)
+        self.assertNotIn("Unexpected extraction", result.stderr)
+
+    def test_release_gpg_is_offline_and_fingerprint_pinned(self) -> None:
+        """
+        Constrain both signing jobs to the configured release identity.
+
+        :return: None.
+        :rtype: None
+        """
+
+        workflow = (
+            PROJECT_ROOT.parents[1] / ".github/workflows/release.yml"
+        ).read_text()
+        for setting in (
+            "disable-dirmngr",
+            "no-auto-key-retrieve",
+            "no-auto-key-import",
+            "auto-key-locate clear",
+            "disable-scdaemon",
+        ):
+            self.assertEqual(workflow.count(setting), 2, setting)
+        self.assertEqual(
+            workflow.count(
+                'if ($10!="F452A2521A91043CA02D4C065BE3C31EF9DFCEA7")'
+            ),
+            2,
+        )
