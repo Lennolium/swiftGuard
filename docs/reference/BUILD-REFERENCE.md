@@ -544,6 +544,11 @@ does not guarantee removal of its collected native dependencies.
 It rejects the plugin, bare QtPdf library or QtPdf framework in the
 bundle; verify this against each newly built artifact. The other image,
 multimedia and TLS plugins are retained.
+Countdown audio selects the bundled native macOS (`darwin`) multimedia
+backend before media objects are constructed. FFmpeg renderer teardown
+can deadlock PySide's Python GIL against Qt's QObject mutex during UI
+updates or shutdown; the native backend preserves device routing without
+that renderer path.
 
 The standard release build requires GPG and the private signing key matching
 the default fingerprint configured in `scripts/build_production.py`.
