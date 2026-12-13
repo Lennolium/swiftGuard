@@ -24,7 +24,14 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSignalBlocker, Qt
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QPoint,
+    QPointF,
+    QSignalBlocker,
+    Qt,
+)
 from PySide6.QtGui import (
     QContextMenuEvent,
     QFocusEvent,
@@ -118,9 +125,23 @@ class PreferenceInterfaceTests(unittest.TestCase):
             configuration_store=self.store,
             theme=theme,
         )
-        self.addCleanup(window.deleteLater)
-        self.addCleanup(window.close)
+        self.addCleanup(self.dispose_window, window)
         return window
+
+    def dispose_window(self, window: SwiftGuardWindow) -> None:
+        """
+        Finish Qt deletion before the next fixture constructs widgets.
+
+        :param window: Window owned by the completed test.
+        :type window: SwiftGuardWindow
+        :return: None.
+        :rtype: None
+        """
+
+        window.close()
+        window.deleteLater()
+        self.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def test_sensor_deactivation_waits_for_matching_authentication(
         self,

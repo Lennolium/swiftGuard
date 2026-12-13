@@ -26,7 +26,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from core.protection.shred_estimate import Estimate, scan
@@ -66,6 +66,32 @@ class ShredEstimateServiceTests(unittest.TestCase):
         parent.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertTrue(closed.is_set())
+
+    def test_stopped_service_rejects_results_and_new_scans(self) -> None:
+        """
+        Retire estimate callbacks before Qt destroys child widgets.
+
+        :return: None.
+        :rtype: None
+        """
+
+        parent = QObject()
+        service = EstimateService(parent)
+        service.paths = ("/fixture",)
+        service.running = True
+        generation = service.generation
+        changed = QSignalSpy(service.changed)
+        with patch.object(service, "_start") as start:
+            service.stop()
+            service._receive(generation, {"/fixture": Estimate(3, 12, 1)})
+            service.refresh()
+            service.select(("/other",))
+            service._timeout()
+        self.assertTrue(service.closed.is_set())
+        self.assertFalse(service.timeout.isActive())
+        self.assertEqual(service.results, {})
+        start.assert_not_called()
+        self.assertEqual(changed.count(), 0)
 
     def test_scans_and_refreshes_private_fixture(self) -> None:
         """
