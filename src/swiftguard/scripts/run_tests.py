@@ -49,7 +49,7 @@ def native_watchdog(pid: int) -> None:
                 f"Native thread stacks for stalled test: {active}",
                 file=sys.stderr,
             )
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603  # noqa: S603 -- Fixed macOS tool; numeric PID, no shell.
                 ["/usr/bin/sample", str(pid), "1", "-file", "/dev/stderr"],
                 timeout=15,
                 check=False,
@@ -78,7 +78,7 @@ class DiagnosticResult(unittest.TextTestResult):
 
         super().startTestRun()
         if sys.platform == "darwin":
-            self._native = subprocess.Popen(
+            self._native = subprocess.Popen(  # nosec B603  # noqa: S603 -- Own interpreter and script; no shell.
                 [
                     sys.executable,
                     "-B",
@@ -99,7 +99,8 @@ class DiagnosticResult(unittest.TextTestResult):
         """
 
         if self._native is not None:
-            assert self._native.stdin is not None
+            if self._native.stdin is None:
+                raise RuntimeError("Native test watchdog input unavailable")
             self._native.stdin.close()
             try:
                 self._native.wait(timeout=20)
@@ -123,7 +124,8 @@ class DiagnosticResult(unittest.TextTestResult):
 
         super().startTest(test)
         if self._native is not None:
-            assert self._native.stdin is not None
+            if self._native.stdin is None:
+                raise RuntimeError("Native test watchdog input unavailable")
             self._native.stdin.write((test.id() + "\n").encode("utf-8"))
         faulthandler.dump_traceback_later(60, repeat=True, file=2)
 
@@ -138,7 +140,8 @@ class DiagnosticResult(unittest.TextTestResult):
 
         faulthandler.cancel_dump_traceback_later()
         if self._native is not None:
-            assert self._native.stdin is not None
+            if self._native.stdin is None:
+                raise RuntimeError("Native test watchdog input unavailable")
             self._native.stdin.write(b"\n")
         super().stopTest(test)
 
