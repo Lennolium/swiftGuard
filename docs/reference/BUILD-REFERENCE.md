@@ -515,6 +515,8 @@ configuration strings actually embedded in the architecture's libraries.
 The builder rejects missing downloads, hash mismatches, unexpected Qt/PySide
 versions and unexpected FFmpeg payloads. Version updates require review
 and new source hashes.
+`requirements-build.txt` pins PySide6 and APSW to these source-covered
+versions so a new wheel release cannot silently change the packaged runtime.
 
 The release workflow verifies each architecture's signed package and source
 checksums, requires identical common source archives, and combines them with

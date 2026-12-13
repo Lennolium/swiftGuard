@@ -147,3 +147,17 @@ class DependencyRequirementsTests(unittest.TestCase):
         self.assertNotIn("8.0", build_coverage.specifier)
         self.assertTrue(any(line.startswith("mypy") for line in dev))
         self.assertFalse(any(line.startswith("mypy") for line in build))
+
+    def test_release_runtime_versions_match_source_inventory(self) -> None:
+        """
+        Pin native packages to the versions covered by source archives.
+
+        :return: None.
+        :rtype: None
+        """
+
+        lines = (
+            (PROJECT_ROOT / "requirements-build.txt").read_text().splitlines()
+        )
+        self.assertIn("PySide6==6.12.1", lines)
+        self.assertIn("apsw-sqlite3mc==3.54.1.0", lines)
