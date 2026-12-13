@@ -138,11 +138,16 @@ Explore more interface details in the [screenshot gallery](docs/SCREENSHOTS.md).
 
 ## Installation
 
-**Guided installation:** Save [`install.sh`](install.sh) to Downloads,
-then run `bash ~/Downloads/install.sh` in the macOS Terminal.
-It selects the right package, verifies the download and guides you through
-installation. See the [script guide](INSTALL.md#guided-download-script) for
-requirements and signing-key verification.
+**Guided installation:** Copy this command into the macOS Terminal.
+It downloads and runs [`install.sh`](install.sh), which selects the
+right package, verifies the download and asks before opening Installer.
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Lennolium/swiftGuard/main/install.sh)"
+```
+
+Review the [script](install.sh) before running the command. Requirements and
+signing-key verification are in the [script guide](INSTALL.md#guided-download-script).
 
 To download and verify manually:
 
