@@ -554,6 +554,20 @@ that renderer path.
 
 The standard release build requires GPG and the private signing key matching
 the default fingerprint configured in `scripts/build_production.py`.
+The release workflow reuses GnuPG 2.5.24 or newer on the runner. The runner's
+2.5.21 is also accepted specifically for our isolated, fingerprint-pinned
+key import and detached signing/verification. Both signing jobs disable
+Dirmngr, automatic key retrieval/import and smartcards. The known fixes
+after 2.5.21 affecting DNS/LDAP, X.509 debug, smartcards, TOFU and designated
+revocation imports do not justify enabling those paths on that version.
+This is not a general recommendation to use 2.5.21 for arbitrary keys or
+network operations. Other versions are installed only after checking
+compatible Homebrew bottles for their dependency tree.
+Missing bottles fail early instead of compiling tools from source.
+Syft 1.57.2 is downloaded from its official GitHub release for each
+architecture and verified against a SHA-256 digest pinned in
+`.github/scripts/install-release-tools.sh`. No tests, package analyses or
+signature checks are omitted.
 It creates `SHA256SUMS` for the final architecture-labelled PKG and the
 separate source files, plus an ASCII
 armored detached signature `SHA256SUMS.asc`, then verifies the signature.

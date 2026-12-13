@@ -64,13 +64,18 @@ jobs:
         with:
           python-version: "3.15"
           allow-prereleases: true
+      - name: Prepare verified prebuilt release tools
+        shell: bash
+        timeout-minutes: 10
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: bash .github/scripts/install-release-tools.sh "$ARCH"
       - name: Install build dependencies
         shell: bash
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          brew install gnupg syft
           if test "$ARCH" = arm64; then
             brew install trivy pmd gitleaks
           fi
@@ -111,7 +116,8 @@ jobs:
           mkdir "$GNUPGHOME"
           printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/gpg-private.asc"
           printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
-          printf 'batch\npinentry-mode loopback\npassphrase-file %s\n' "$RUNNER_TEMP/gpg-passphrase" > "$GNUPGHOME/gpg.conf"
+          printf 'batch\npinentry-mode loopback\npassphrase-file %s\ndisable-dirmngr\nno-auto-key-retrieve\nno-auto-key-import\nauto-key-locate clear\n' "$RUNNER_TEMP/gpg-passphrase" > "$GNUPGHOME/gpg.conf"
+          printf 'disable-scdaemon\n' > "$GNUPGHOME/gpg-agent.conf"
           gpg --import "$RUNNER_TEMP/gpg-private.asc"
           gpg --with-colons --list-keys | awk -F: '$1=="pub" {n++; need=1; next} $1=="fpr" && need {if ($10!="F452A2521A91043CA02D4C065BE3C31EF9DFCEA7") exit 1; need=0} END {if (n!=1 || need) exit 1}'
           gpg --list-secret-keys F452A2521A91043CA02D4C065BE3C31EF9DFCEA7
@@ -192,7 +198,11 @@ jobs:
           pattern: package-*
           path: ${{ runner.temp }}/packages
       - name: Install GnuPG
-        run: brew install gnupg
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          source .github/scripts/install-release-tools.sh
+          install_gpg arm64
       - name: Verify packages and sign combined checksums
         shell: bash
         env:
@@ -205,7 +215,8 @@ jobs:
           mkdir "$GNUPGHOME" "$RUNNER_TEMP/release"
           printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/gpg-private.asc"
           printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
-          printf 'batch\npinentry-mode loopback\npassphrase-file %s\n' "$RUNNER_TEMP/gpg-passphrase" > "$GNUPGHOME/gpg.conf"
+          printf 'batch\npinentry-mode loopback\npassphrase-file %s\ndisable-dirmngr\nno-auto-key-retrieve\nno-auto-key-import\nauto-key-locate clear\n' "$RUNNER_TEMP/gpg-passphrase" > "$GNUPGHOME/gpg.conf"
+          printf 'disable-scdaemon\n' > "$GNUPGHOME/gpg-agent.conf"
           gpg --import "$RUNNER_TEMP/gpg-private.asc"
           gpg --with-colons --list-keys | awk -F: '$1=="pub" {n++; need=1; next} $1=="fpr" && need {if ($10!="F452A2521A91043CA02D4C065BE3C31EF9DFCEA7") exit 1; need=0} END {if (n!=1 || need) exit 1}'
           gpg --list-secret-keys F452A2521A91043CA02D4C065BE3C31EF9DFCEA7
