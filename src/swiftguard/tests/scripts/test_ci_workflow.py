@@ -88,6 +88,62 @@ class CIWorkflowTests(unittest.TestCase):
     Keep event selection, matrix checks and badge artifacts aligned.
     """
 
+    def test_release_and_badge_writes_are_serialized(self) -> None:
+        """
+        Keep badge merges inside the shared release workflow boundary.
+
+        :return: None.
+        :rtype: None
+        """
+
+        badges = (ROOT / ".github/workflows/badges.yml").read_text()
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        for workflow in (badges, release):
+            concurrency = workflow.split("\nconcurrency:\n", 1)[1].split(
+                "\njobs:\n", 1
+            )[0]
+            self.assertIn("group: swiftguard-main-writes", concurrency)
+            self.assertIn("queue: max", concurrency)
+            self.assertIn("cancel-in-progress: false", concurrency)
+        self.assertNotIn("--auto", badges)
+        self.assertLess(
+            badges.index('gh pr checks "$pr_url" --watch'),
+            badges.index('gh pr merge "$pr_url"'),
+        )
+        self.assertIn(
+            'test "$(gh pr view "$pr_url" --json state --jq .state)" = MERGED',
+            badges,
+        )
+
+    def test_release_pins_source_after_entering_shared_queue(self) -> None:
+        """
+        Build, assemble and tag the same selected main revision.
+
+        :return: None.
+        :rtype: None
+        """
+
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        source, rest = release.split("\n  build:\n", 1)
+        build, draft = rest.split("\n  draft:\n", 1)
+        self.assertIn("ref: main", source)
+        self.assertIn('echo "sha=$(git rev-parse HEAD)"', source)
+        self.assertIn("needs: source", build)
+        self.assertIn("needs: [source, build]", draft)
+        for job in (build, draft):
+            self.assertIn("ref: ${{ needs.source.outputs.sha }}", job)
+            self.assertIn("RELEASE_SHA: ${{ needs.source.outputs.sha }}", job)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$RELEASE_SHA"', build)
+        self.assertNotIn("$GITHUB_SHA", release)
+        self.assertEqual(
+            draft.count(
+                'test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" '
+                '--jq .object.sha)" = "$RELEASE_SHA"'
+            ),
+            2,
+        )
+        self.assertIn('-f object="$RELEASE_SHA" -f type=commit', draft)
+
     def test_event_selection(self) -> None:
         """
         Exercise actual job conditions for every supported trigger.

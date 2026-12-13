@@ -589,6 +589,16 @@ SBOM and inspection reports remain local. The build does not generate
 `AUDIT-SHA256SUMS` or its signature. The release publishes both PKGs,
 `swiftGuard-third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
 
+Release and badge-snapshot workflows share the `swiftguard-main-writes`
+concurrency group with `queue: max`. Badge updates wait for their PR checks
+and merge synchronously while holding that workflow slot; they never leave
+an asynchronous auto-merge behind. After entering the shared queue, a release
+selects the current `main` commit once and pins both builds, release notes and
+tag creation to it. The final checks still reject any subsequent change to
+`main`, including manual merges. Do not manually merge other PRs during a
+release. Queued runs do not occupy runners; GitHub permits up to 100 pending
+runs in this group.
+
 An untrusted checksum alone does not establish provenance; GPG does not provide
 Apple notarization or Gatekeeper approval.
 
