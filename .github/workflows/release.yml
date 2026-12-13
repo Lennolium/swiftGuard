@@ -70,7 +70,10 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          brew install gnupg trivy pmd gitleaks syft
+          brew install gnupg syft
+          if test "$ARCH" = arm64; then
+            brew install trivy pmd gitleaks
+          fi
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked
           python -m venv src/swiftguard/.venv-python315
