@@ -12,13 +12,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.version }}
+  group: swiftguard-main-writes
+  queue: max
   cancel-in-progress: false
 
 jobs:
+  source:
+    name: Select release source after queued writes
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Check out current main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Pin release commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and verify (${{ matrix.arch }})
     if: github.ref == 'refs/heads/main'
+    needs: source
     environment: release
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
@@ -34,6 +52,7 @@ jobs:
             flag: --intel
     env:
       VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ needs.source.outputs.sha }}
       LLVM_COV: ""
       LLVM_PROFDATA: ""
       PYTHONFAULTHANDLER: "1"
@@ -46,6 +65,7 @@ jobs:
       - name: Check out source and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Validate release version and notes
@@ -57,6 +77,7 @@ jobs:
             test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$(git rev-parse HEAD)"
           fi
           test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           python3 -c 'import json, os; assert json.load(open("src/swiftguard/release-metadata.json"))["version"] == os.environ["VERSION"]'
           grep -Fq "## [$VERSION] - " CHANGELOG.md
       - name: Set up Python 3.15
@@ -176,7 +197,7 @@ jobs:
 
   draft:
     name: Verify packages and create draft
-    needs: build
+    needs: [source, build]
     environment: release
     runs-on: macos-15
     timeout-minutes: 20
@@ -184,12 +205,14 @@ jobs:
       contents: write
     env:
       VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ needs.source.outputs.sha }}
     steps:
       - name: Set isolated signing path
         run: echo "GNUPGHOME=$RUNNER_TEMP/swiftguard-gnupg" >> "$GITHUB_ENV"
       - name: Check out release notes
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Download signed packages
@@ -253,21 +276,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
           tag="v$VERSION"
           remote_tag="$(git ls-remote --refs --tags origin "refs/tags/$tag")"
           if test -n "$remote_tag"; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
-            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$RELEASE_SHA"
           else
             if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
               echo "A conflicting local release tag exists" >&2
               exit 1
             fi
-            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$tag" -f message="Release swiftGuard $VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)"
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$tag" -f message="Release swiftGuard $VERSION" -f object="$RELEASE_SHA" -f type=commit --jq .sha)"
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$tag_sha" >/dev/null
           fi
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
           gh release create "v$VERSION" \
             "$RUNNER_TEMP/release/swiftGuard-arm64.pkg" \
             "$RUNNER_TEMP/release/swiftGuard-x86_64.pkg" \

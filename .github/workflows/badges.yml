@@ -9,7 +9,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: badge-snapshots
+  group: swiftguard-main-writes
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -19,7 +20,7 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: write
@@ -132,5 +133,16 @@ jobs:
           pr_url=$(gh pr create --base main --head "$branch" \
             --title "Update CI badge snapshots" \
             --body "Updates coverage and advisory finding counts from CI run $RUN_ID.")
-          gh pr merge "$pr_url" --auto --merge --delete-branch \
+          for attempt in $(seq 1 60); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)/check-runs" --jq .total_count)
+            if [ "$count" -gt 0 ]; then break; fi
+            sleep 5
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "::error::Badge pull request checks did not start."
+            exit 1
+          fi
+          gh pr checks "$pr_url" --watch --interval 15
+          gh pr merge "$pr_url" --merge --delete-branch \
             --match-head-commit "$(git rev-parse HEAD)"
+          test "$(gh pr view "$pr_url" --json state --jq .state)" = MERGED
