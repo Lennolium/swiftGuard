@@ -389,7 +389,7 @@ class ProtectionIndicator(_AnimatedIndicator):
         color.setAlphaF(0.75 * (1 - phase))
         painter.save()
         painter.translate(self.width() / 2, self.height() / 2)
-        scale = 1 + phase * 0.42
+        scale = 1 + phase * 0.54
         painter.scale(scale, scale)
         painter.translate(-19, -19)
         painter.scale(38 / 24, 38 / 24)

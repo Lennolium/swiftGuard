@@ -404,6 +404,10 @@ class ThirdPartyTests(unittest.TestCase):
                     )
                     third_party.verify_package(package, architecture)
                 third_party.assemble(root, release)
+                self.assertEqual(
+                    [path.name for path in release.iterdir()],
+                    ["third-party-sources.tar.gz"],
+                )
                 with tarfile.open(
                     release / third_party.SOURCE_ASSET
                 ) as archive:

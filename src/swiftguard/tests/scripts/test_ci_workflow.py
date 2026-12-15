@@ -144,6 +144,25 @@ class CIWorkflowTests(unittest.TestCase):
         )
         self.assertIn('-f object="$RELEASE_SHA" -f type=commit', draft)
 
+    def test_release_checksums_and_upload_match_source_asset(self) -> None:
+        """
+        Include the assembled source asset in checksums and the draft.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from scripts.build_third_party import SOURCE_ASSET
+
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertEqual(SOURCE_ASSET, "third-party-sources.tar.gz")
+        self.assertIn(
+            "shasum -a 256 swiftGuard-arm64.pkg swiftGuard-x86_64.pkg "
+            f"{SOURCE_ASSET} > SHA256SUMS",
+            release,
+        )
+        self.assertIn(f'"$RUNNER_TEMP/release/{SOURCE_ASSET}"', release)
+
     def test_event_selection(self) -> None:
         """
         Exercise actual job conditions for every supported trigger.

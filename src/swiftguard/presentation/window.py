@@ -1589,7 +1589,7 @@ class SwiftGuardWindow(Box):
             self.appearance_mode = (
                 "high_contrast"
                 if self.theme == "high_contrast_dark"
-                else self.theme
+                else normalize_appearance(self.theme)
             )
         with QSignalBlocker(self.theme_choice):
             self.theme_choice.setCurrentIndex(index)
@@ -2378,8 +2378,7 @@ class SwiftGuardWindow(Box):
 
         self.refresh_status()
         for name, control in self.sensor_controls.items():
-            with QSignalBlocker(control):
-                control.setChecked(self.model.sensors[name])
+            control.set_monitoring(self.model.sensors[name])
             health = control.observation_text()
             detail = (
                 interface_text(self.model.observation_messages.get(name, ""))

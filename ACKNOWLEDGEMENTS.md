@@ -29,7 +29,7 @@ macOS Cargo graph, conservatively including build/test dependencies.
 Copyright and license comments embedded in Python, FFmpeg and SQLite cipher
 C source are retained as separate notice files without implementation code.
 Versioned Qt, PySide, FFmpeg, Python and SQLite cipher source archives are
-provided separately as `swiftGuard-third-party-sources.tar.gz` on the
+provided separately as `third-party-sources.tar.gz` on the
 [same release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0);
 they are not included in the app or installer. The source download includes
 upstream URLs, SHA-256 hashes, Qt provisioning recipes and per-architecture

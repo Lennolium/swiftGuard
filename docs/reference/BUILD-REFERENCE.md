@@ -522,7 +522,7 @@ versions so a new wheel release cannot silently change the packaged runtime.
 
 The release workflow verifies each architecture's signed package and source
 checksums, requires identical common source archives, and combines them with
-both build records into one `swiftGuard-third-party-sources.tar.gz` download
+both build records into one `third-party-sources.tar.gz` download
 on the existing release. Final GPG-signed `SHA256SUMS` covers both PKGs and
 this source download. Users do not need to download sources to install.
 
@@ -587,7 +587,7 @@ shasum -a 256 -c SHA256SUMS
 
 SBOM and inspection reports remain local. The build does not generate
 `AUDIT-SHA256SUMS` or its signature. The release publishes both PKGs,
-`swiftGuard-third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
+`third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
 
 Release and badge-snapshot workflows share the `swiftguard-main-writes`
 concurrency group with `queue: max`. Badge updates wait for their PR checks

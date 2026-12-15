@@ -17,9 +17,10 @@ __status__ = "Development"
 
 
 # Imports.
+import logging
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QApplication,
@@ -122,13 +123,23 @@ def change_appearance(window: SwiftGuardWindow, index: int) -> None:
     :rtype: None
     """
 
-    window.appearance_mode = window.appearance.itemData(index)
-    if window.appearance_mode in ("system", "classic", "high_contrast"):
+    mode = window.appearance.itemData(index)
+    if not isinstance(mode, str) or (
+        mode not in ("system", "classic") and mode not in THEMES
+    ):
+        logging.getLogger(__name__).warning(
+            "Ignoring invalid appearance selection at index %d", index
+        )
+        previous = window.appearance.findData(window.appearance_mode)
+        if previous >= 0:
+            with QSignalBlocker(window.appearance):
+                window.appearance.setCurrentIndex(previous)
+        return
+    window.appearance_mode = mode
+    if mode in ("system", "classic", "high_contrast"):
         window.system_appearance_changed()
     else:
-        window.change_theme(
-            list(THEMES).index(window.appearance_mode), preserve_mode=True
-        )
+        window.change_theme(list(THEMES).index(mode), preserve_mode=True)
 
 
 def system_appearance_changed(window: SwiftGuardWindow) -> None:

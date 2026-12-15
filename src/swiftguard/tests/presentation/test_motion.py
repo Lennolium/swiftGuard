@@ -26,10 +26,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import (
     QAbstractAnimation,
     QPoint,
+    QPointF,
     QPropertyAnimation,
+    QSize,
+    Qt,
     QVariantAnimation,
 )
-from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from presentation.components import (
@@ -53,6 +56,7 @@ from presentation.components.motion import (
     transition_label_color,
     window_dismissing,
 )
+from presentation.components.sensor_icon_motion import sensor_icon_reveal
 from presentation.components.status_motion import (
     FADE_MS,
     PAUSE_DRAW_MS,
@@ -62,6 +66,7 @@ from presentation.components.status_motion import (
     HelperIndicator,
     ProtectionIndicator,
 )
+from presentation.styling.icons import icon_pixmap
 
 
 class MotionTests(unittest.TestCase):
@@ -107,6 +112,44 @@ class MotionTests(unittest.TestCase):
         self.host.close()
         self.host.deleteLater()
         self.app.processEvents()
+
+    def test_sensor_icon_reveal_follows_each_symbol(self) -> None:
+        """
+        Reveal the original artwork in order without a halo.
+
+        :return: None.
+        :rtype: None
+        """
+
+        cases = (
+            ("wifi", QPointF(12, 17), QPointF(7, 13), QPointF(3, 9)),
+            ("usb", QPointF(12, 20), QPointF(5, 13), QPointF(5, 8)),
+            ("power", QPointF(14, 2), QPointF(10, 12), QPointF(10, 21)),
+            ("bluetooth", QPointF(7, 7), QPointF(17, 16), QPointF(7, 17)),
+        )
+        for symbol, first, middle, last in cases:
+            with self.subTest(symbol=symbol):
+                initial = sensor_icon_reveal(symbol, 0.12)
+                partial = sensor_icon_reveal(symbol, 0.65)
+                complete = sensor_icon_reveal(symbol, 1.0)
+                self.assertTrue(initial.contains(first))
+                self.assertFalse(initial.contains(last))
+                self.assertTrue(partial.contains(middle))
+                self.assertTrue(complete.contains(last))
+
+                pixmap = icon_pixmap(symbol, "#247357", 24, 2.0)
+                full = QImage(QSize(48, 48), QImage.Format.Format_ARGB32)
+                full.setDevicePixelRatio(2.0)
+                full.fill(Qt.GlobalColor.transparent)
+                masked = QImage(full)
+                painter = QPainter(full)
+                painter.drawPixmap(0, 0, pixmap)
+                painter.end()
+                painter = QPainter(masked)
+                painter.setClipPath(complete)
+                painter.drawPixmap(0, 0, pixmap)
+                painter.end()
+                self.assertEqual(full, masked)
 
     def test_status_indicators_follow_state_and_visibility(self) -> None:
         """
@@ -244,6 +287,9 @@ class MotionTests(unittest.TestCase):
             clock.elapsed.return_value = PULSE_MS // 2
             mark._paint_pulse(painter)
             painter.drawPath.assert_called_once_with(_paths("shield")[0])
+            self.assertEqual(
+                painter.scale.call_args_list[0].args, (1.27, 1.27)
+            )
             painter.drawEllipse.assert_not_called()
             for elapsed in (
                 PULSE_MS,
@@ -271,28 +317,38 @@ class MotionTests(unittest.TestCase):
         mark = ProtectionIndicator()
         mark.set_status("shield", "#28678f", pulse=True, animate=False)
         clock = Mock()
-        clock.elapsed.return_value = PULSE_MS // 2
-        pixmap = QPixmap(mark.size())
-        pixmap.fill(QColor(0, 0, 0, 0))
-        painter = QPainter(pixmap)
-        with patch.object(mark, "_clock", clock):
-            mark._paint_pulse(painter)
-        painter.end()
-        wave = pixmap.toImage()
         icon = mark._icon_snapshot().toImage()
-        outside = [
-            wave.pixelColor(x, y).alpha()
-            for x in range(wave.width())
-            for y in range(wave.height())
-            if icon.pixelColor(x, y).alpha() == 0
-        ]
-        self.assertGreater(sum(alpha >= 40 for alpha in outside), 40)
-        for x in range(wave.width()):
-            self.assertEqual(wave.pixelColor(x, 0).alpha(), 0)
-            self.assertEqual(wave.pixelColor(x, wave.height() - 1).alpha(), 0)
-        for y in range(wave.height()):
-            self.assertEqual(wave.pixelColor(0, y).alpha(), 0)
-            self.assertEqual(wave.pixelColor(wave.width() - 1, y).alpha(), 0)
+        for elapsed in (PULSE_MS // 2, PULSE_MS * 9 // 10):
+            with self.subTest(elapsed=elapsed):
+                clock.elapsed.return_value = elapsed
+                pixmap = QPixmap(mark.size())
+                pixmap.fill(QColor(0, 0, 0, 0))
+                painter = QPainter(pixmap)
+                with patch.object(mark, "_clock", clock):
+                    mark._paint_pulse(painter)
+                painter.end()
+                wave = pixmap.toImage()
+                outside = [
+                    wave.pixelColor(x, y).alpha()
+                    for x in range(wave.width())
+                    for y in range(wave.height())
+                    if icon.pixelColor(x, y).alpha() == 0
+                ]
+                self.assertGreater(sum(alpha > 0 for alpha in outside), 40)
+                if elapsed == PULSE_MS // 2:
+                    self.assertGreater(
+                        sum(alpha >= 40 for alpha in outside), 40
+                    )
+                for x in range(wave.width()):
+                    self.assertEqual(wave.pixelColor(x, 0).alpha(), 0)
+                    self.assertEqual(
+                        wave.pixelColor(x, wave.height() - 1).alpha(), 0
+                    )
+                for y in range(wave.height()):
+                    self.assertEqual(wave.pixelColor(0, y).alpha(), 0)
+                    self.assertEqual(
+                        wave.pixelColor(wave.width() - 1, y).alpha(), 0
+                    )
 
     def test_motion_exports_are_legacy_aliases_to_focused_modules(
         self,

@@ -1677,6 +1677,16 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Schutz aktivieren</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/status.py" line="267"/>
+        <source>Pause monitoring; changes will not trigger an alarm</source>
+        <translation>Überwachung pausieren; Änderungen lösen keinen Alarm aus</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="272"/>
+        <source>Resume monitoring the selected sensors for changes</source>
+        <translation>Ausgewählte Sensoren wieder auf Änderungen überwachen</translation>
+    </message>
+    <message>
         <location filename="../../presentation/views/status.py" line="372"/>
         <source>{device} · Unverified change detected.</source>
         <translation>{device} · Ungeprüfte Änderung erkannt.</translation>

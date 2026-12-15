@@ -300,14 +300,18 @@ class DownloadInstallerTests(unittest.TestCase):
         """
 
         checksums = self.root / "SHA256SUMS"
-        with checksums.open("a") as stream:
-            stream.write(
-                f"{'a' * 64}  swiftGuard-third-party-sources.tar.gz\n"
-            )
-        result = self.run_script()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        log = (self.root / "log").read_text()
-        self.assertNotIn("swiftGuard-third-party-sources.tar.gz", log)
+        original = checksums.read_text()
+        for asset in (
+            "third-party-sources.tar.gz",
+            "swiftGuard-third-party-sources.tar.gz",
+        ):
+            with self.subTest(asset=asset):
+                (self.root / "log").write_text("")
+                checksums.write_text(f"{original}{'a' * 64}  {asset}\n")
+                result = self.run_script()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                log = (self.root / "log").read_text()
+                self.assertNotIn(asset, log)
 
     def test_bad_or_duplicate_checksum_is_rejected(self) -> None:
         """

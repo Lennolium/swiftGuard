@@ -53,6 +53,7 @@ from core.storage.preferences import (
 from core.storage.settings import ConfigurationStore
 from presentation.pages.settings import email_fields, smtp_text_fields
 from presentation.pages.shredding import permissions_received, save_selection
+from presentation.styling.themes import THEMES
 from presentation.window import SwiftGuardWindow
 from tests.core.storage.test_settings import MemoryPasswords
 from tests.support.timing import advance_countdown
@@ -1853,6 +1854,62 @@ class PreferenceInterfaceTests(unittest.TestCase):
                 window.system_appearance_changed()
             self.assertEqual(window.appearance_mode, "classic")
             self.assertFalse(window.preferences.writer.pending)
+        self.assertEqual(self.store.preferences.appearance, "classic")
+
+    def test_invalid_appearance_selection_preserves_state_and_preferences(
+        self,
+    ) -> None:
+        """
+        Reject empty and unknown selections without saving invalid data.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        original_theme = window.theme
+        window.appearance.addItem("Invalid fixture", "invalid-theme")
+        with (
+            patch("sys.excepthook") as exception,
+            patch.object(window.preferences.writer, "edit") as edit,
+        ):
+            for index in (-1, window.appearance.count() - 1):
+                with (
+                    self.subTest(index=index),
+                    self.assertLogs(
+                        "presentation.pages.settings", level="WARNING"
+                    ),
+                ):
+                    window.appearance.setCurrentIndex(index)
+                    self.assertEqual(window.appearance_mode, "system")
+                    self.assertEqual(window.appearance.currentData(), "system")
+                    self.assertEqual(window.theme, original_theme)
+            exception.assert_not_called()
+            edit.assert_not_called()
+            window.appearance.setCurrentIndex(
+                window.appearance.findData("default_dark")
+            )
+            edit.assert_called_once_with(appearance="default_dark")
+            self.assertEqual(window.theme, "default_dark")
+
+    def test_classic_developer_palettes_keep_valid_appearance_selection(
+        self,
+    ) -> None:
+        """
+        Map fixed Classic previews to the existing adaptive selector.
+
+        :return: None.
+        :rtype: None
+        """
+
+        window = self.window()
+        for theme in ("classic_light", "classic_dark"):
+            with self.subTest(theme=theme):
+                window.theme_choice.setCurrentIndex(list(THEMES).index(theme))
+                self.assertEqual(window.theme, theme)
+                self.assertEqual(window.appearance_mode, "classic")
+                self.assertEqual(window.appearance.currentData(), "classic")
+        window.preferences.writer.flush()
         self.assertEqual(self.store.preferences.appearance, "classic")
 
     def test_explicit_preview_theme_is_not_overridden_or_saved(self) -> None:

@@ -261,6 +261,19 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         if window.model.armed
         else translate("swiftGuard", "Enable protection")
     )
+    window.pause.setToolTip(
+        ""
+        if alarm or window.model.setup_required
+        else translate(
+            "swiftGuard",
+            "Pause monitoring; changes will not trigger an alarm",
+        )
+        if window.model.armed
+        else translate(
+            "swiftGuard",
+            "Resume monitoring the selected sensors for changes",
+        )
+    )
     symbol = "shield" if alarm else "pause" if window.model.armed else "play"
     color = (
         "#ad3d3d"

@@ -1283,9 +1283,12 @@ class SwiftGuardWindowTests(unittest.TestCase):
         s.reveal_box("acknowledgements")
         browser = s.acknowledgements_text
         browser.setHtml("<pre>" + ("wide text " * 200) + "</pre>")
-        for appearance in ("light", "dark"):
+        for appearance in ("default_light", "default_dark"):
             with self.subTest(appearance=appearance):
-                s.appearance.setCurrentIndex(s.appearance.findData(appearance))
+                index = s.appearance.findData(appearance)
+                self.assertGreaterEqual(index, 0)
+                s.appearance.setCurrentIndex(index)
+                self.assertEqual(s.theme, appearance)
                 self.app.processEvents()
                 horizontal = browser.horizontalScrollBar()
                 vertical = browser.verticalScrollBar()
@@ -2394,6 +2397,377 @@ class SwiftGuardWindowTests(unittest.TestCase):
             window.close()
             window.deleteLater()
 
+    def test_sensor_motion_follows_confirmed_changes_and_retargets(
+        self,
+    ) -> None:
+        """
+        Animate only committed sensor states and preserve interruption.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from PySide6.QtCore import QAbstractAnimation
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ):
+            with patch.object(s.model, "request_sensor_change") as request:
+                tile.click()
+            request.assert_called_once_with("USB", False)
+            self.assertTrue(tile.isChecked())
+            self.assertEqual(tile._switch_position, 1.0)
+            self.assertEqual(
+                tile._animation.state(), QAbstractAnimation.State.Stopped
+            )
+            s.model.set_sensor("USB", False)
+            self.assertFalse(tile.isChecked())
+            self.assertEqual(tile._switch_position, 1.0)
+            tile._animation.setCurrentTime(100)
+            middle = tile._switch_position
+            self.assertGreater(middle, 0.0)
+            self.assertLess(middle, 1.0)
+            s.refresh()
+            self.assertEqual(tile._switch_position, middle)
+            s.model.set_sensor("USB", True)
+            self.assertTrue(tile.isChecked())
+            self.assertEqual(tile._switch_start, middle)
+            self.assertEqual(tile._icon_phase, 0.0)
+            tile._animation.setCurrentTime(100)
+            self.assertGreater(tile._switch_position, middle)
+            self.assertGreater(tile._icon_phase, 0.0)
+            self.assertLess(tile._icon_phase, 1.0)
+            animated = tile.grab().toImage()
+            tile._animation.setCurrentTime(tile._animation.duration())
+            self.assertEqual(tile._switch_position, 1.0)
+            self.assertEqual(tile._icon_phase, 1.0)
+            self.assertNotEqual(animated, tile.grab().toImage())
+
+    def test_sensor_motion_respects_visibility_and_reduce_motion(
+        self,
+    ) -> None:
+        """
+        Settle animations when hidden or motion is disabled.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from PySide6.QtCore import QAbstractAnimation
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ) as motion:
+            s.model.set_sensor("USB", False)
+            self.assertEqual(
+                tile._animation.state(), QAbstractAnimation.State.Running
+            )
+            motion.return_value = False
+            tile._animation.setCurrentTime(50)
+            self.assertEqual(tile._switch_position, 0.0)
+            self.assertEqual(
+                tile._animation.state(), QAbstractAnimation.State.Stopped
+            )
+            s.model.set_sensor("USB", True)
+            self.assertEqual(tile._switch_position, 1.0)
+            self.assertEqual(tile._icon_phase, 1.0)
+            motion.return_value = True
+            s.model.set_sensor("USB", False)
+            s.boxes["sensors"].hide()
+            self.assertEqual(tile._switch_position, 0.0)
+            self.assertEqual(
+                tile._animation.state(), QAbstractAnimation.State.Stopped
+            )
+            s.model.set_sensor("USB", True)
+            self.assertEqual(tile._switch_position, 1.0)
+            self.assertEqual(tile._icon_phase, 1.0)
+            self.assertEqual(
+                tile._animation.state(), QAbstractAnimation.State.Stopped
+            )
+
+    def test_each_sensor_icon_animates_only_after_activation(self) -> None:
+        """
+        Render distinct icon frames and stop them on deactivation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ):
+            for sensor in ("USB", "Bluetooth", "Wi-Fi", "Power"):
+                with self.subTest(sensor=sensor):
+                    tile = s.sensor_controls[sensor]
+                    s.model.set_sensor(sensor, False)
+                    self.assertEqual(tile._icon_phase, 1.0)
+                    s.model.set_sensor(sensor, True)
+                    self.assertEqual(tile._icon_phase, 0.0)
+                    frames = []
+                    for fraction in (0.22, 0.7, 1.0):
+                        tile._animation.setCurrentTime(
+                            round(tile._animation.duration() * fraction)
+                        )
+                        frames.append(
+                            tile.grab().toImage().copy(16, 17, 24, 24)
+                        )
+                    self.assertNotEqual(frames[0], frames[1])
+                    self.assertNotEqual(frames[1], frames[2])
+                    s.model.set_sensor(sensor, False)
+                    s.model.set_sensor(sensor, True)
+                    tile._animation.setCurrentTime(100)
+                    self.assertLess(tile._icon_phase, 1.0)
+                    s.model.set_sensor(sensor, False)
+                    self.assertEqual(tile._icon_phase, 1.0)
+
+    def test_sensor_icon_reveal_starts_with_inactive_color(self) -> None:
+        """
+        Preserve the inactive icon color until the accent reveals it.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        with (
+            patch(
+                "presentation.components.sensor_tile.motion_enabled",
+                return_value=True,
+            ),
+            patch.object(s.model, "observation_state", return_value="ready"),
+        ):
+            for theme in ("default_light", "default_dark"):
+                s.change_theme(list(THEMES).index(theme))
+                for sensor in ("USB", "Bluetooth", "Wi-Fi", "Power"):
+                    with self.subTest(theme=theme, sensor=sensor):
+                        tile = s.sensor_controls[sensor]
+                        s.model.set_sensor(sensor, False)
+                        s.model.set_sensor(sensor, True)
+                        tile._animation.setCurrentTime(0)
+                        start = tile.grab().toImage().copy(16, 17, 24, 24)
+                        tile._animation.setCurrentTime(
+                            tile._animation.duration()
+                        )
+                        with patch.object(
+                            tile,
+                            "_observation_color",
+                            return_value=THEMES[theme].muted,
+                        ):
+                            inactive_color = (
+                                tile.grab().toImage().copy(16, 17, 24, 24)
+                            )
+                        self.assertEqual(start, inactive_color)
+                        self.assertNotEqual(
+                            start, tile.grab().toImage().copy(16, 17, 24, 24)
+                        )
+
+    def test_sensor_icon_motion_preserves_observation_warning_colors(
+        self,
+    ) -> None:
+        """
+        Keep waiting and unavailable colors visible during activation.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ):
+            for state in ("waiting", "unavailable"):
+                with (
+                    self.subTest(state=state),
+                    patch.object(
+                        s.model, "observation_state", return_value=state
+                    ),
+                ):
+                    s.model.set_sensor("USB", False)
+                    s.model.set_sensor("USB", True)
+                    tile._animation.setCurrentTime(0)
+                    start = tile.grab().toImage().copy(16, 17, 24, 24)
+                    tile._animation.setCurrentTime(tile._animation.duration())
+                    self.assertEqual(
+                        start, tile.grab().toImage().copy(16, 17, 24, 24)
+                    )
+
+    def test_sensor_status_motion_tracks_live_state_without_stale_text(
+        self,
+    ) -> None:
+        """
+        Animate routine status updates while exposing current semantics.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from PySide6.QtCore import QAbstractAnimation
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ):
+            s.model.observed_sensors.add("USB")
+            s.model.observation_baselines.discard("USB")
+            s.model.changed.emit()
+            self.assertEqual(tile.observation_text(), "Fetching data…")
+            self.assertIn("Fetching data", tile.accessibleDescription())
+            self.assertEqual(tile._status_phase, 0.0)
+            start = tile.grab().toImage().copy(16, 75, 180, 25)
+            tile._status_animation.setCurrentTime(60)
+            phase = tile._status_phase
+            self.assertGreater(phase, 0)
+            self.assertLess(phase, 1)
+            self.assertNotEqual(
+                start, tile.grab().toImage().copy(16, 75, 180, 25)
+            )
+            s.refresh()
+            self.assertEqual(tile._status_phase, phase)
+
+            s.model.observation_baselines.add("USB")
+            s.model.changed.emit()
+            self.assertEqual(tile.observation_text(), "● Monitored")
+            self.assertIn("Monitored", tile.accessibleDescription())
+            self.assertEqual(tile._status_phase, 0.0)
+            tile._status_animation.setCurrentTime(60)
+            s.model.set_sensor("USB", False)
+            self.assertEqual(tile.observation_text(), "○ Excluded")
+            self.assertIn("Excluded", tile.accessibleDescription())
+            self.assertEqual(tile._status_phase, 0.0)
+            tile._status_animation.setCurrentTime(
+                tile._status_animation.duration()
+            )
+            self.assertEqual(tile._status_phase, 1.0)
+            self.assertEqual(
+                tile._status_animation.state(),
+                QAbstractAnimation.State.Stopped,
+            )
+            s.model.set_sensor("USB", True)
+            s.model.observation_failures.add("USB")
+            s.model.changed.emit()
+            self.assertEqual(tile.observation_text(), "Unavailable")
+            self.assertIn("Unavailable", tile.accessibleDescription())
+            self.assertEqual(tile._status_phase, 1.0)
+            self.assertEqual(
+                tile._status_animation.state(),
+                QAbstractAnimation.State.Stopped,
+            )
+            s.model.observation_failures.discard("USB")
+            s.model.changed.emit()
+            self.assertEqual(tile._status_phase, 1.0)
+
+    def test_sensor_status_motion_respects_visibility_language_and_settings(
+        self,
+    ) -> None:
+        """
+        Stop decorative work when hidden or reduced motion is enabled.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from PySide6.QtCore import QAbstractAnimation
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        with patch(
+            "presentation.components.sensor_tile.motion_enabled",
+            return_value=True,
+        ) as motion:
+            s.model.set_sensor("USB", False)
+            tile._status_animation.setCurrentTime(50)
+            phase = tile._status_phase
+            s.languages.set_language("de")
+            self.assertEqual(tile._status_phase, phase)
+            self.assertIn("Ausgenommen", tile.accessibleDescription())
+            motion.return_value = False
+            tile._status_animation.setCurrentTime(80)
+            self.assertEqual(tile._status_phase, 1.0)
+            self.assertEqual(
+                tile._status_animation.state(),
+                QAbstractAnimation.State.Stopped,
+            )
+            s.model.set_sensor("USB", True)
+            self.assertEqual(tile._status_phase, 1.0)
+            motion.return_value = True
+            s.model.set_sensor("USB", False)
+            self.assertEqual(
+                tile._status_animation.state(),
+                QAbstractAnimation.State.Running,
+            )
+            s.boxes["sensors"].hide()
+            self.assertEqual(tile._status_phase, 1.0)
+            self.assertEqual(
+                tile._status_animation.state(),
+                QAbstractAnimation.State.Stopped,
+            )
+            s.model.set_sensor("USB", True)
+            self.assertEqual(tile._status_phase, 1.0)
+
+    def test_sensor_status_fades_without_moving_glyphs(self) -> None:
+        """
+        Blend status pixels in place while keeping text visible.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("sensors")
+        self.app.processEvents()
+        tile = s.sensor_controls["USB"]
+        for theme in ("default_light", "default_dark"):
+            with self.subTest(theme=theme):
+                s.change_theme(list(THEMES).index(theme))
+                tile._status_phase = 0.0
+                faded = tile.grab().toImage().copy(16, 75, 180, 25)
+                tile._status_phase = 1.0
+                full = tile.grab().toImage().copy(16, 75, 180, 25)
+                background = full.pixelColor(179, 24)
+                changed = 0
+                for y in range(full.height()):
+                    for x in range(full.width()):
+                        before = faded.pixelColor(x, y)
+                        after = full.pixelColor(x, y)
+                        if before != after:
+                            changed += 1
+                        for start, end, surface in zip(
+                            before.getRgb()[:3],
+                            after.getRgb()[:3],
+                            background.getRgb()[:3],
+                        ):
+                            self.assertLessEqual(
+                                abs(start - (0.75 * end + 0.25 * surface)),
+                                3,
+                            )
+                self.assertGreater(changed, 0)
+
     def test_sensor_panel_geometry_survives_toggle_and_reacquisition(
         self,
     ) -> None:
@@ -2748,6 +3122,51 @@ class SwiftGuardWindowTests(unittest.TestCase):
         self.assertIn("Sensor unavailable: USB", s.note.text())
         self.assertFalse(s.status_loading_timer.isActive())
         self.assertFalse(s.status_loading_visible)
+
+    def test_protection_tooltip_tracks_action_and_language(self) -> None:
+        """
+        Explain pausing and resuming without mislabeling other actions.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        for language, pause_tip, resume_tip in (
+            (
+                "en",
+                "Pause monitoring; changes will not trigger an alarm",
+                "Resume monitoring the selected sensors for changes",
+            ),
+            (
+                "de",
+                "Überwachung pausieren; Änderungen lösen keinen Alarm aus",
+                "Ausgewählte Sensoren wieder auf Änderungen überwachen",
+            ),
+        ):
+            s.languages.set_language(language)
+            self.assertEqual(s.pause.toolTip(), pause_tip)
+            s.model.set_armed(False)
+            self.assertEqual(s.pause.toolTip(), resume_tip)
+            s.model.set_armed(True)
+            s.model.simulate("usb")
+            self.assertEqual(s.pause.toolTip(), "")
+            s.model.defuse()
+            s.acknowledge_outcome()
+        s.model.set_armed(False)
+        s.languages.set_language("en")
+        self.assertEqual(
+            s.pause.toolTip(),
+            "Resume monitoring the selected sensors for changes",
+        )
+        s.languages.set_language("de")
+        self.assertEqual(
+            s.pause.toolTip(),
+            "Ausgewählte Sensoren wieder auf Änderungen überwachen",
+        )
+        s.model.setup_required = True
+        s.refresh_status()
+        self.assertEqual(s.pause.toolTip(), "")
 
     def test_loading_grace_retires_on_pause_alarm_and_shutdown(self) -> None:
         """

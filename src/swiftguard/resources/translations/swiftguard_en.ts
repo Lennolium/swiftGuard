@@ -1677,6 +1677,16 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Enable protection</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/status.py" line="267"/>
+        <source>Pause monitoring; changes will not trigger an alarm</source>
+        <translation>Pause monitoring; changes will not trigger an alarm</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="272"/>
+        <source>Resume monitoring the selected sensors for changes</source>
+        <translation>Resume monitoring the selected sensors for changes</translation>
+    </message>
+    <message>
         <location filename="../../presentation/views/status.py" line="372"/>
         <source>{device} · Unverified change detected.</source>
         <translation>{device} · Unverified change detected.</translation>

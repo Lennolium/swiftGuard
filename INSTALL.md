@@ -44,6 +44,9 @@ helper.
    release provides separate checksum files for each architecture, do not mix
    files from different packages.
 
+The optional `third-party-sources.tar.gz` contains source archives for
+third-party components. It is not needed to install or run swiftGuard.
+
 Each file vouches for the next, so the whole chain rests on the key's
 independently checked fingerprint:
 
