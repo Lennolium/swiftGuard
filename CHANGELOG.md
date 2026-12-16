@@ -1,9 +1,50 @@
 # Changelog
 
-## Unreleased
+## [1.0.1] - 2026-12-16
 
+**We strongly recommend that everyone using macOS 26 or newer upgrade.**
+This patch addresses a USB monitoring issue that can prevent devices from
+appearing in swiftGuard on affected macOS versions.
+
+### USB monitoring fix
+
+Apple changed the USB `system_profiler` data type within the macOS 26 release
+cycle. On affected systems, the previous `SPUSBDataType` can return an empty
+inventory even when devices are connected. swiftGuard now discovers the
+available data types and supports the newer `SPUSBHostDataType` as well as the
+legacy format, including devices connected through hubs. The exact first
+affected macOS version is not established.
+
+This fixes a likely cause of missing devices and unverified USB change alerts;
+verification on affected macOS 26+ hardware remains outstanding. Thank you to
+**Johannes G.** for reporting the issue and helping bring it to our attention.
+
+### Other improvements
+
+- Improve sensor event monitoring, recovery, diagnostics and status feedback.
 - Support macOS 15 and newer. Installation on macOS 14 remains available
   without support.
+- Refine device and sensor views, event details, build feedback and
+  documentation.
+
+### Upgrading and security
+
+The v1.0.0 settings format and installer upgrade scripts are unchanged; no
+settings migration is intended for this patch. An actual v1.0.0-to-v1.0.1
+installation has not yet been verified.
+
+USB approvals compare vendor ID, product ID and serial number exactly. If a
+device has no serial number, devices reporting the same vendor and product IDs
+cannot be distinguished. Device identifiers can also be spoofed. Unmatched or
+ambiguous USB changes remain unverified and follow the configured incident
+policy.
+
+Follow the [installation guide](https://github.com/Lennolium/swiftGuard/blob/v1.0.1/INSTALL.md).
+Packages contain self-signed app and helper binaries; they are not Apple
+Developer ID signed or notarized. Release downloads include GPG-signed
+checksums.
+
+[Full changelog](https://github.com/Lennolium/swiftGuard/compare/v1.0.0...v1.0.1)
 
 ## [1.0.0] - 2026-12-13
 
