@@ -297,7 +297,7 @@ jobs:
             "$RUNNER_TEMP/release/third-party-sources.tar.gz" \
             "$RUNNER_TEMP/release/SHA256SUMS" \
             "$RUNNER_TEMP/release/SHA256SUMS.asc" \
-            --verify-tag --draft --title "swiftGuard v$VERSION" \
+            --verify-tag --draft --title "v$VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
       - name: Remove signing material
         if: always()

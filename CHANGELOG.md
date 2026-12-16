@@ -30,8 +30,10 @@ our attention.
 ### Upgrading and security
 
 The v1.0.0 settings format and installer upgrade scripts are unchanged; no
-settings migration is intended for this patch. An actual v1.0.0-to-v1.0.1
-installation has not yet been verified.
+settings migration is intended for this patch. You do not need to uninstall
+swiftGuard first: verify and run the new PKG installer to replace the existing
+app and helper. Settings, key registrations and the request journal are
+preserved.
 
 USB approvals compare vendor ID, product ID and serial number exactly. If a
 device has no serial number, devices reporting the same vendor and product IDs
