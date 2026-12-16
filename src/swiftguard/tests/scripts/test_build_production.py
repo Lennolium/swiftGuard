@@ -2097,6 +2097,9 @@ class ProductionBuildTests(unittest.TestCase):
             self.assertEqual(metadata["CFBundleVersion"], "2026.42")
             self.assertEqual(metadata["CFBundleShortVersionString"], "1.2.3")
             self.assertEqual(metadata["LSMinimumSystemVersion"], "14.0")
+            self.assertIn(
+                "Bluetooth", metadata["NSBluetoothAlwaysUsageDescription"]
+            )
             self.assertEqual(
                 metadata["NSLocationWhenInUseUsageDescription"],
                 metadata["NSLocationUsageDescription"],
@@ -2107,6 +2110,8 @@ class ProductionBuildTests(unittest.TestCase):
                 ).read_text()
                 self.assertIn("NSLocationWhenInUseUsageDescription", localized)
                 self.assertIn("NSLocationUsageDescription", localized)
+                self.assertIn("NSBluetoothAlwaysUsageDescription", localized)
+                self.assertIn("Bluetooth", localized)
             self.assertEqual(metadata["CFBundleIconFile"], "swiftGuard.icns")
             self.assertTrue(
                 (bundle / "Contents/Resources/swiftGuard.icns").is_file()

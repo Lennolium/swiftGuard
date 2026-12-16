@@ -113,6 +113,10 @@ def _update_metadata(contents: Path, config: Path, digest: bytes) -> bool:
                         "swiftGuard captures an optional alarm photo "
                         "after the defuse countdown expires."
                     ),
+                    "NSBluetoothAlwaysUsageDescription": (
+                        "swiftGuard monitors Bluetooth device connections "
+                        "when Bluetooth monitoring is enabled."
+                    ),
                     "NSLocationUsageDescription": (
                         "swiftGuard needs location permission to identify "
                         "the connected Wi-Fi network when Wi-Fi monitoring "
@@ -131,6 +135,9 @@ def _update_metadata(contents: Path, config: Path, digest: bytes) -> bool:
             (
                 '"NSCameraUsageDescription" = "swiftGuard nimmt nach Ablauf '
                 'der Entschärfungsfrist optional ein Alarmfoto auf.";\n'
+                '"NSBluetoothAlwaysUsageDescription" = "swiftGuard '
+                "überwacht Bluetooth-Geräteverbindungen, wenn die "
+                'Bluetooth-Überwachung aktiviert ist.";\n'
                 '"NSLocationUsageDescription" = "swiftGuard benötigt '
                 "Standortzugriff, um bei aktivierter WLAN-Überwachung das "
                 "verbundene WLAN zu erkennen. Es werden keine geografischen "

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Support macOS 15 and newer. Installation on macOS 14 remains available
+  without support.
+
 ## [1.0.0] - 2026-12-13
 
 swiftGuard 1.0.0 is a complete redesign of the USB-only v0.0.2 application,

@@ -18,9 +18,9 @@ helper.
 
 ## Before installing
 
-- **Compatibility:** macOS 26 or newer is supported. The installer permits
-  macOS 14 and newer, but earlier systems are unsupported. Installation is
-  blocked below macOS 14.
+- **Compatibility:** macOS 15 or newer is supported. The installer also
+  permits macOS 14, but it is unsupported. Installation is blocked below
+  macOS 14.
 - **Account:** Log in as the person who will use swiftGuard. Installation
   requires administrator authorization and configures helper access for the
   eligible logged-in user, not automatically for every account.

@@ -19,7 +19,6 @@ __status__ = "Development"
 import faulthandler
 import io
 import logging
-import os
 import stat
 import subprocess
 import sys
@@ -60,6 +59,9 @@ from unittest.mock import patch
 from core import logging_config
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    faults = root / "faults.log"
+    original = b"existing crash\\n" + b"x" * logging_config.MAX_FAULT_BYTES
+    faults.write_bytes(original)
     with patch("core.logging_config.faulthandler.enable",
                side_effect=PermissionError(ERROR, "secret-fixture")) as enable:
         if ERROR == 1:
@@ -69,7 +71,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert "errno=1" in text
             assert "secret-fixture" not in text
             assert "Fault logging enabled" not in text
-            assert "unavailable: errno=1" in (root / "faults.log").read_text()
+            assert faults.read_bytes() == original
             assert logging_config._fault_stream is None
         else:
             try:
@@ -78,6 +80,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert error.errno == ERROR
             else:
                 raise AssertionError("Permission error was swallowed")
+            assert faults.read_bytes() == original
         assert enable.call_args.args[0].closed
 """
         for error in (1, 13):
@@ -228,13 +231,14 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
                 self.assertTrue(faulthandler.is_enabled())
                 self.assertEqual(stat.S_IMODE(faults.stat().st_mode), 0o600)
-                contents = faults.read_text("utf-8")
-                self.assertTrue(contents.startswith("--- session "))
-                self.assertIn(f"pid={os.getpid()} ---", contents)
-                configure_logging(directory, native_faults=True)
-                self.assertEqual(
-                    faults.read_text("utf-8").count("--- session "), 1
+                self.assertEqual(faults.read_bytes(), b"")
+                faulthandler.dump_traceback(
+                    file=logging_config._fault_stream, all_threads=True
                 )
+                contents = faults.read_text("utf-8")
+                self.assertIn("test_diagnostics_cover_threads", contents)
+                configure_logging(directory, native_faults=True)
+                self.assertEqual(faults.read_text("utf-8"), contents)
                 with warnings.catch_warnings():
                     warnings.simplefilter("always")
                     warnings.warn("fixture warning", UserWarning, 2)

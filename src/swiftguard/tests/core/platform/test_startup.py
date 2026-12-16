@@ -177,7 +177,8 @@ class StartupTests(unittest.TestCase):
             ("13.6.9", False, "ERROR"),
             ("14.0", True, "WARNING"),
             ("14.7.8", True, "WARNING"),
-            ("15.8.1", True, "WARNING"),
+            ("15.0", True, "INFO"),
+            ("15.8.1", True, "INFO"),
             ("26.0", True, "INFO"),
             ("26.1", True, "INFO"),
             ("27.0", True, "INFO"),
@@ -194,7 +195,7 @@ class StartupTests(unittest.TestCase):
             ):
                 self.assertEqual(check_macos_version(), accepted)
                 self.assertEqual(logs.records[0].levelname, severity)
-                self.assertIn("26", logs.output[0])
+                self.assertIn("15", logs.output[0])
                 if severity == "WARNING":
                     self.assertIn("own risk", logs.output[0])
                 if not accepted:

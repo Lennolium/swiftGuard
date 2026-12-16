@@ -17,6 +17,7 @@ __status__ = "Development"
 
 
 # Imports.
+import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
@@ -64,6 +65,8 @@ from presentation.styling.themes import THEMES
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
+
+LOGGER = logging.getLogger(__name__)
 
 
 def build_devices(window: SwiftGuardWindow) -> None:
@@ -162,6 +165,7 @@ def build_devices(window: SwiftGuardWindow) -> None:
     layout.setContentsMargins(2, 2, 10, 2)
     window.device_sections = {}
     window.device_rows = {}
+    window.device_diagnostic_state = None
     window.trust_controls = {}
     window.dead_man_controls = {}
     for connected in (True, False):
@@ -247,6 +251,28 @@ def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
         )
         section.setVisible(counts[connected] > 0)
     window.devices_empty.setVisible(not any(counts.values()))
+    diagnostic_state = (
+        sum(
+            device.sensor == "USB" for device in window.model.devices.values()
+        ),
+        sum(
+            device.sensor == "USB" and device.connected
+            for device in window.model.devices.values()
+        ),
+        sum(device.sensor == "USB" for device in devices.values()),
+        counts[True],
+        counts[False],
+        bool(query),
+        window.device_scope.currentIndex(),
+    )
+    if diagnostic_state != window.device_diagnostic_state:
+        window.device_diagnostic_state = diagnostic_state
+        LOGGER.info(
+            "Device list: usb_total=%d usb_connected=%d usb_rows=%d "
+            "visible_connected=%d visible_disconnected=%d "
+            "search_active=%s scope=%d",
+            *diagnostic_state,
+        )
     for row in changed_rows:
         fade_device_row(row)
     connected_count = sum(device.connected for device in devices.values())
@@ -610,7 +636,7 @@ def _refresh_approval(
     control.setText(
         ""
         if dead_man
-        else translate("swiftGuard", "✓ Approved")
+        else translate("swiftGuard", "Approved")
         if trusted
         else translate("swiftGuard", "+ Approve")
     )
@@ -623,7 +649,9 @@ def _refresh_approval(
         ),
     )
     control.setIcon(
-        icon("check", THEMES[window.theme].muted, 17) if dead_man else QIcon()
+        icon("check", THEMES[window.theme].muted, 17)
+        if dead_man or trusted
+        else QIcon()
     )
     connection = display(
         QT_TRANSLATE_NOOP("swiftGuard", "Connected")

@@ -64,6 +64,7 @@ class ObservationController(QObject):
         self._started = False
         self._closed = False
         self._usb_fallback = False
+        self._event_fallbacks: set[str] = set()
         self.usb: USBMonitor | None = None
         self.bluetooth: BluetoothMonitor | None = None
         self.wifi: WiFiMonitor | None = None
@@ -84,6 +85,14 @@ class ObservationController(QObject):
         self.bluetooth.updated.connect(self._bluetooth_received)
         self.wifi.updated.connect(self._wifi_received)
         self.power.updated.connect(self._power_received)
+        for sensor, event_monitor in (
+            ("Bluetooth", self.bluetooth),
+            ("Wi-Fi", self.wifi),
+            ("Power", self.power),
+        ):
+            event_monitor.degraded.connect(
+                lambda name=sensor: self._event_degraded(name)
+            )
         for sensor, monitor in self._monitors().items():
             if monitor is None:
                 raise RuntimeError(f"{sensor} monitor is unavailable")
@@ -168,6 +177,7 @@ class ObservationController(QObject):
         if enabled:
             if sensor == "USB":
                 self._usb_fallback = False
+            self._event_fallbacks.discard(sensor)
             self._model.reset_observation(sensor)
             self._model.observation_messages[sensor] = QT_TRANSLATE_NOOP(
                 "swiftGuard", "Observation starting"
@@ -282,7 +292,10 @@ class ObservationController(QObject):
 
         if self._accepts("Bluetooth"):
             self._model.apply_bluetooth_snapshot(snapshot)
-            self.problem_changed.emit("Bluetooth", "")
+            if "Bluetooth" in self._event_fallbacks:
+                self._show_event_fallback("Bluetooth")
+            else:
+                self.problem_changed.emit("Bluetooth", "")
 
     def _wifi_received(self, snapshot: tuple[WiFiInterface, ...]) -> None:
         """
@@ -296,6 +309,8 @@ class ObservationController(QObject):
 
         if self._accepts("Wi-Fi"):
             self._model.apply_wifi_snapshot(snapshot)
+            if "Wi-Fi" in self._event_fallbacks:
+                self._show_event_fallback("Wi-Fi")
 
     def _power_received(self, snapshot: PowerSnapshot) -> None:
         """
@@ -309,6 +324,43 @@ class ObservationController(QObject):
 
         if self._accepts("Power"):
             self._model.apply_power_snapshot(snapshot)
+            if "Power" in self._event_fallbacks:
+                self._show_event_fallback("Power")
+
+    def _show_event_fallback(self, sensor: str) -> None:
+        """
+        Show fallback without replacing the latest sensor reading.
+
+        :param sensor: Sensor using fast polling.
+        :type sensor: str
+        :return: None.
+        :rtype: None
+        """
+
+        message = QT_TRANSLATE_NOOP(
+            "swiftGuard", "Event notifications unavailable · polling fallback"
+        )
+        current = self._model.observation_messages.get(sensor, "")
+        if message not in current:
+            self._model.observation_messages[sensor] = (
+                f"{current}\n{message}" if current else message
+            )
+        self._model.changed.emit()
+        self.problem_changed.emit(sensor, message)
+
+    def _event_degraded(self, sensor: str) -> None:
+        """
+        Surface a transition to the original polling cadence.
+
+        :param sensor: Sensor with an unavailable event subscription.
+        :type sensor: str
+        :return: None.
+        :rtype: None
+        """
+
+        if self._accepts(sensor):
+            self._event_fallbacks.add(sensor)
+            self._show_event_fallback(sensor)
 
     def _failed(self, sensor: str, detail: str) -> None:
         """

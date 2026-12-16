@@ -17,8 +17,8 @@
   <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/49156694122"><img src="https://img.shields.io/badge/Coverage-92.5%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.5 percent"></a><!-- /ci:coverage -->
   <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
   <br>
-  <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-14%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 14 and later; supported from macOS 26"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131%20MiB-yellow?style=flat-square" alt="App size: 131 MiB"></a><!-- /build:app-size -->
+  <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-15%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 15 and later"></a>
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131.5%20MiB-yellow?style=flat-square" alt="App size: 131.5 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 <!-- markdownlint-enable MD033 -->

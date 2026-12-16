@@ -26,6 +26,7 @@ from PySide6.QtCore import (
     QRectF,
     QSignalBlocker,
     Qt,
+    QTimer,
     QVariantAnimation,
 )
 from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
 SWITCH_MS = 200
 ICON_MS = 450
 STATUS_MS = 180
+LOADING_DELAY_MS = 1500
 
 
 class SensorTile(FeedbackButton):
@@ -104,6 +106,14 @@ class SensorTile(FeedbackButton):
         self._status_animation.setDuration(STATUS_MS)
         self._status_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._status_animation.valueChanged.connect(self._animate_status)
+        self._loading_visible = False
+        self._loading_timer = QTimer(self)
+        self._loading_timer.setSingleShot(True)
+        self._loading_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._loading_timer.setInterval(LOADING_DELAY_MS)
+        self._loading_timer.timeout.connect(self._show_loading)
+        if self._status_key[0] == "waiting":
+            self._loading_timer.start()
         bind(
             self,
             "accessibleName",
@@ -173,6 +183,11 @@ class SensorTile(FeedbackButton):
         previous = self._status_key
         current = self._observation_key()
         self._status_key = current
+        if current[0] != "waiting":
+            self._loading_timer.stop()
+            self._loading_visible = False
+        elif not self._loading_visible and not self._loading_timer.isActive():
+            self._loading_timer.start()
         if (
             not self.isVisible()
             or not motion_enabled()
@@ -183,6 +198,29 @@ class SensorTile(FeedbackButton):
             self._status_animation.stop()
             self._status_phase = 0.0
             self._status_animation.start()
+
+    def _show_loading(self) -> None:
+        """
+        Reveal a sustained acquisition without affecting its real state.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self._loading_timer.stop()
+        if (
+            getattr(self.controller, "_resources_closed", False)
+            or self._observation_key()[0] != "waiting"
+        ):
+            return
+        self._loading_visible = True
+        if self.isVisible() and motion_enabled():
+            self._status_animation.stop()
+            self._status_phase = 0.0
+            self._status_animation.start()
+        else:
+            self._settle_status()
+        self.update()
 
     def _animate_status(self, value: float) -> None:
         """
@@ -389,10 +427,15 @@ class SensorTile(FeedbackButton):
         p.setPen(QColor(color))
         p.save()
         p.setOpacity(0.75 + 0.25 * self._status_phase)
+        text = (
+            ""
+            if state == "waiting" and not self._loading_visible
+            else self.observation_text()
+        )
         p.drawText(
             QPointF(16, 93 + 3 * extra),
             p.fontMetrics().elidedText(
-                self.observation_text(),
+                text,
                 Qt.TextElideMode.ElideRight,
                 max(0, self.width() - 32),
             ),

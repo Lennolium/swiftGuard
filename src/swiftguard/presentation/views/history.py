@@ -584,9 +584,11 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
             "Live developer shredding",
         )
     ):
+        identity = usb_connection_identity(event)
         return (
             f"{timestamp} · {display(event.sensor)}\n"
-            f"{interface_text(event.detail)}\n{status}"
+            f"{interface_text(event.detail)}"
+            f"{identity}\n{status}"
         )
     snapshot = response_snapshot(event.rule)
     return (
@@ -594,6 +596,37 @@ def event_details(window: SwiftGuardWindow, event: Event) -> str:
         f"{interface_text(event.detail)}\n"
         f"{status}{snapshot}"
     )
+
+
+def usb_connection_identity(event: Event) -> str:
+    """
+    Show captured USB identifiers for an unapproved connection.
+
+    :param event: Immutable event containing the observed device key.
+    :type event: Event
+    :return: Additional identifier line, or an empty string.
+    :rtype: str
+    """
+
+    if (
+        event.sensor != "USB"
+        or event.title != "Device connected"
+        or not event.detail.endswith(" · Not approved")
+        or event.device is None
+    ):
+        return ""
+    _, separator, identity = event.device.rpartition(" · ")
+    if not separator:
+        return ""
+    identifiers, separator, _location = identity.rpartition(":")
+    if not separator:
+        return ""
+    fields = identifiers.split(":", 2)
+    if len(fields) != 3 or not fields[0] or not fields[1]:
+        return ""
+    vendor, product, serial = fields
+    suffix = f" · S/N: {serial}" if serial else ""
+    return f"\nVID: {vendor} · PID: {product}{suffix}"
 
 
 def categorized_event_details(

@@ -69,6 +69,11 @@ class ObservationTests(unittest.TestCase):
         )
         usb_native.start()
         self.addCleanup(usb_native.stop)
+        event_native = patch(
+            "core.protection.sensor_events.SensorEvents.start"
+        )
+        event_native.start()
+        self.addCleanup(event_native.stop)
         native_acquisition = patch(
             "core.protection.monitor.WiFiMonitor.acquire", self.acquire
         )
@@ -117,6 +122,37 @@ class ObservationTests(unittest.TestCase):
             self.model.set_sensor("Wi-Fi", False)
             self.observations._protection_enabled()
             request.assert_called_once()
+
+    def test_event_fallback_remains_visible_after_successful_reads(
+        self,
+    ) -> None:
+        """
+        Preserve fallback status without discarding sensor readings.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.observations.start()
+        bluetooth = self.observations.bluetooth
+        wifi = self.observations.wifi
+        power = self.observations.power
+        assert bluetooth is not None
+        assert wifi is not None
+        assert power is not None
+        for monitor in (bluetooth, wifi, power):
+            monitor.degraded.emit()
+        bluetooth.updated.emit(BluetoothSnapshot(False, ()))
+        wifi.updated.emit((WiFiInterface("en0", False, False, None),))
+        power.updated.emit(PowerSnapshot("AC Power", 100, "charged"))
+        for sensor in ("Bluetooth", "Wi-Fi", "Power"):
+            self.assertIn(
+                "polling fallback", self.model.observation_messages[sensor]
+            )
+        self.assertIn("AC Power", self.model.observation_messages["Power"])
+        self.assertIn(
+            "switched off", self.model.observation_messages["Bluetooth"]
+        )
 
     def test_creation_is_inert_and_start_is_idempotent(self) -> None:
         """

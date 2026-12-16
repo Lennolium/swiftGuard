@@ -47,6 +47,27 @@ LOCATION_NATIVE = QT_TRANSLATE_NOOP(
 )
 
 
+def has_usage_descriptions() -> bool:
+    """
+    Require all location purpose strings before native access.
+
+    :return: Whether every required description is present.
+    :rtype: bool
+    """
+
+    from Foundation import NSBundle
+
+    for key in USAGE_KEYS:
+        description = NSBundle.mainBundle().objectForInfoDictionaryKey_(key)
+        if not isinstance(description, str) or not description.strip():
+            LOGGER.error(
+                "Location access blocked: missing usage description key=%s",
+                key,
+            )
+            return False
+    return True
+
+
 class _LocationDelegate(Protocol):
     """
     Represent the native authorization callback delegate.
@@ -257,6 +278,9 @@ class LocationPermission(QObject):
             self._status_error = LOCATION_NATIVE
             return Qt.PermissionStatus.Denied
         try:
+            if not has_usage_descriptions():
+                self._status_error = LOCATION_BUNDLE
+                return Qt.PermissionStatus.Denied
             if self._manager is None:
                 manager, _ = _native_types()
                 self._manager = manager.alloc().init()
@@ -283,7 +307,7 @@ class LocationPermission(QObject):
             self._report_decision(status)
             return
         try:
-            if not self._has_usage_descriptions():
+            if not has_usage_descriptions():
                 self.finished.emit(False, LOCATION_BUNDLE)
                 return
             if self._manager is None:
@@ -325,30 +349,6 @@ class LocationPermission(QObject):
         self.finished.emit(
             granted, "" if granted else self._status_error or LOCATION_DENIED
         )
-
-    @staticmethod
-    def _has_usage_descriptions() -> bool:
-        """
-        Require all usage strings before asking for access.
-
-        :return: Whether every required description is present.
-        :rtype: bool
-        """
-
-        from Foundation import NSBundle
-
-        for key in USAGE_KEYS:
-            description = NSBundle.mainBundle().objectForInfoDictionaryKey_(
-                key
-            )
-            if not isinstance(description, str) or not description.strip():
-                LOGGER.error(
-                    "Location authorization request blocked: "
-                    "missing usage description key=%s",
-                    key,
-                )
-                return False
-        return True
 
     def _log_status(self, value: int) -> None:
         """

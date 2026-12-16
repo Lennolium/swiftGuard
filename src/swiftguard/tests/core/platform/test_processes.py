@@ -158,18 +158,30 @@ class ProcessTests(unittest.TestCase):
         self.addCleanup(monitor.stop)
         process = monitor.process
         assert isinstance(process, DelayedProcess)
+        assert monitor._types is not None
         updated = QSignalSpy(monitor.updated)
         failed = QSignalSpy(monitor.failed)
-        monitor.start()
-        with patch.object(process, "waitForFinished") as wait:
+        with (
+            patch.object(monitor._native, "start"),
+            patch.object(monitor._native, "stop"),
+            patch.object(monitor._types, "start") as discover,
+            patch.object(process, "waitForFinished") as wait,
+        ):
+            monitor.start()
+            discover.assert_called_once()
+            monitor._types.selected.emit("SPUSBDataType")
+            self.assertEqual(process.starts, 1)
             monitor.stop()
             monitor.start()
             wait.assert_not_called()
-        self.assertEqual(process.starts, 1)
-        process.finish()
-        self.assertEqual(updated.count(), 0)
-        self.assertEqual(failed.count(), 0)
-        self.assertEqual(process.starts, 2)
-        monitor.stop()
-        process.finish()
-        self.assertEqual(updated.count(), 0)
+            self.assertEqual(process.starts, 1)
+            process.finish()
+            self.assertEqual(updated.count(), 0)
+            self.assertEqual(failed.count(), 0)
+            self.assertEqual(process.starts, 1)
+            self.assertEqual(discover.call_count, 2)
+            monitor._types.selected.emit("SPUSBDataType")
+            self.assertEqual(process.starts, 2)
+            monitor.stop()
+            process.finish()
+            self.assertEqual(updated.count(), 0)
