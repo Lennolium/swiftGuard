@@ -918,6 +918,53 @@ class USBMonitorTests(unittest.TestCase):
         self.assertEqual(attributes["serial_num"], "")
         self.assertEqual(attributes["location"], "")
 
+    def test_usb_host_non_removable_device_is_monitored(self) -> None:
+        """
+        Monitor non-removable hub children; reject unknown types.
+
+        :return: None.
+        :rtype: None
+        """
+
+        controller = {
+            "_name": "Hub Controller",
+            "USBKeyHardwareType": "Non-removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x0003",
+            "USBDeviceKeySerialNumber": "Not Provided",
+            "USBKeyLocationID": "0x00110000",
+        }
+        hub = {
+            "_name": "Hub",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x0001",
+            "USBKeyLocationID": "0x00100000",
+            "_items": [controller],
+        }
+        bus = {
+            "_name": "USB Bus",
+            "USBKeyHardwareType": "Built-in",
+            "_items": [hub],
+        }
+        report = [{"_dataType": "SPUSBHostDataType", "_items": [bus]}]
+        devices = usb_devices(plistlib.dumps(report))
+        self.assertEqual(
+            [device.display_name for device in devices],
+            ["Hub", "Hub Controller"],
+        )
+        assert devices[1].identity is not None
+        attributes = dict(devices[1].identity.attributes)
+        self.assertEqual(attributes["product_id"], "0003")
+        self.assertEqual(attributes["serial_num"], "")
+        del controller["USBDeviceKeyProductID"]
+        with self.assertRaises(ValueError):
+            usb_devices(plistlib.dumps(report))
+        controller["USBDeviceKeyProductID"] = "0x0003"
+        controller["USBKeyHardwareType"] = "Mystery"
+        with self.assertRaisesRegex(ValueError, "'Mystery'"):
+            usb_devices(plistlib.dumps(report))
+
     def test_usb_host_serial_approval_is_not_a_wildcard(self) -> None:
         """
         Match missing serial only to an approved missing serial.

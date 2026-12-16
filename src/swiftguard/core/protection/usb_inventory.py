@@ -77,14 +77,20 @@ def usb_devices(
             raise TypeError("USB record must contain a dictionary")
         if data_type == "SPUSBHostDataType":
             hardware = node.get("USBKeyHardwareType")
+            # Non-removable devices, such as controllers built
+            # into an external hub, are monitored like removable
+            # ones; built-in handling would exclude them.
             if hardware is not None and hardware not in (
                 "Built-in",
                 "Removable",
+                "Non-removable",
             ):
-                raise ValueError("Unrecognized USB hardware type")
+                raise ValueError(
+                    f"Unrecognized USB hardware type: {str(hardware)[:40]!r}"
+                )
             if hardware == "Built-in":
                 node = {**node, "Built-in_Device": "Yes"}
-            elif hardware == "Removable":
+            elif hardware in ("Removable", "Non-removable"):
                 aliases = {
                     "vendor_id": "USBDeviceKeyVendorID",
                     "product_id": "USBDeviceKeyProductID",
