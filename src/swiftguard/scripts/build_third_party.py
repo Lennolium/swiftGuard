@@ -42,7 +42,7 @@ SOURCES = upstream_sources.SOURCES
 Source = upstream_sources.Source
 _download = source_downloads._download
 _source_opener = source_downloads._source_opener
-SOURCE_ASSET = "swiftGuard-third-party-sources.tar.gz"
+SOURCE_ASSET = "third-party-sources.tar.gz"
 _FFMPEG_LIBRARIES = (
     "libavcodec.63.dylib",
     "libavformat.63.dylib",

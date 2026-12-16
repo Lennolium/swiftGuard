@@ -25,7 +25,7 @@ from PySide6.QtCore import QByteArray, QProcess
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication
 
-from core.protection.model import ProtectionModel
+from core.protection.model import Device, ProtectionModel
 from core.protection.monitor import (
     BluetoothMonitor,
     PowerMonitor,
@@ -100,6 +100,11 @@ class USBMonitorTests(unittest.TestCase):
         )
         native.start()
         self.addCleanup(native.stop)
+        event_native = patch(
+            "core.protection.sensor_events.SensorEvents.start"
+        )
+        event_native.start()
+        self.addCleanup(event_native.stop)
 
     def test_usb_interval_does_not_change_other_sensor_intervals(self) -> None:
         """
@@ -764,9 +769,234 @@ class USBMonitorTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 usb_devices(plistlib.dumps(data))
         data = plistlib.loads(snapshot())
-        del data[0]["_items"][0]["_items"][0]["location_id"]
+        data[0]["_items"][0]["_items"][0]["location_id"] = 42
         with self.assertRaises(ValueError):
             usb_devices(plistlib.dumps(data))
+
+    def test_external_hub_and_children_are_observed_independently(
+        self,
+    ) -> None:
+        """
+        Record child and hub transitions from nested profiler reports.
+
+        :return: None.
+        :rtype: None
+        """
+
+        hub = {
+            "_name": "External Hub",
+            "vendor_id": "0x1234",
+            "product_id": "0x0001",
+            "serial_num": "hub",
+            "location_id": "0x00100000 / 1",
+        }
+        drive = {
+            "_name": "Drive",
+            "vendor_id": "0x1234",
+            "product_id": "0x0002",
+            "serial_num": "drive",
+            "location_id": "0x00110000 / 2",
+        }
+
+        def inventory(nodes: list[dict[str, object]]) -> tuple[Device, ...]:
+            """
+            Build an inventory from synthetic USB nodes.
+
+            :return: Parsed devices.
+            :rtype: tuple[Device, ...]
+            """
+
+            return usb_devices(
+                plistlib.dumps(
+                    [{"_dataType": "SPUSBDataType", "_items": nodes}]
+                )
+            )
+
+        model = ProtectionModel()
+        try:
+            model.armed = False
+            model.enable_usb_observation()
+            hub_only = inventory([hub])
+            with_drive = inventory([{**hub, "_items": [drive]}])
+            self.assertEqual(len(hub_only), 1)
+            self.assertEqual(len(with_drive), 2)
+            model.apply_usb_snapshot(hub_only)
+            model.apply_usb_snapshot(with_drive)
+            self.assertEqual(model.events[-1].title, "Device connected")
+            self.assertIn("Drive", model.events[-1].detail)
+            model.apply_usb_snapshot(hub_only)
+            self.assertEqual(model.events[-1].title, "Device disconnected")
+            self.assertIn("Drive", model.events[-1].detail)
+            model.apply_usb_snapshot(())
+            self.assertEqual(model.events[-1].title, "Device disconnected")
+            self.assertIn("External Hub", model.events[-1].detail)
+            model.apply_usb_snapshot(with_drive)
+            before = len(model.events)
+            model.apply_usb_snapshot(())
+            disconnected = model.events[before:]
+            self.assertEqual(len(disconnected), 2)
+            self.assertTrue(
+                all(
+                    event.title == "Device disconnected"
+                    for event in disconnected
+                )
+            )
+            self.assertTrue(
+                any("External Hub" in event.detail for event in disconnected)
+            )
+            self.assertTrue(
+                any("Drive" in event.detail for event in disconnected)
+            )
+        finally:
+            model.close()
+
+    def test_usb_host_nested_device_and_incomplete_identity(self) -> None:
+        """
+        Parse host records without inventing instance identities.
+
+        :return: None.
+        :rtype: None
+        """
+
+        drive = {
+            "_name": "External Drive",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x5678",
+            "USBDeviceKeySerialNumber": "serial-1",
+            "USBDeviceKeyVendorName": "Vendor",
+            "USBKeyLocationID": "0x00110000",
+        }
+        hub = {
+            "_name": "Hub",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x4321",
+            "USBDeviceKeyProductID": "0x8765",
+            "USBDeviceKeySerialNumber": "hub-1",
+            "USBKeyLocationID": "0x00100000",
+            "_items": [drive],
+        }
+        bus = {
+            "_name": "USB Bus",
+            "USBKeyHardwareType": "Built-in",
+            "_items": [hub],
+        }
+        report = [{"_dataType": "SPUSBHostDataType", "_items": [bus]}]
+        devices = usb_devices(plistlib.dumps(report))
+        self.assertEqual(len(devices), 2)
+        self.assertEqual(devices[1].display_name, "Vendor External Drive")
+        self.assertEqual(
+            dict(devices[1].identity.attributes)["serial_num"], "serial-1"
+        )
+        model = ProtectionModel()
+        try:
+            model.armed = False
+            model.enable_usb_observation()
+            model.apply_usb_snapshot(devices)
+            before = len(model.events)
+            model.apply_usb_snapshot(())
+            self.assertEqual(len(model.events[before:]), 2)
+            self.assertTrue(
+                all(
+                    event.title == "Device disconnected"
+                    for event in model.events[before:]
+                )
+            )
+        finally:
+            model.close()
+        drive["USBDeviceKeyVendorID"] = "0x1234-invalid"
+        with self.assertRaises(ValueError):
+            usb_devices(plistlib.dumps(report))
+        drive["USBDeviceKeyVendorID"] = "0x1234"
+        drive["USBDeviceKeySerialNumber"] = "Not Provided"
+        del drive["USBKeyLocationID"]
+        del hub["USBKeyLocationID"]
+        missing = usb_devices(plistlib.dumps(report))
+        self.assertEqual(len(missing), 2)
+        assert missing[1].identity is not None
+        attributes = dict(missing[1].identity.attributes)
+        self.assertEqual(attributes["serial_num"], "")
+        self.assertEqual(attributes["location"], "")
+
+    def test_usb_host_serial_approval_is_not_a_wildcard(self) -> None:
+        """
+        Match missing serial only to an approved missing serial.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.protection.devices import same_approval
+        from core.storage.device_approvals import (
+            approval_record,
+            approved_device,
+        )
+
+        node = {
+            "_name": "Drive",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x5678",
+            "USBDeviceKeySerialNumber": "serial-1",
+        }
+        report = [{"_dataType": "SPUSBHostDataType", "_items": [node]}]
+        original = usb_devices(plistlib.dumps(report))[0]
+        restored = approved_device(approval_record(original))
+        node["USBDeviceKeySerialNumber"] = "Not Provided"
+        absent = usb_devices(plistlib.dumps(report))[0]
+        node["USBDeviceKeySerialNumber"] = "serial-2"
+        different = usb_devices(plistlib.dumps(report))[0]
+        self.assertFalse(same_approval(restored.identity, absent.identity))
+        self.assertFalse(same_approval(restored.identity, different.identity))
+        self.assertTrue(same_approval(absent.identity, absent.identity))
+        self.assertFalse(same_approval(absent.identity, original.identity))
+        for replacement in (absent, different):
+            with self.subTest(replacement=replacement.name):
+                model = ProtectionModel(unified_reactions=True)
+                try:
+                    model.armed = False
+                    model.enable_usb_observation()
+                    model.apply_usb_snapshot((original,))
+                    model.trusted.add(original.name)
+                    model.armed = True
+                    self.assertFalse(model.alarm)
+                    model.apply_usb_snapshot((replacement,))
+                    self.assertTrue(model.alarm)
+                finally:
+                    model.close()
+
+    def test_usb_host_identical_devices_without_location(self) -> None:
+        """
+        Retain indistinguishable records without inventing a location.
+
+        :return: None.
+        :rtype: None
+        """
+
+        node = {
+            "_name": "Drive",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x5678",
+        }
+        report = [{"_dataType": "SPUSBHostDataType", "_items": [node, node]}]
+        devices = usb_devices(plistlib.dumps(report))
+        self.assertEqual(len(devices), 2)
+        self.assertNotEqual(devices[0].name, devices[1].name)
+        self.assertEqual(devices[0].identity, devices[1].identity)
+        self.assertEqual(
+            usb_devices(plistlib.dumps([{**report[0], "_items": [node]}]))[0],
+            devices[0],
+        )
+        del node["_name"]
+        minimal = usb_devices(
+            plistlib.dumps([{**report[0], "_items": [node]}])
+        )
+        self.assertEqual(minimal[0].display_name, "USB device")
+        assert minimal[0].identity is not None
+        self.assertEqual(
+            dict(minimal[0].identity.attributes)["serial_num"], ""
+        )
 
     def test_initial_unknown_usb_starts_one_countdown(self) -> None:
         """

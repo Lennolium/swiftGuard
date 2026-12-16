@@ -258,7 +258,7 @@ jobs:
             python3 -m scripts.build_third_party assemble "$RUNNER_TEMP/packages" "$RUNNER_TEMP/release"
           )
           cd "$RUNNER_TEMP/release"
-          shasum -a 256 swiftGuard-arm64.pkg swiftGuard-x86_64.pkg swiftGuard-third-party-sources.tar.gz > SHA256SUMS
+          shasum -a 256 swiftGuard-arm64.pkg swiftGuard-x86_64.pkg third-party-sources.tar.gz > SHA256SUMS
           gpg --armor --detach-sign --local-user F452A2521A91043CA02D4C065BE3C31EF9DFCEA7 --output SHA256SUMS.asc SHA256SUMS
           gpg --verify SHA256SUMS.asc SHA256SUMS
           shasum -a 256 -c SHA256SUMS
@@ -294,7 +294,7 @@ jobs:
           gh release create "v$VERSION" \
             "$RUNNER_TEMP/release/swiftGuard-arm64.pkg" \
             "$RUNNER_TEMP/release/swiftGuard-x86_64.pkg" \
-            "$RUNNER_TEMP/release/swiftGuard-third-party-sources.tar.gz" \
+            "$RUNNER_TEMP/release/third-party-sources.tar.gz" \
             "$RUNNER_TEMP/release/SHA256SUMS" \
             "$RUNNER_TEMP/release/SHA256SUMS.asc" \
             --verify-tag --draft --title "swiftGuard v$VERSION" \

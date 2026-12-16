@@ -1037,17 +1037,25 @@ class PreferencesController(QObject):
         if window.allow_touch_id.isEnabled():
             self.writer.edit(touch_id=window.allow_touch_id.isChecked())
 
-    def appearance_changed(self, *_: object) -> None:
+    def appearance_changed(self, index: int) -> None:
         """
         Persist selected appearance modes, never OS-resolved palettes.
 
-        :param _: Ignored Qt change signal arguments.
-        :type _: tuple[object, ...]
+        :param index: Selected index from the emitting control.
+        :type index: int
         :return: None.
         :rtype: None
         """
 
-        if not self.loading:
+        if (
+            not self.loading
+            and index >= 0
+            and (
+                self.sender() is not self.window.appearance
+                or self.window.appearance.itemData(index)
+                == self.window.appearance_mode
+            )
+        ):
             self.writer.edit(appearance=self.window.appearance_mode)
 
     def save_failed(self) -> None:

@@ -10,8 +10,8 @@ swiftGuard does not replace FileVault,
 screen locking, backups or physical access controls. See the
 [security whitepaper](../../WHITEPAPER.md) for the threat model and limitations.
 
-**Platform:** macOS 26 or later is supported. The installer permits macOS 14
-and newer, but earlier systems are unsupported.
+**Platform:** macOS 15 or later is supported. The installer also permits
+macOS 14, but it is unsupported.
 
 **License:** [GNU GPL-3.0-only](../../LICENSE). Third-party notices are in
 [ACKNOWLEDGEMENTS.md](../../ACKNOWLEDGEMENTS.md).

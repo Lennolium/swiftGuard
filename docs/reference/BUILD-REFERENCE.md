@@ -522,7 +522,7 @@ versions so a new wheel release cannot silently change the packaged runtime.
 
 The release workflow verifies each architecture's signed package and source
 checksums, requires identical common source archives, and combines them with
-both build records into one `swiftGuard-third-party-sources.tar.gz` download
+both build records into one `third-party-sources.tar.gz` download
 on the existing release. Final GPG-signed `SHA256SUMS` covers both PKGs and
 this source download. Users do not need to download sources to install.
 
@@ -587,7 +587,7 @@ shasum -a 256 -c SHA256SUMS
 
 SBOM and inspection reports remain local. The build does not generate
 `AUDIT-SHA256SUMS` or its signature. The release publishes both PKGs,
-`swiftGuard-third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
+`third-party-sources.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`.
 
 Release and badge-snapshot workflows share the `swiftguard-main-writes`
 concurrency group with `queue: max`. Badge updates wait for their PR checks
@@ -707,7 +707,7 @@ even when the required usage descriptions are present. No location or camera
 entitlement is granted to the helper.
 
 The app signature narrows that exception with a Library Load Constraint
-(enforced from macOS 14, the minimum supported version): a CDHash allowlist
+(enforced from macOS 14, the minimum permitted version): a CDHash allowlist
 of every Mach-O library and plug-in inside the bundle, for each architecture.
 dyld refuses any other non-OS library. This covers a replaced library in a
 copied bundle as well as third-party plug-ins that macOS frameworks would load
@@ -807,8 +807,8 @@ version/build from the packaged app's `Info.plist`. A separate native Installer
 license step displays the complete, unchanged root `LICENSE`; no additional
 license terms are introduced.
 The package targets the build Mac's architecture. Installer permits macOS 14
-and newer; swiftGuard supports macOS 26 and newer. At startup, before it
-constructs FileVault or monitoring services, the app warns below macOS 26 and
+and newer; swiftGuard supports macOS 15 and newer. At startup, before it
+constructs FileVault or monitoring services, the app warns below macOS 15 and
 exits below macOS 14 or when it cannot determine the version.
 Every Mach-O slice in the complete app and helper is still inspected;
 missing deployment metadata or non-macOS platforms fail the package build.

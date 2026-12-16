@@ -4,49 +4,57 @@
 <context>
     <name>swiftGuard</name>
     <message>
+        <location filename="../../core/protection/model.py" line="350"/>
         <source>Event exceeds the history text limit.</source>
         <translation>Das Ereignis überschreitet die Textgrenze des Ereignisprotokolls.</translation>
     </message>
     <message>
+        <location filename="../../core/protection/model.py" line="1509"/>
         <source>Authentication to defuse, pause or disable sensors</source>
         <translation>Authentifizierung beim Entschärfen, Pausieren und Sensordeaktivieren</translation>
     </message>
     <message>
         <source>Authentication to defuse or pause</source>
-        <translation>Authentifizierung beim Entschärfen und Pausieren</translation>
+        <translation type="vanished">Authentifizierung beim Entschärfen und Pausieren</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="175"/>
         <source>Event history warning</source>
         <translation>Warnung zum Ereignisprotokoll</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="201"/>
         <source>Event history unavailable</source>
         <translation>Ereignisprotokoll nicht verfügbar</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="248"/>
         <source>Affected event database</source>
         <translation>Betroffene Ereignisdatenbank</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="43"/>
         <source>The event database could not be opened, read or updated reliably. This does not establish that the configuration was changed.</source>
         <translation>Die Ereignisdatenbank konnte nicht zuverlässig geöffnet, gelesen oder aktualisiert werden. Das ist kein Beleg dafür, dass die Konfiguration geändert wurde.</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="211"/>
         <source>Monitoring continues with verified settings. Events shown during this session may not be available after restart.</source>
         <translation>Die Überwachung läuft mit den verifizierten Einstellungen weiter. Ereignisse aus dieser Sitzung sind nach einem Neustart möglicherweise nicht mehr verfügbar.</translation>
     </message>
     <message>
+        <location filename="../../presentation/views/integrity_alert.py" line="283"/>
         <source>Check available disk space, database permissions and the application log. Preserve the database before attempting recovery. Do not reset settings or remove Keychain entries.</source>
         <translation>Prüfe den freien Speicherplatz, die Zugriffsrechte der Datenbank und das Anwendungsprotokoll. Sichere die Datenbank vor einem Wiederherstellungsversuch. Setze keine Einstellungen zurück und lösche keine Schlüsselbundeinträge.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="632"/>
-        <location filename="../../presentation/views/status.py" line="263"/>
+        <location filename="../../presentation/pages/settings.py" line="684"/>
+        <location filename="../../presentation/views/status.py" line="248"/>
         <source>Connecting to helper…</source>
         <translation>Verbindung zum Helper wird aufgebaut…</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="410"/>
+        <location filename="../../presentation/pages/main.py" line="435"/>
         <source>Show logs</source>
         <translation>Logs anzeigen</translation>
     </message>
@@ -65,23 +73,24 @@
         <translation>swiftGuard und den privilegierten Helper deinstallieren? Die App wird geschlossen und der Schutz beendet. Eine Administratorfreigabe ist erforderlich.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="531"/>
+        <location filename="../../presentation/pages/settings.py" line="551"/>
+        <location filename="../../presentation/pages/settings.py" line="751"/>
         <source>Check</source>
         <translation>Prüfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="674"/>
+        <location filename="../../presentation/pages/settings.py" line="763"/>
         <source>Helper process state unknown; start is available for recovery.</source>
         <translation>Status des Helpers unbekannt. Du kannst versuchen, den Helper zu starten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="683"/>
+        <location filename="../../presentation/pages/settings.py" line="772"/>
         <source>Start with administrator approval</source>
         <translation>Mit Administratorfreigabe starten</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/maintenance.py" line="318"/>
-        <location filename="../../presentation/pages/settings.py" line="671"/>
+        <location filename="../../presentation/pages/settings.py" line="760"/>
         <source>Start helper</source>
         <translation>Helper starten</translation>
     </message>
@@ -90,13 +99,13 @@
         <translation type="vanished">Den privilegierten Helper starten? Eine Administratorfreigabe ist erforderlich. Ausstehende Aktionen werden niemals erneut ausgeführt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="242"/>
+        <location filename="../../presentation/views/status.py" line="227"/>
         <source>Helper actions unavailable · check or start the helper in Settings</source>
         <translation>Helper-Aktionen nicht verfügbar · Helper in den Einstellungen prüfen oder starten</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/maintenance.py" line="314"/>
-        <location filename="../../presentation/pages/main.py" line="405"/>
+        <location filename="../../presentation/pages/main.py" line="430"/>
         <source>Uninstall swiftGuard</source>
         <translation>swiftGuard deinstallieren</translation>
     </message>
@@ -115,7 +124,7 @@
         <translation type="vanished">Mit Administratorfreigabe neu starten</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="634"/>
+        <location filename="../../presentation/pages/settings.py" line="686"/>
         <source>Waiting for administrator approval or maintenance…</source>
         <translation>Warten auf Administratorfreigabe oder Wartung…</translation>
     </message>
@@ -134,7 +143,7 @@
     </message>
     <message>
         <location filename="../../presentation/controllers/maintenance.py" line="316"/>
-        <location filename="../../presentation/pages/settings.py" line="669"/>
+        <location filename="../../presentation/pages/settings.py" line="758"/>
         <source>Stop helper</source>
         <translation>Helper stoppen</translation>
     </message>
@@ -180,19 +189,19 @@
         <translation>Dune · Sand &amp; Terrakotta</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="206"/>
+        <location filename="../../presentation/pages/settings.py" line="214"/>
         <location filename="../../presentation/styling/themes.py" line="150"/>
         <source>Dark</source>
         <translation>Dunkel</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="205"/>
-        <location filename="../../core/protection/model.py" line="1996"/>
+        <location filename="../../presentation/views/status.py" line="192"/>
+        <location filename="../../core/protection/model.py" line="2026"/>
         <source>Incident defused</source>
         <translation>Vorfall entschärft</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1835"/>
+        <location filename="../../core/protection/model.py" line="1865"/>
         <source>Defuse countdown running</source>
         <translation>Entschärfungsfrist läuft</translation>
     </message>
@@ -203,14 +212,14 @@
     </message>
     <message>
         <location filename="../../presentation/i18n.py" line="183"/>
-        <location filename="../../core/protection/model.py" line="2133"/>
+        <location filename="../../core/protection/model.py" line="2185"/>
         <source>The helper accepted the power command.</source>
         <translation>Der Helper hat den Energiebefehl angenommen.</translation>
     </message>
     <message>
         <location filename="../../presentation/i18n.py" line="189"/>
-        <location filename="../../core/protection/model.py" line="2125"/>
-        <location filename="../../core/protection/model.py" line="2174"/>
+        <location filename="../../core/protection/model.py" line="2177"/>
+        <location filename="../../core/protection/model.py" line="2226"/>
         <source>The helper could not complete the selected action.</source>
         <translation>Der Helper konnte die ausgewählte Aktion nicht abschließen.</translation>
     </message>
@@ -230,22 +239,23 @@
         <translation>Guest Network</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="102"/>
+        <location filename="../../development/simulation.py" line="100"/>
         <source>Guest Network · not approved</source>
         <translation>Guest Network · keine Freigabe</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1997"/>
+        <location filename="../../core/protection/model.py" line="2027"/>
         <source>Protection remains active</source>
         <translation>Schutz bleibt aktiv</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1326"/>
+        <location filename="../../presentation/controllers/self_test.py" line="54"/>
+        <location filename="../../core/protection/model.py" line="1232"/>
         <source>Protection state changed</source>
         <translation>Schutzzustand geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1367"/>
+        <location filename="../../core/protection/model.py" line="1325"/>
         <source>Monitoring area changed</source>
         <translation>Überwachungsbereich geändert</translation>
     </message>
@@ -258,174 +268,174 @@
         <translation type="vanished">Reaktion ausgelöst</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="178"/>
-        <location filename="../../core/protection/model.py" line="1177"/>
+        <location filename="../../development/fixtures.py" line="174"/>
+        <location filename="../../core/protection/model.py" line="1063"/>
         <source>Recorded</source>
         <translation>Erfasst</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="107"/>
+        <location filename="../../presentation/components/navigation_tile.py" line="93"/>
         <source>{title} · opens a separate panel</source>
         <translation>{title} · öffnet eine eigene Box</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="140"/>
+        <location filename="../../presentation/pages/main.py" line="147"/>
         <source>Incidents, defusals and changes over time</source>
         <translation>Vorfälle, Entschärfungen und Änderungen im Verlauf</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="140"/>
+        <location filename="../../presentation/pages/main.py" line="156"/>
         <source>Monitored interfaces and their status</source>
         <translation>Überwachte Schnittstellen und ihr Status</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="140"/>
+        <location filename="../../presentation/pages/main.py" line="165"/>
         <source>What happens during an alarm</source>
         <translation>Was bei einem Alarm passiert</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="140"/>
+        <location filename="../../presentation/pages/main.py" line="172"/>
         <source>Known devices, approvals and dead-man switches</source>
         <translation>Bekannte Geräte, Freigaben und Dead-Man-Switches</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/delegates.py" line="135"/>
-        <location filename="../../presentation/pages/devices.py" line="347"/>
-        <location filename="../../presentation/pages/main.py" line="262"/>
-        <location filename="../../development/fixtures.py" line="102"/>
-        <location filename="../../development/fixtures.py" line="120"/>
-        <location filename="../../development/fixtures.py" line="144"/>
-        <location filename="../../development/simulation.py" line="73"/>
-        <location filename="../../core/protection/model.py" line="374"/>
+        <location filename="../../presentation/components/delegates.py" line="142"/>
+        <location filename="../../presentation/pages/devices.py" line="476"/>
+        <location filename="../../presentation/pages/main.py" line="287"/>
+        <location filename="../../development/fixtures.py" line="100"/>
+        <location filename="../../development/fixtures.py" line="118"/>
+        <location filename="../../development/fixtures.py" line="142"/>
+        <location filename="../../development/simulation.py" line="71"/>
+        <location filename="../../core/protection/model.py" line="77"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/delegates.py" line="136"/>
-        <location filename="../../presentation/pages/main.py" line="267"/>
-        <location filename="../../development/simulation.py" line="75"/>
-        <location filename="../../core/protection/model.py" line="375"/>
+        <location filename="../../presentation/components/delegates.py" line="143"/>
+        <location filename="../../presentation/pages/main.py" line="292"/>
+        <location filename="../../development/simulation.py" line="73"/>
+        <location filename="../../core/protection/model.py" line="78"/>
         <source>Power</source>
         <translation>Strom</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="209"/>
+        <location filename="../../presentation/components/collapse_button.py" line="59"/>
         <source>Collapse {title}</source>
         <translation>{title} einklappen</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="215"/>
+        <location filename="../../presentation/components/collapse_button.py" line="65"/>
         <source>Back to main window</source>
         <translation>Zum Hauptfenster einklappen</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="326"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="110"/>
         <source>Monitor {sensor}</source>
         <translation>{sensor} überwachen</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="370"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="302"/>
         <source>Unavailable</source>
         <translation>Nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="372"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="304"/>
         <source>Fetching data…</source>
         <translation>Daten werden geladen…</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="374"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="306"/>
         <source>● Monitored</source>
         <translation>● Überwacht</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="376"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="308"/>
         <source>● Ready · protection paused</source>
         <translation>● Bereit · Schutz pausiert</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="368"/>
+        <location filename="../../presentation/components/sensor_tile.py" line="300"/>
         <source>○ Excluded</source>
         <translation>○ Ausgenommen</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/widgets.py" line="396"/>
+        <location filename="../../presentation/components/widgets.py" line="411"/>
         <source>Move window</source>
         <translation>Fenster verschieben</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/widgets.py" line="642"/>
-        <location filename="../../presentation/components/widgets.py" line="663"/>
+        <location filename="../../presentation/components/widgets.py" line="658"/>
+        <location filename="../../presentation/components/widgets.py" line="679"/>
         <source>Quit swiftGuard?</source>
         <translation>swiftGuard beenden?</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/widgets.py" line="668"/>
+        <location filename="../../presentation/components/widgets.py" line="684"/>
         <source>Quitting stops protection.</source>
         <translation>Mit dem Beenden endet dein Schutz.</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/widgets.py" line="677"/>
+        <location filename="../../presentation/components/widgets.py" line="693"/>
         <source>Keep protecting</source>
         <translation>Geschützt bleiben</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/widgets.py" line="680"/>
-        <location filename="../../presentation/pages/main.py" line="187"/>
+        <location filename="../../presentation/components/widgets.py" line="696"/>
+        <location filename="../../presentation/pages/main.py" line="212"/>
         <location filename="../../presentation/views/crash_report.py" line="136"/>
         <source>Quit</source>
         <translation>Beenden</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="118"/>
+        <location filename="../../presentation/pages/main.py" line="127"/>
         <source>Dismiss message</source>
         <translation>Meldung schließen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="137"/>
+        <location filename="../../presentation/pages/main.py" line="146"/>
         <source>View history</source>
         <translation>Verlauf ansehen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="135"/>
+        <location filename="../../presentation/pages/main.py" line="144"/>
         <source>Events</source>
         <translation>Ereignisse</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="139"/>
+        <location filename="../../presentation/pages/main.py" line="153"/>
         <source>Sensors</source>
         <translation>Sensoren</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="144"/>
+        <location filename="../../presentation/pages/main.py" line="164"/>
         <source>Choose actions</source>
         <translation>Aktionen festlegen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="142"/>
+        <location filename="../../presentation/pages/main.py" line="162"/>
         <location filename="../../presentation/pages/responses.py" line="54"/>
         <source>Responses</source>
         <translation>Schutzreaktionen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="148"/>
+        <location filename="../../presentation/pages/main.py" line="169"/>
         <source>Devices</source>
         <translation>Geräte</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="150"/>
+        <location filename="../../presentation/pages/main.py" line="171"/>
         <source>Connections &amp; approvals</source>
         <translation>Verbindungen &amp; Freigaben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="180"/>
-        <location filename="../../presentation/pages/main.py" line="292"/>
+        <location filename="../../presentation/pages/main.py" line="205"/>
+        <location filename="../../presentation/pages/main.py" line="317"/>
         <source>About swiftGuard</source>
         <translation>Über swiftGuard</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="177"/>
-        <location filename="../../presentation/pages/settings.py" line="166"/>
+        <location filename="../../presentation/pages/main.py" line="202"/>
+        <location filename="../../presentation/pages/settings.py" line="174"/>
         <source>Settings</source>
         <translation>Einstellungen</translation>
     </message>
@@ -445,7 +455,7 @@
         <translation>swiftGuard Classic · Hell</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="195"/>
+        <location filename="../../presentation/pages/main.py" line="220"/>
         <source>Quit swiftGuard completely; the privileged helper keeps running</source>
         <translation>swiftGuard vollständig beenden – der privilegierte Helper läuft im Hintergrund weiter</translation>
     </message>
@@ -466,11 +476,11 @@
     </message>
     <message>
         <location filename="../../presentation/pages/events.py" line="79"/>
-        <location filename="../../presentation/pages/settings.py" line="204"/>
-        <location filename="../../presentation/pages/settings.py" line="251"/>
-        <location filename="../../development/fixtures.py" line="177"/>
-        <location filename="../../core/protection/model.py" line="1176"/>
-        <location filename="../../core/protection/model.py" line="1587"/>
+        <location filename="../../presentation/pages/settings.py" line="212"/>
+        <location filename="../../presentation/pages/settings.py" line="260"/>
+        <location filename="../../development/fixtures.py" line="173"/>
+        <location filename="../../core/protection/model.py" line="1062"/>
+        <location filename="../../core/protection/model.py" line="1619"/>
         <source>System</source>
         <translation>System</translation>
     </message>
@@ -490,47 +500,47 @@
         <translation>Keine passenden Ereignisse. Suche oder Bereich ändern.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="220"/>
+        <location filename="../../presentation/pages/main.py" line="245"/>
         <source>Monitored areas</source>
         <translation>Überwachte Bereiche</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="226"/>
+        <location filename="../../presentation/pages/main.py" line="251"/>
         <source>Choose which connections and changes swiftGuard monitors.</source>
         <translation>Wähle, welche Verbindungen und Änderungen swiftGuard überwacht.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="254"/>
+        <location filename="../../presentation/pages/main.py" line="279"/>
         <source>Devices &amp; accessories</source>
         <translation>Geräte &amp; Zubehör</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="259"/>
+        <location filename="../../presentation/pages/main.py" line="284"/>
         <source>Wireless connections</source>
         <translation>Drahtlose Verbindungen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="264"/>
+        <location filename="../../presentation/pages/main.py" line="289"/>
         <source>Network changes</source>
         <translation>Netzwerkwechsel</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="269"/>
+        <location filename="../../presentation/pages/main.py" line="294"/>
         <source>Charger &amp; power supply</source>
         <translation>Netzteil &amp; Energieversorgung</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="305"/>
+        <location filename="../../presentation/pages/main.py" line="330"/>
         <source>Version {version} · Build {build}</source>
         <translation>Version {version} · Build {build}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="323"/>
+        <location filename="../../presentation/pages/main.py" line="348"/>
         <source>Click to open swiftGuard&apos;s GNU GPLv3 license</source>
         <translation>Klicken, um die GNU-GPLv3-Lizenz von swiftGuard zu öffnen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="330"/>
+        <location filename="../../presentation/pages/main.py" line="355"/>
         <source>Open swiftGuard license</source>
         <translation>swiftGuard-Lizenz öffnen</translation>
     </message>
@@ -539,12 +549,12 @@
         <translation type="vanished">Lizenz: {license}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="379"/>
+        <location filename="../../presentation/pages/main.py" line="404"/>
         <source>Support</source>
         <translation>Support</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="391"/>
+        <location filename="../../presentation/pages/main.py" line="416"/>
         <source>Licenses</source>
         <translation>Lizenzen</translation>
     </message>
@@ -553,7 +563,7 @@
         <translation type="vanished">GitHub-Repository</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="387"/>
+        <location filename="../../presentation/pages/main.py" line="412"/>
         <source>Open your email client for help</source>
         <translation>E-Mail-Programm für eine Supportanfrage öffnen</translation>
     </message>
@@ -562,44 +572,44 @@
         <translation type="vanished">Danksagungen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="399"/>
-        <location filename="../../presentation/pages/main.py" line="422"/>
+        <location filename="../../presentation/pages/main.py" line="424"/>
+        <location filename="../../presentation/pages/main.py" line="447"/>
         <source>Acknowledgements &amp; licenses</source>
         <translation>Danksagungen &amp; Lizenzen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="431"/>
+        <location filename="../../presentation/pages/main.py" line="457"/>
         <source>Third-party libraries and licenses</source>
         <translation>Drittanbieter-Bibliotheken und Lizenzen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="444"/>
+        <location filename="../../presentation/pages/main.py" line="470"/>
         <source>Acknowledgements could not be loaded.</source>
         <translation>Die Danksagungen konnten nicht geladen werden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="451"/>
-        <location filename="../../presentation/pages/main.py" line="460"/>
+        <location filename="../../presentation/pages/main.py" line="477"/>
+        <location filename="../../presentation/pages/main.py" line="486"/>
         <source>swiftGuard license · GNU GPLv3</source>
         <translation>swiftGuard-Lizenz · GNU GPLv3</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="471"/>
+        <location filename="../../presentation/pages/main.py" line="497"/>
         <source>License could not be loaded.</source>
         <translation>Die Lizenz konnte nicht geladen werden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="491"/>
+        <location filename="../../presentation/pages/main.py" line="517"/>
         <source>Could not open the link. Check your default browser or email application.</source>
         <translation>Der Link konnte nicht geöffnet werden. Prüfe deinen Standardbrowser oder dein E-Mail-Programm.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="119"/>
+        <location filename="../../presentation/pages/devices.py" line="82"/>
         <source>Devices &amp; approvals</source>
         <translation>Geräte &amp; Freigaben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="124"/>
+        <location filename="../../presentation/pages/devices.py" line="87"/>
         <source>Connection and approval are independent. Approved devices do not trigger a response.</source>
         <translation>Verbindung und Freigabe sind unabhängig. Freigegebene Geräte lösen keine Reaktion aus.</translation>
     </message>
@@ -608,49 +618,49 @@
         <translation type="vanished">Nur Beobachtung. Keine Alarmaktionen. WLAN und Stromversorgung sind noch nicht angebunden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="144"/>
+        <location filename="../../presentation/pages/devices.py" line="107"/>
         <source>Bluetooth observation only</source>
         <translation>Nur Bluetooth-Beobachtung</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="163"/>
+        <location filename="../../presentation/pages/devices.py" line="127"/>
         <source>Search devices, networks or connection types</source>
         <translation>Gerät, Netzwerk oder Verbindungstyp suchen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="170"/>
+        <location filename="../../presentation/pages/devices.py" line="134"/>
         <source>Search devices</source>
         <translation>Geräte suchen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="179"/>
+        <location filename="../../presentation/pages/devices.py" line="143"/>
         <source>All connections</source>
         <translation>Alle Verbindungen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="180"/>
-        <location filename="../../presentation/pages/devices.py" line="599"/>
+        <location filename="../../presentation/pages/devices.py" line="144"/>
+        <location filename="../../presentation/pages/devices.py" line="241"/>
         <source>Connected now</source>
         <translation>Jetzt verbunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="181"/>
-        <location filename="../../presentation/pages/devices.py" line="480"/>
+        <location filename="../../presentation/pages/devices.py" line="145"/>
+        <location filename="../../presentation/pages/devices.py" line="631"/>
         <source>Disconnected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="187"/>
+        <location filename="../../presentation/pages/devices.py" line="151"/>
         <source>Filter devices by connection status</source>
         <translation>Geräte nach Verbindungsstatus filtern</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="392"/>
+        <location filename="../../presentation/pages/devices.py" line="522"/>
         <source>Approval for {device}</source>
         <translation>Freigabe für {device}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="448"/>
+        <location filename="../../presentation/pages/devices.py" line="581"/>
         <source>Connecting is always allowed.
 Disconnecting triggers an alarm while protection
 and this sensor are active. Replaces approval.</source>
@@ -659,12 +669,12 @@ Trennen löst bei aktivem Schutz und Sensor Alarm aus.
 Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="483"/>
+        <location filename="../../presentation/pages/devices.py" line="634"/>
         <source>Approve device and disable its dead-man switch</source>
         <translation>Gerät freigeben und Dead-Man-Switch deaktivieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="228"/>
+        <location filename="../../presentation/pages/devices.py" line="192"/>
         <source>No matching devices.</source>
         <translation>Keine passenden Geräte.</translation>
     </message>
@@ -673,19 +683,20 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nur USB-Beobachtung. Keine Alarmaktionen. Bluetooth, WLAN und Stromversorgung sind noch nicht angebunden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="135"/>
+        <location filename="../../presentation/pages/devices.py" line="98"/>
         <source>Observation only. No alarm actions.</source>
         <translation>Nur Beobachtung. Keine Alarmaktionen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="378"/>
+        <location filename="../../presentation/pages/devices.py" line="507"/>
         <source>Dead-man switch for {device}</source>
         <translation>Dead-Man-Switch für {device}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="438"/>
-        <location filename="../../core/protection/model.py" line="1132"/>
-        <location filename="../../core/protection/model.py" line="1457"/>
+        <location filename="../../presentation/pages/devices.py" line="571"/>
+        <location filename="../../core/protection/model.py" line="965"/>
+        <location filename="../../core/protection/model.py" line="1018"/>
+        <location filename="../../core/protection/model.py" line="1415"/>
         <source>Dead-man switch</source>
         <translation>Dead-Man-Switch</translation>
     </message>
@@ -694,17 +705,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Dead-Man-Switch: Verbinden ist immer erlaubt. Eine Trennung löst nur bei aktivem Schutz und eingeschaltetem Sensor Alarm aus. Ersetzt die Gerätefreigabe. Zum Deaktivieren erneut klicken.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="462"/>
+        <location filename="../../presentation/pages/devices.py" line="613"/>
         <source>✓ Approved</source>
         <translation>✓ Freigegeben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="464"/>
+        <location filename="../../presentation/pages/devices.py" line="615"/>
         <source>+ Approve</source>
         <translation>+ Freigeben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="478"/>
+        <location filename="../../presentation/pages/devices.py" line="629"/>
         <source>Connected</source>
         <translation>Verbunden</translation>
     </message>
@@ -713,32 +724,32 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Die Freigabe ist deaktiviert, solange dieses Gerät als Dead-Man-Switch eingerichtet ist.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="488"/>
+        <location filename="../../presentation/pages/devices.py" line="639"/>
         <source>Approved, click to revoke</source>
         <translation>Freigegeben, klicken zum Entziehen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="490"/>
+        <location filename="../../presentation/pages/devices.py" line="641"/>
         <source>Not approved, click to approve</source>
         <translation>Nicht freigegeben, klicken zum Freigeben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="597"/>
+        <location filename="../../presentation/pages/devices.py" line="239"/>
         <source>{connection}  ·  {count}</source>
         <translation>{connection}  ·  {count}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="601"/>
+        <location filename="../../presentation/pages/devices.py" line="243"/>
         <source>Disconnected · remembered</source>
         <translation>Nicht verbunden · gemerkt</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="614"/>
+        <location filename="../../presentation/pages/devices.py" line="256"/>
         <source>Connected · {count}</source>
         <translation>Verbunden · {count}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="620"/>
+        <location filename="../../presentation/pages/devices.py" line="262"/>
         <source>Disconnected · {count}</source>
         <translation>Nicht verbunden · {count}</translation>
     </message>
@@ -748,7 +759,7 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="73"/>
-        <location filename="../../core/protection/model.py" line="186"/>
+        <location filename="../../core/protection/rules.py" line="72"/>
         <source>Hibernate</source>
         <translation>Tiefschlaf (Hibernate)</translation>
     </message>
@@ -758,7 +769,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Herunterfahren</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="142"/>
+        <location filename="../../presentation/controllers/notifications.py" line="185"/>
         <location filename="../../presentation/pages/responses.py" line="75"/>
         <source>Log only</source>
         <translation>Nur protokollieren</translation>
@@ -787,7 +798,7 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="84"/>
-        <location filename="../../core/protection/model.py" line="2201"/>
+        <location filename="../../core/protection/model.py" line="2253"/>
         <source>Local protection response</source>
         <translation>Lokale Schutzreaktion</translation>
     </message>
@@ -796,9 +807,8 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Der Helper unterstützt Hibernate und Herunterfahren, nicht die Bildschirmsperre. Hibernate verwendet macOS sleepnow.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="537"/>
         <source>Check helper connection</source>
-        <translation>Helper-Verbindung prüfen</translation>
+        <translation type="vanished">Helper-Verbindung prüfen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="89"/>
@@ -842,11 +852,13 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="154"/>
+        <location filename="../../core/protection/model.py" line="1495"/>
         <source>Shred selected files</source>
         <translation>Ausgewählte Dateien schreddern</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="158"/>
+        <location filename="../../core/protection/model.py" line="1498"/>
         <source>Close file-blocking apps</source>
         <translation>Dateiblockierende Apps schließen</translation>
     </message>
@@ -862,44 +874,53 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="200"/>
+        <location filename="../../core/protection/model.py" line="1501"/>
         <source>Play countdown sound</source>
         <translation>Countdown-Ton abspielen</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/responses.py" line="214"/>
+        <location filename="../../core/protection/model.py" line="1529"/>
         <source>Keep system volume</source>
         <translation>Systemlautstärke beibehalten</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/responses.py" line="225"/>
+        <location filename="../../core/protection/model.py" line="1504"/>
         <source>Countdown volume</source>
         <translation>Countdown-Lautstärke</translation>
     </message>
     <message>
+        <location filename="../../core/protection/model.py" line="1608"/>
         <source>Security settings changed</source>
         <translation>Sicherheitseinstellungen geändert</translation>
     </message>
     <message>
         <source>Authentication to defuse</source>
-        <translation>Authentifizierung zum Entschärfen</translation>
+        <translation type="vanished">Authentifizierung zum Entschärfen</translation>
     </message>
     <message>
+        <location filename="../../core/protection/model.py" line="1513"/>
         <source>Authentication to open or quit</source>
         <translation>Authentifizierung beim Öffnen oder Beenden</translation>
     </message>
     <message>
+        <location filename="../../core/protection/model.py" line="1519"/>
         <source>Touch ID</source>
         <translation>Touch ID</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/responses.py" line="230"/>
         <source>Temporarily changes the output volume and mute for all audio. Changes apply to the next countdown.</source>
         <translation>Ändert Lautstärke und Stummschaltung vorübergehend für alle Tonausgaben. Änderungen gelten ab dem nächsten Countdown.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="613"/>
+        <location filename="../../presentation/pages/settings.py" line="665"/>
         <source>Helper not checked</source>
         <translation>Helper noch nicht geprüft</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="614"/>
+        <location filename="../../presentation/pages/settings.py" line="666"/>
         <source>Checking helper connection…</source>
         <translation>Helper-Verbindung wird geprüft…</translation>
     </message>
@@ -912,7 +933,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Root-Helper verbunden · Richtlinie begrenzt Aktionen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="698"/>
+        <location filename="../../presentation/pages/settings.py" line="791"/>
         <source>Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3</source>
         <translation>Helper-Freigaben: Herunterfahren %1 · Hibernate %2 · Dateizugriff %3</translation>
     </message>
@@ -935,7 +956,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Am Ring drehen · 0–120 Sekunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="590"/>
+        <location filename="../../presentation/window.py" line="766"/>
         <source>Instant response · no time to defuse</source>
         <translation>Sofortreaktion · keine Zeit zum Entschärfen</translation>
     </message>
@@ -955,7 +976,7 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/developer.py" line="109"/>
-        <location filename="../../core/protection/model.py" line="182"/>
+        <location filename="../../core/protection/rules.py" line="68"/>
         <source>Unknown USB device</source>
         <translation>Unbekanntes USB-Gerät</translation>
     </message>
@@ -1039,8 +1060,8 @@ Ersetzt die Gerätefreigabe.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/developer.py" line="165"/>
-        <location filename="../../presentation/pages/settings.py" line="617"/>
-        <location filename="../../presentation/views/status.py" line="207"/>
+        <location filename="../../presentation/pages/settings.py" line="669"/>
+        <location filename="../../presentation/views/status.py" line="194"/>
         <source>Helper unavailable</source>
         <translation>Helper nicht erreichbar</translation>
     </message>
@@ -1055,38 +1076,38 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Statushinweis simulieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="205"/>
+        <location filename="../../presentation/pages/settings.py" line="213"/>
         <source>Light</source>
         <translation>Hell</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="207"/>
+        <location filename="../../presentation/pages/settings.py" line="215"/>
         <source>swiftGuard Classic</source>
         <translation>swiftGuard Classic</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="224"/>
+        <location filename="../../presentation/pages/settings.py" line="233"/>
         <source>Appearance</source>
         <translation>Erscheinungsbild</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="247"/>
-        <location filename="../../presentation/pages/settings.py" line="258"/>
+        <location filename="../../presentation/pages/settings.py" line="256"/>
+        <location filename="../../presentation/pages/settings.py" line="267"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="287"/>
+        <location filename="../../presentation/pages/settings.py" line="296"/>
         <source>Startup</source>
         <translation>Autostart</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="290"/>
+        <location filename="../../presentation/pages/settings.py" line="299"/>
         <source>Start at login</source>
         <translation>Bei der Anmeldung starten</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="297"/>
+        <location filename="../../presentation/pages/settings.py" line="306"/>
         <source>Security</source>
         <translation>Sicherheit</translation>
     </message>
@@ -1099,107 +1120,108 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Entschärfen und Pausieren verwenden die native Systemauthentifizierung.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="305"/>
+        <location filename="../../presentation/pages/settings.py" line="314"/>
         <source>Authentication uses your macOS account password or Touch ID.</source>
         <translation>Die Authentifizierung verwendet dein macOS-Benutzerpasswort oder Touch ID.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="314"/>
+        <location filename="../../presentation/pages/settings.py" line="323"/>
         <source>Require authentication to defuse, pause or disable sensors</source>
         <translation>Authentifizierung beim Entschärfen, Pausieren und Sensordeaktivieren verlangen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="320"/>
-        <location filename="../../presentation/pages/settings.py" line="734"/>
+        <location filename="../../presentation/pages/settings.py" line="332"/>
+        <location filename="../../presentation/pages/settings.py" line="833"/>
         <source>Use the system password or fingerprint, when available.</source>
         <translation>Systempasswort oder Fingerabdruck verwenden, falls verfügbar.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="327"/>
+        <location filename="../../presentation/pages/settings.py" line="349"/>
         <source>Authenticate to open and quit swiftGuard</source>
         <translation>Authentifizierung beim Öffnen und Beenden verlangen</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/settings.py" line="339"/>
         <source>Authenticate changes to critical settings</source>
         <translation>Authentifizierung bei Änderungen kritischer Einstellungen verlangen</translation>
     </message>
     <message>
+        <location filename="../../core/protection/model.py" line="1516"/>
         <source>Authentication for critical settings</source>
         <translation>Authentifizierung für kritische Einstellungen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="338"/>
+        <location filename="../../presentation/pages/settings.py" line="360"/>
         <source>Allow Touch ID</source>
         <translation>Touch ID erlauben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="371"/>
+        <location filename="../../presentation/pages/settings.py" line="393"/>
         <source>Choose your own shortcut with at least two modifiers (Control, Option, Shift or Command) and A–Z, 0–9 or F1–F12. Some application conflicts may not be detected.</source>
         <translation>Wähle dein eigenes Kürzel mit mindestens zwei Zusatztasten (Control, Option, Umschalt oder Command) und A–Z, 0–9 oder F1–F12. Nicht alle Konflikte mit anderen Apps können erkannt werden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="419"/>
+        <location filename="../../presentation/pages/settings.py" line="441"/>
         <source>Email delivery</source>
         <translation>E-Mail-Versand</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="433"/>
-        <location filename="../../presentation/pages/settings.py" line="800"/>
+        <location filename="../../presentation/pages/settings.py" line="454"/>
         <source>No encryption</source>
         <translation>Keine Verschlüsselung</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="447"/>
+        <location filename="../../presentation/pages/settings.py" line="468"/>
         <source>Password or app password</source>
         <translation>Passwort oder App-Passwort</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="458"/>
+        <location filename="../../presentation/pages/settings.py" line="479"/>
         <source>SMTP server</source>
         <translation>SMTP-Server</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="459"/>
+        <location filename="../../presentation/pages/settings.py" line="480"/>
         <source>Port</source>
         <translation>Port</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="460"/>
+        <location filename="../../presentation/pages/settings.py" line="481"/>
         <source>Encryption</source>
         <translation>Verschlüsselung</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="461"/>
+        <location filename="../../presentation/pages/settings.py" line="482"/>
         <source>Username</source>
         <translation>Benutzername</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="462"/>
+        <location filename="../../presentation/pages/settings.py" line="483"/>
         <source>Password</source>
         <translation>Passwort</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="463"/>
+        <location filename="../../presentation/pages/settings.py" line="484"/>
         <source>Sender</source>
         <translation>Absender</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="465"/>
+        <location filename="../../presentation/pages/settings.py" line="486"/>
         <source>Recipients</source>
         <translation>Empfänger</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="480"/>
+        <location filename="../../presentation/pages/settings.py" line="501"/>
         <source>Insecure: credentials and emails are sent in plain text and may be intercepted. Use SSL/TLS or STARTTLS when possible.</source>
         <translation>Unsicher: Zugangsdaten und E-Mails werden unverschlüsselt übertragen und können abgefangen werden. Wenn möglich SSL/TLS oder STARTTLS verwenden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="521"/>
+        <location filename="../../presentation/pages/settings.py" line="542"/>
         <source>Privileged helper</source>
         <translation>Privilegierter Helper</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="681"/>
+        <location filename="../../presentation/pages/settings.py" line="770"/>
         <source>Stop with administrator approval</source>
         <translation>Mit Administratorfreigabe stoppen</translation>
     </message>
@@ -1220,63 +1242,63 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Noch nicht verfügbar. Installation und Entfernung benötigen einen separaten Installer mit Administratorfreigabe.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="558"/>
+        <location filename="../../presentation/pages/settings.py" line="582"/>
         <source>Updates</source>
         <translation>Updates</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="561"/>
+        <location filename="../../presentation/pages/settings.py" line="585"/>
         <source>Check for updates automatically</source>
         <translation>Automatisch nach Updates suchen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="568"/>
+        <location filename="../../presentation/pages/settings.py" line="592"/>
         <source>Queries GitHub Releases at each startup and weekly while running. GitHub receives only your IP address as personal data.</source>
         <translation>Fragt bei jedem Start und während des Betriebs wöchentlich GitHub Releases ab. GitHub erhält als personenbezogene Angabe lediglich deine IP-Adresse.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="579"/>
+        <location filename="../../presentation/pages/settings.py" line="603"/>
         <source>Check now</source>
         <translation>Jetzt prüfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="584"/>
+        <location filename="../../presentation/pages/settings.py" line="608"/>
         <source>Not checked yet</source>
         <translation>Noch nicht geprüft</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="619"/>
+        <location filename="../../presentation/pages/settings.py" line="671"/>
         <source>Connected · developer actions not armed</source>
         <translation>Verbunden · Entwicklermodus nicht scharf</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="623"/>
+        <location filename="../../presentation/pages/settings.py" line="675"/>
         <source>Connected · limited permissions</source>
         <translation>Verbunden · eingeschränkte Freigaben</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="627"/>
+        <location filename="../../presentation/pages/settings.py" line="679"/>
         <source>Helper ready</source>
         <translation>Helper bereit</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/updates.py" line="297"/>
-        <location filename="../../presentation/pages/settings.py" line="588"/>
+        <location filename="../../presentation/pages/settings.py" line="612"/>
         <source>Open GitHub release</source>
         <translation>GitHub-Release öffnen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="739"/>
+        <location filename="../../presentation/pages/settings.py" line="838"/>
         <source>Set up a macOS account password to enable authentication.</source>
         <translation>Richte ein macOS-Benutzerpasswort ein, um die Authentifizierung zu aktivieren.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="130"/>
+        <location filename="../../presentation/controllers/notifications.py" line="173"/>
         <source>This is a test email.</source>
         <translation>Dies ist eine Test-E-Mail.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="134"/>
+        <location filename="../../presentation/controllers/notifications.py" line="177"/>
         <source>No security incident triggered this message.</source>
         <translation>Diese Nachricht wurde nicht durch einen Sicherheitsvorfall ausgelöst.</translation>
     </message>
@@ -1285,7 +1307,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Es wurde keine lokale Schutzaktion ausgeführt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="314"/>
+        <location filename="../../presentation/controllers/notifications.py" line="369"/>
         <source>Webcam photo not selected.</source>
         <translation>Webcam-Foto nicht ausgewählt.</translation>
     </message>
@@ -1298,35 +1320,35 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Unverschlüsseltes SMTP ist zum Schutz der Zugangsdaten deaktiviert. SSL/TLS oder STARTTLS auswählen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="141"/>
-        <location filename="../../presentation/pages/settings.py" line="492"/>
+        <location filename="../../presentation/controllers/notifications.py" line="184"/>
+        <location filename="../../presentation/pages/settings.py" line="513"/>
         <source>Test connection</source>
         <translation>Verbindung testen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="495"/>
+        <location filename="../../presentation/pages/settings.py" line="516"/>
         <source>Send test email</source>
         <translation>Test-E-Mail senden</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/preferences.py" line="349"/>
-        <location filename="../../presentation/pages/shredding.py" line="1506"/>
-        <location filename="../../core/protection/model.py" line="1692"/>
+        <location filename="../../presentation/controllers/preferences.py" line="1072"/>
+        <location filename="../../presentation/pages/shredding.py" line="1548"/>
+        <location filename="../../core/protection/model.py" line="1724"/>
         <source>Configuration could not be saved. Restart to verify it.</source>
         <translation>Konfiguration konnte nicht gespeichert werden. Zur Prüfung neu starten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="858"/>
+        <location filename="../../presentation/pages/settings.py" line="992"/>
         <source>Uses your SMTP server. Test emails are real messages.</source>
         <translation>Nutzt deinen SMTP-Server. Test-E-Mails sind echte Nachrichten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="122"/>
+        <location filename="../../presentation/controllers/notifications.py" line="165"/>
         <source>Contacting SMTP server…</source>
         <translation>Verbindung zum SMTP-Server…</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="125"/>
+        <location filename="../../presentation/controllers/notifications.py" line="168"/>
         <source>swiftGuard: Test email</source>
         <translation>swiftGuard: Test-E-Mail</translation>
     </message>
@@ -1335,27 +1357,27 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Dies ist eine echte Test-E-Mail von swiftGuard. Es wurde keine lokale Schutzaktion ausgeführt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="258"/>
+        <location filename="../../presentation/controllers/notifications.py" line="55"/>
         <source>Developer simulation</source>
         <translation>Entwickler-Simulation</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="260"/>
+        <location filename="../../presentation/controllers/notifications.py" line="59"/>
         <source>Monitored change</source>
         <translation>Erkannte Änderung</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="241"/>
+        <location filename="../../presentation/controllers/notifications.py" line="54"/>
         <source>swiftGuard: Simulation alarm</source>
         <translation>swiftGuard: Simulierter Alarm</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="239"/>
+        <location filename="../../presentation/controllers/notifications.py" line="48"/>
         <source>swiftGuard: Live developer test</source>
         <translation>swiftGuard: Entwicklertest mit echten Schutzaktionen</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="243"/>
+        <location filename="../../presentation/controllers/notifications.py" line="58"/>
         <source>swiftGuard: Protection alarm</source>
         <translation>swiftGuard: Schutzalarm</translation>
     </message>
@@ -1364,22 +1386,22 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Die Frist ist ohne Entschärfung abgelaufen. Systemaktionen, Webcam-Fotos und Löschen sind noch nicht angebunden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="247"/>
+        <location filename="../../presentation/controllers/notifications.py" line="317"/>
         <source>Alarm email queued.</source>
         <translation>Alarm-E-Mail zum Versand vorgemerkt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="312"/>
+        <location filename="../../presentation/controllers/notifications.py" line="367"/>
         <source>Webcam photo attached.</source>
         <translation>Webcam-Foto angehängt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="318"/>
+        <location filename="../../presentation/controllers/notifications.py" line="373"/>
         <source>Webcam photo unavailable; sending email without it.</source>
         <translation>Webcam-Foto nicht verfügbar; E-Mail-Versand ohne Foto.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="256"/>
+        <location filename="../../presentation/controllers/notifications.py" line="49"/>
         <source>Developer test · real helper actions</source>
         <translation>Entwicklertest · echte Helper-Aktionen</translation>
     </message>
@@ -1388,67 +1410,67 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Die Frist ist abgelaufen. Die lokale Ausführung wird separat erfasst; diese E-Mail bestätigt keine Ausführung.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="339"/>
+        <location filename="../../presentation/controllers/notifications.py" line="394"/>
         <source>Webcam capture</source>
         <translation>Webcam-Aufnahme</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="410"/>
+        <location filename="../../presentation/controllers/notifications.py" line="465"/>
         <source>Camera permission granted.</source>
         <translation>Kamerazugriff erlaubt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="412"/>
+        <location filename="../../presentation/controllers/notifications.py" line="467"/>
         <source>Camera access not granted. Enable it in macOS Privacy settings.</source>
         <translation>Kamerazugriff nicht erlaubt. In den macOS-Datenschutzeinstellungen aktivieren.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="437"/>
+        <location filename="../../presentation/controllers/notifications.py" line="492"/>
         <source>SMTP connection authenticated.</source>
         <translation>SMTP-Verbindung erfolgreich authentifiziert.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="439"/>
+        <location filename="../../presentation/controllers/notifications.py" line="494"/>
         <source>Email accepted by SMTP server.</source>
         <translation>E-Mail vom SMTP-Server angenommen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="444"/>
+        <location filename="../../presentation/controllers/notifications.py" line="499"/>
         <source>Email accepted by SMTP server; delivery unconfirmed.</source>
         <translation>E-Mail vom SMTP-Server angenommen; Zustellung unbestätigt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="450"/>
+        <location filename="../../presentation/controllers/notifications.py" line="505"/>
         <source>Email not sent: complete SMTP settings and enable TLS.</source>
         <translation>Keine E-Mail gesendet: SMTP-Einstellungen vervollständigen und TLS aktivieren.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="454"/>
+        <location filename="../../presentation/controllers/notifications.py" line="509"/>
         <source>Email not queued: notification queue is full.</source>
         <translation>E-Mail nicht vorgemerkt: Versandwarteschlange voll.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="458"/>
+        <location filename="../../presentation/controllers/notifications.py" line="513"/>
         <source>Some recipients were rejected; others may receive the email.</source>
         <translation>Einige Empfänger wurden abgelehnt; andere erhalten die E-Mail möglicherweise.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="463"/>
+        <location filename="../../presentation/controllers/notifications.py" line="518"/>
         <source>Pending email cancelled on exit.</source>
         <translation>Ausstehender E-Mail-Versand beim Beenden abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="466"/>
+        <location filename="../../presentation/controllers/notifications.py" line="521"/>
         <source>Email worker failed; delivery may be unknown. No automatic retry.</source>
         <translation>E-Mail-Prozess fehlgeschlagen; Zustellung möglicherweise unbekannt. Kein automatischer Wiederholungsversuch.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="473"/>
+        <location filename="../../presentation/controllers/notifications.py" line="528"/>
         <source>SMTP failed or timed out; delivery may be unknown. No automatic retry.</source>
         <translation>SMTP-Fehler oder Zeitüberschreitung; Zustellung möglicherweise unklar. Keine automatische Wiederholung.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/notifications.py" line="489"/>
+        <location filename="../../presentation/controllers/notifications.py" line="544"/>
         <source>Email notification</source>
         <translation>E-Mail-Benachrichtigung</translation>
     </message>
@@ -1461,18 +1483,18 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Mehrere Empfänger mit Semikolon oder Komma trennen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="766"/>
+        <location filename="../../presentation/pages/settings.py" line="881"/>
         <source>Touch ID is unavailable or not set up.</source>
         <translation>Touch ID ist nicht verfügbar oder nicht eingerichtet.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="773"/>
+        <location filename="../../presentation/pages/settings.py" line="889"/>
         <source>Enable authentication to allow Touch ID.</source>
         <translation>Authentifizierung aktivieren, um Touch ID zu erlauben.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="762"/>
-        <location filename="../../presentation/pages/settings.py" line="777"/>
+        <location filename="../../presentation/pages/settings.py" line="877"/>
+        <location filename="../../presentation/pages/settings.py" line="893"/>
         <source>Use Touch ID or the system password.</source>
         <translation>Touch ID oder das Systempasswort verwenden.</translation>
     </message>
@@ -1482,48 +1504,48 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Hoher Kontrast</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="825"/>
+        <location filename="../../presentation/pages/settings.py" line="933"/>
         <source>✓ Configured</source>
         <translation>✓ Eingerichtet</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="827"/>
+        <location filename="../../presentation/pages/settings.py" line="935"/>
         <source>Not configured</source>
         <translation>Noch nicht eingerichtet</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="838"/>
+        <location filename="../../presentation/pages/settings.py" line="946"/>
         <source>Fields complete.</source>
         <translation>Angaben vollständig.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="840"/>
-        <location filename="../../presentation/pages/settings.py" line="863"/>
+        <location filename="../../presentation/pages/settings.py" line="948"/>
+        <location filename="../../presentation/pages/settings.py" line="997"/>
         <source>Enter SMTP credentials, a valid port, sender and valid recipients.</source>
         <translation>SMTP-Zugang, gültigen Port, Absender und gültige Empfänger ergänzen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="341"/>
+        <location filename="../../presentation/pages/main.py" line="366"/>
         <source>Physical security, quietly.</source>
         <translation>Physical security, quietly.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="348"/>
+        <location filename="../../presentation/pages/main.py" line="373"/>
         <source>Protects your computer against unauthorized changes to devices, connections and power supply.</source>
         <translation>Schützt deinen Computer vor unbefugten Änderungen an Geräten, Verbindungen und Stromversorgung.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/main.py" line="359"/>
+        <location filename="../../presentation/pages/main.py" line="384"/>
         <source>Device monitoring · Protection responses · Notifications</source>
         <translation>Geräteüberwachung · Schutzreaktionen · Benachrichtigungen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="226"/>
+        <location filename="../../presentation/views/history.py" line="312"/>
         <source>Click to expand or collapse details below</source>
         <translation>Klicken: Details darunter ein- oder ausklappen</translation>
     </message>
     <message numerus="yes">
-        <location filename="../../presentation/views/history.py" line="253"/>
+        <location filename="../../presentation/views/history.py" line="172"/>
         <source>{visible} of %n event(s)</source>
         <translation>
             <numerusform>{visible} von %n Ereignis</numerusform>
@@ -1531,82 +1553,82 @@ Ersetzt die Gerätefreigabe.</translation>
         </translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="351"/>
+        <location filename="../../presentation/views/history.py" line="413"/>
         <source>Revoke approval</source>
         <translation>Freigabe entziehen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="353"/>
+        <location filename="../../presentation/views/history.py" line="415"/>
         <source>Approve device</source>
         <translation>Gerät freigeben</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="360"/>
+        <location filename="../../presentation/views/history.py" line="422"/>
         <source>Changes approval for future connections. Defuse a running incident separately.</source>
         <translation>Ändert die Freigabe für künftige Verbindungen. Einen laufenden Vorfall separat entschärfen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="447"/>
+        <location filename="../../presentation/views/history.py" line="565"/>
         <source>Protection at the time: {state}</source>
         <translation>Schutz damals: {state}</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="449"/>
+        <location filename="../../presentation/views/history.py" line="567"/>
         <source>active</source>
         <translation>aktiv</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="451"/>
-        <location filename="../../core/protection/model.py" line="1363"/>
+        <location filename="../../presentation/views/history.py" line="569"/>
+        <location filename="../../core/protection/model.py" line="1321"/>
         <source>paused</source>
         <translation>pausiert</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="490"/>
+        <location filename="../../presentation/views/history.py" line="647"/>
         <source>Instant response</source>
         <translation>Sofortreaktion</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="492"/>
-        <location filename="../../presentation/views/status.py" line="435"/>
+        <location filename="../../presentation/views/history.py" line="649"/>
+        <location filename="../../presentation/views/status.py" line="583"/>
         <source>{seconds} s to defuse</source>
         <translation>{seconds} s Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="497"/>
-        <location filename="../../presentation/views/status.py" line="444"/>
+        <location filename="../../presentation/views/history.py" line="654"/>
+        <location filename="../../presentation/views/status.py" line="592"/>
         <source>Email enabled</source>
         <translation>E-Mail vorgesehen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="499"/>
-        <location filename="../../presentation/views/status.py" line="446"/>
+        <location filename="../../presentation/views/history.py" line="656"/>
+        <location filename="../../presentation/views/status.py" line="594"/>
         <source>Email off</source>
         <translation>E-Mail aus</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1498"/>
+        <location filename="../../core/protection/model.py" line="1456"/>
         <source>Webcam photo</source>
         <translation>Webcam-Foto</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="509"/>
+        <location filename="../../presentation/views/history.py" line="664"/>
         <source>No response snapshot</source>
         <translation>Kein Reaktionssnapshot</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/history.py" line="593"/>
+        <location filename="../../presentation/views/history.py" line="739"/>
         <source>Details collapsed</source>
         <translation>Details eingeklappt</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="203"/>
+        <location filename="../../presentation/views/status.py" line="190"/>
         <source>Critical incident</source>
         <translation>Kritischer Vorfall</translation>
     </message>
     <message numerus="yes">
-        <location filename="../../presentation/views/status.py" line="92"/>
-        <location filename="../../presentation/views/status.py" line="229"/>
+        <location filename="../../presentation/views/status.py" line="97"/>
+        <location filename="../../presentation/views/status.py" line="214"/>
         <source>%n second(s) left to defuse</source>
         <translation>
             <numerusform>Noch %n Sekunde zum Entschärfen</numerusform>
@@ -1618,22 +1640,22 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nicht entschärft · Schutzreaktion ausgelöst</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="236"/>
+        <location filename="../../presentation/views/status.py" line="221"/>
         <source>Not defused · {status}</source>
         <translation>Nicht entschärft · {status}</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="240"/>
+        <location filename="../../presentation/views/status.py" line="225"/>
         <source>Stopped in time · no response triggered</source>
         <translation>Rechtzeitig gestoppt · keine Reaktion ausgelöst</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="250"/>
+        <location filename="../../presentation/views/status.py" line="235"/>
         <source>Protection inactive. Review connected devices in Devices, choose approvals and responses, then finish setup. Nothing is approved automatically.</source>
         <translation>Schutz nicht aktiv. Prüfe verbundene Geräte unter „Geräte“, wähle Freigaben und Schutzreaktionen und schließe die Einrichtung ab. Nichts wird automatisch freigegeben.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="257"/>
+        <location filename="../../presentation/views/status.py" line="242"/>
         <source>Monitoring suspended · no protection responses</source>
         <translation>Überwachung ausgesetzt · keine Schutzreaktionen</translation>
     </message>
@@ -1642,82 +1664,90 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Sensorabfragen stehen aus oder sind fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="55"/>
+        <location filename="../../presentation/views/status.py" line="60"/>
         <source>Sensor unavailable: {sensors}</source>
         <translation>Sensorabfrage nicht verfügbar: {sensors}</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="59"/>
+        <location filename="../../presentation/views/status.py" line="64"/>
         <source>Fetching sensor data: {sensors}</source>
         <translation>Sensordaten werden geladen: {sensors}</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="265"/>
+        <location filename="../../presentation/views/status.py" line="250"/>
         <source>{count}/4 sensors selected</source>
         <translation>{count}/4 Sensoren ausgewählt</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="272"/>
+        <location filename="../../presentation/views/status.py" line="256"/>
         <source>Defuse now</source>
         <translation>Jetzt entschärfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="274"/>
+        <location filename="../../presentation/views/status.py" line="258"/>
         <source>Finish setup and enable</source>
         <translation>Einrichtung abschließen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="276"/>
+        <location filename="../../presentation/views/status.py" line="260"/>
         <source>Pause protection</source>
         <translation>Schutz pausieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="278"/>
+        <location filename="../../presentation/views/status.py" line="262"/>
         <source>Enable protection</source>
         <translation>Schutz aktivieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="372"/>
+        <location filename="../../presentation/views/status.py" line="267"/>
+        <source>Pause monitoring; changes will not trigger an alarm</source>
+        <translation>Überwachung pausieren; Änderungen lösen keinen Alarm aus</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="272"/>
+        <source>Resume monitoring the selected sensors for changes</source>
+        <translation>Ausgewählte Sensoren wieder auf Änderungen überwachen</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/views/status.py" line="538"/>
         <source>{device} · Unverified change detected.</source>
         <translation>{device} · Ungeprüfte Änderung erkannt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="376"/>
         <source>{reason} · {action}.</source>
-        <translation>{reason} · {action}.</translation>
+        <translation type="vanished">{reason} · {action}.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="376"/>
         <source>{reason} · {action} · {problem}.</source>
-        <translation>{reason} · {action} · {problem}.</translation>
+        <translation type="vanished">{reason} · {action} · {problem}.</translation>
     </message>
     <message>
         <source>{reason} · Response triggered: {action}.</source>
         <translation type="vanished">{reason} · {action} ausgelöst.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="380"/>
+        <location filename="../../presentation/views/status.py" line="549"/>
         <source>Instant response without delay</source>
         <translation>Sofortreaktion ohne Wartezeit</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="382"/>
+        <location filename="../../presentation/views/status.py" line="551"/>
         <source>Defuse deadline expired</source>
         <translation>Frist ohne Entschärfung abgelaufen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="387"/>
+        <location filename="../../presentation/views/status.py" line="557"/>
         <source>Defused · the planned response was prevented.</source>
         <translation>Entschärft · die vorgesehene Reaktion wurde verhindert.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="430"/>
-        <location filename="../../core/protection/model.py" line="1837"/>
+        <location filename="../../presentation/views/status.py" line="578"/>
+        <location filename="../../core/protection/model.py" line="1867"/>
         <source>Instant response · no defuse period</source>
         <translation>Sofortreaktion · keine Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="440"/>
+        <location filename="../../presentation/views/status.py" line="588"/>
         <source>{action}  ·  {duration}  ·  {email}</source>
         <translation>{action}  ·  {duration}  ·  {email}</translation>
     </message>
@@ -1726,33 +1756,34 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Authentifizierung fehlgeschlagen oder abgebrochen. Schutz bleibt aktiv.</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="897"/>
+        <location filename="../../presentation/window.py" line="1099"/>
         <source>Enable FileVault</source>
         <translation>FileVault aktivieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="899"/>
+        <location filename="../../presentation/window.py" line="1101"/>
         <source>Check FileVault status</source>
         <translation>FileVault-Status prüfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="903"/>
+        <location filename="../../presentation/window.py" line="1105"/>
+        <location filename="../../core/protection/model.py" line="349"/>
         <source>History not saved</source>
         <translation>Verlauf nicht gespeichert</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="912"/>
-        <location filename="../../presentation/window.py" line="932"/>
+        <location filename="../../presentation/window.py" line="1114"/>
+        <location filename="../../presentation/window.py" line="1134"/>
         <source>Open FileVault in macOS System Settings.</source>
         <translation>FileVault in den macOS-Systemeinstellungen öffnen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="948"/>
+        <location filename="../../presentation/window.py" line="1150"/>
         <source>Could not open System Settings. Open Privacy &amp; Security &gt; FileVault in macOS System Settings.</source>
         <translation>Die Systemeinstellungen konnten nicht geöffnet werden. Öffne Datenschutz &amp; Sicherheit &gt; FileVault in den macOS-Systemeinstellungen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="2025"/>
+        <location filename="../../presentation/window.py" line="2410"/>
         <source>{count} of 4 selected</source>
         <translation>{count} von 4 ausgewählt</translation>
     </message>
@@ -1773,7 +1804,8 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">{count} von 4 aktiv</translation>
     </message>
     <message numerus="yes">
-        <location filename="../../presentation/window.py" line="2031"/>
+        <location filename="../../presentation/views/status.py" line="419"/>
+        <location filename="../../presentation/window.py" line="2416"/>
         <source>%n connected</source>
         <translation>
             <numerusform>%n verbunden</numerusform>
@@ -1781,12 +1813,12 @@ Ersetzt die Gerätefreigabe.</translation>
         </translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="1"/>
+        <location filename="../../presentation/views/status.py" line="414"/>
         <source>Locked</source>
         <translation>Gesperrt</translation>
     </message>
     <message numerus="yes">
-        <location filename="../../presentation/views/status.py" line="1"/>
+        <location filename="../../presentation/views/status.py" line="416"/>
         <source>%n critical</source>
         <translation>
             <numerusform>%n kritisch</numerusform>
@@ -1794,58 +1826,63 @@ Ersetzt die Gerätefreigabe.</translation>
         </translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="2035"/>
+        <location filename="../../presentation/window.py" line="2420"/>
         <source>Open devices · {connected} connected · {trusted} approved</source>
         <translation>Geräte öffnen · {connected} verbunden · {trusted} freigegeben</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="2081"/>
+        <location filename="../../presentation/window.py" line="2466"/>
         <source>Finish setup and enable?</source>
         <translation>Einrichtung abschließen und aktivieren?</translation>
     </message>
     <message>
-        <location filename="../../presentation/window.py" line="2086"/>
+        <location filename="../../presentation/window.py" line="2471"/>
         <source>Review USB, Bluetooth and Wi-Fi in Devices and approve only identities you trust. Check your selected sensors and responses. Enabling protection checks connected identities immediately and may trigger an alarm and the selected real actions. No devices are approved automatically. Power uses its first reading as a baseline.</source>
         <translation>Prüfe USB, Bluetooth und WLAN unter „Geräte“ und gib nur vertrauenswürdige Identitäten frei. Prüfe die ausgewählten Sensoren und Schutzreaktionen. Beim Aktivieren werden verbundene Identitäten sofort geprüft. Dies kann einen Alarm und die ausgewählten echten Aktionen auslösen. Keine Geräte werden automatisch freigegeben. Bei Strom dient die erste Messung nur als Ausgangswert.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="180"/>
+        <location filename="../../core/protection/observation.py" line="188"/>
         <source>Sensor disabled · last known state</source>
         <translation>Sensor deaktiviert · letzter bekannter Zustand</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="240"/>
+        <location filename="../../core/protection/observation.py" line="248"/>
         <source>Unverified USB change</source>
         <translation>Nicht zugeordnete USB-Änderung</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="241"/>
+        <location filename="../../core/protection/observation.py" line="249"/>
         <source>USB change could not be matched to the device inventory</source>
         <translation>USB-Änderung konnte keinem Gerät im Bestand zugeordnet werden</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="256"/>
+        <location filename="../../core/protection/observation.py" line="264"/>
         <source>USB notifications unavailable · polling fallback</source>
         <translation>USB-Benachrichtigungen nicht verfügbar · Ersatzabfrage aktiv</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="338"/>
+        <location filename="../../core/protection/observation.py" line="340"/>
+        <source>Event notifications unavailable · polling fallback</source>
+        <translation>Ereignisbenachrichtigungen nicht verfügbar · Ersatzabfrage aktiv</translation>
+    </message>
+    <message>
+        <location filename="../../core/protection/observation.py" line="388"/>
         <source>Wi-Fi observation unavailable</source>
         <translation>WLAN-Abfrage nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="342"/>
+        <location filename="../../core/protection/observation.py" line="392"/>
         <source>Power observation unavailable</source>
         <translation>Stromversorgungsabfrage nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1033"/>
-        <location filename="../../core/protection/model.py" line="1041"/>
+        <location filename="../../core/protection/model.py" line="891"/>
+        <location filename="../../core/protection/model.py" line="899"/>
         <source>Bluetooth is switched off</source>
         <translation>Bluetooth ist ausgeschaltet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/observation.py" line="334"/>
+        <location filename="../../core/protection/observation.py" line="384"/>
         <source>Bluetooth observation unavailable</source>
         <translation>Bluetooth-Beobachtung nicht verfügbar</translation>
     </message>
@@ -1858,32 +1895,32 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Open separate developer tools</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="147"/>
+        <location filename="../../presentation/app/application.py" line="93"/>
         <source>This version of swiftGuard requires macOS. Monitoring was not started.</source>
         <translation>Diese Version von swiftGuard benötigt macOS. Die Überwachung wurde nicht gestartet.</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="164"/>
+        <location filename="../../presentation/app/application.py" line="110"/>
         <source>The application lock could not be acquired. Monitoring was not started.</source>
         <translation>Die Anwendungssperre konnte nicht übernommen werden. Die Überwachung wurde nicht gestartet.</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="177"/>
+        <location filename="../../presentation/app/application.py" line="123"/>
         <source>swiftGuard is already running.</source>
         <translation>swiftGuard läuft bereits.</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="190"/>
+        <location filename="../../presentation/app/application.py" line="142"/>
         <source>Application resources could not be opened. Monitoring was not started.</source>
         <translation>Die Anwendungsressourcen konnten nicht geöffnet werden. Die Überwachung wurde nicht gestartet.</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="243"/>
+        <location filename="../../presentation/app/application.py" line="414"/>
         <source>FileVault is disabled. Enable disk encryption in macOS System Settings to protect your data when the Mac is powered off. swiftGuard does not replace disk encryption.</source>
         <translation>FileVault ist deaktiviert. Aktiviere die Festplattenverschlüsselung in den macOS-Systemeinstellungen, um deine Daten bei ausgeschaltetem Mac zu schützen. swiftGuard ersetzt keine Festplattenverschlüsselung.</translation>
     </message>
     <message>
-        <location filename="../../presentation/app/application.py" line="250"/>
+        <location filename="../../presentation/app/application.py" line="421"/>
         <source>FileVault status could not be verified. Check disk encryption in macOS System Settings. Monitoring remains active.</source>
         <translation>Der FileVault-Status konnte nicht geprüft werden. Prüfe die Festplattenverschlüsselung in den macOS-Systemeinstellungen. Die Überwachung bleibt aktiv.</translation>
     </message>
@@ -1892,27 +1929,27 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Konfigurationsprüfung fehlgeschlagen. Es wurden keine Einstellungen zurückgesetzt und die Überwachung wurde nicht gestartet.</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="550"/>
+        <location filename="../../presentation/components/controls.py" line="662"/>
         <source>Event timeline</source>
         <translation>Ereigniszeitstrahl</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="555"/>
+        <location filename="../../presentation/components/controls.py" line="667"/>
         <source>Drag to browse · Arrow keys: previous/next event</source>
         <translation>Ziehen zum Durchsehen · Pfeiltasten: vorheriges/nächstes Ereignis</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="608"/>
+        <location filename="../../presentation/components/controls.py" line="720"/>
         <source>Event {current} of {total}. Use Left/Right to navigate.</source>
         <translation>Ereignis {current} von {total}. Links/Rechts zum Wechseln.</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="900"/>
+        <location filename="../../presentation/components/controls.py" line="1012"/>
         <source>Defuse period in seconds</source>
         <translation>Entschärfungsfrist in Sekunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="902"/>
+        <location filename="../../presentation/components/controls.py" line="1014"/>
         <source>Remaining time to defuse</source>
         <translation>Verbleibende Entschärfungszeit</translation>
     </message>
@@ -1921,42 +1958,42 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Am Ring drehen · 0 Sekunden: sofort reagieren, ohne Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="912"/>
+        <location filename="../../presentation/components/controls.py" line="1024"/>
         <source>Turn the ring or use arrow keys · Enter to edit · 0 seconds: respond instantly, without a defuse period</source>
         <translation>Am Ring drehen oder Pfeiltasten nutzen · Eingabetaste zum Bearbeiten · 0 Sekunden: sofort reagieren, ohne Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="919"/>
+        <location filename="../../presentation/components/controls.py" line="1031"/>
         <source>Countdown to protection response</source>
         <translation>Countdown bis zur Schutzreaktion</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="930"/>
+        <location filename="../../presentation/components/controls.py" line="1042"/>
         <source>Enter a defuse period, 0 to 120 seconds</source>
         <translation>Entschärfungsfrist eingeben, 0 bis 120 Sekunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="862"/>
+        <location filename="../../presentation/components/controls.py" line="974"/>
         <source>Enter a whole number between 0 and 120.</source>
         <translation>Bitte eine ganze Zahl zwischen 0 und 120 eingeben.</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="1095"/>
+        <location filename="../../presentation/components/controls.py" line="1215"/>
         <source>Instant response without a defuse period</source>
         <translation>Sofortreaktion ohne Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="1097"/>
+        <location filename="../../presentation/components/controls.py" line="1217"/>
         <source>{seconds} seconds, range 0 to 120 seconds</source>
         <translation>{seconds} Sekunden, Bereich 0 bis 120 Sekunden</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="1134"/>
+        <location filename="../../presentation/components/controls.py" line="1254"/>
         <source>Critical incident · protection response triggered</source>
         <translation>Kritischer Vorfall · Schutzreaktion ausgelöst</translation>
     </message>
     <message numerus="yes">
-        <location filename="../../presentation/components/controls.py" line="1139"/>
+        <location filename="../../presentation/components/controls.py" line="1259"/>
         <source>%n second(s) left</source>
         <translation>
             <numerusform>Noch %n Sekunde</numerusform>
@@ -1964,12 +2001,12 @@ Ersetzt die Gerätefreigabe.</translation>
         </translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="1251"/>
+        <location filename="../../presentation/components/controls.py" line="1409"/>
         <source>INSTANT</source>
         <translation>SOFORT</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/controls.py" line="1253"/>
+        <location filename="../../presentation/components/controls.py" line="1411"/>
         <source>Seconds</source>
         <translation>Sekunden</translation>
     </message>
@@ -1978,232 +2015,233 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Outside-click observation uses Qt activation fallback: %s</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="184"/>
-        <location filename="../../core/protection/model.py" line="1120"/>
-        <location filename="../../core/protection/model.py" line="1789"/>
+        <location filename="../../core/protection/model.py" line="1006"/>
+        <location filename="../../core/protection/model.py" line="1819"/>
+        <location filename="../../core/protection/rules.py" line="70"/>
         <source>Device connected</source>
         <translation>Gerät verbunden</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="185"/>
+        <location filename="../../core/protection/rules.py" line="71"/>
         <source>No matching approval</source>
         <translation>Keine passende Freigabe</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="73"/>
+        <location filename="../../development/fixtures.py" line="71"/>
         <source>Keyboard</source>
         <translation>Tastatur</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="79"/>
-        <location filename="../../development/fixtures.py" line="109"/>
+        <location filename="../../development/fixtures.py" line="77"/>
+        <location filename="../../development/fixtures.py" line="107"/>
         <source>Storage</source>
         <translation>Speicher</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="85"/>
+        <location filename="../../development/fixtures.py" line="83"/>
         <source>Display</source>
         <translation>Bildschirm</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="91"/>
-        <location filename="../../development/fixtures.py" line="115"/>
+        <location filename="../../development/fixtures.py" line="89"/>
+        <location filename="../../development/fixtures.py" line="113"/>
         <source>Mouse</source>
         <translation>Maus</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="97"/>
+        <location filename="../../development/fixtures.py" line="95"/>
         <source>Docking station</source>
         <translation>Dockingstation</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="103"/>
+        <location filename="../../development/fixtures.py" line="101"/>
         <source>Current network</source>
         <translation>Aktuelles Netzwerk</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="121"/>
+        <location filename="../../development/fixtures.py" line="119"/>
         <source>Remembered network</source>
         <translation>Gespeichertes Netzwerk</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="127"/>
+        <location filename="../../development/fixtures.py" line="125"/>
         <source>Security key</source>
         <translation>Sicherheitsschlüssel</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="133"/>
+        <location filename="../../development/fixtures.py" line="131"/>
         <source>Unknown device</source>
         <translation>Unbekanntes Gerät</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="139"/>
+        <location filename="../../development/fixtures.py" line="137"/>
         <source>Headphones</source>
         <translation>Kopfhörer</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="145"/>
+        <location filename="../../development/fixtures.py" line="143"/>
         <source>Unknown network</source>
         <translation>Unbekanntes Netzwerk</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="173"/>
-        <location filename="../../core/protection/model.py" line="1323"/>
+        <location filename="../../development/fixtures.py" line="169"/>
+        <location filename="../../core/protection/model.py" line="1229"/>
         <source>Protection enabled</source>
         <translation>Schutz aktiviert</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="174"/>
+        <location filename="../../development/fixtures.py" line="170"/>
         <source>Monitoring started</source>
         <translation>Überwachung gestartet</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="176"/>
+        <location filename="../../development/fixtures.py" line="172"/>
         <source>Travel profile</source>
         <translation>Profil Unterwegs</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="184"/>
+        <location filename="../../development/fixtures.py" line="180"/>
         <source>Keyboard connected</source>
         <translation>Tastatur verbunden</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="185"/>
+        <location filename="../../development/fixtures.py" line="181"/>
         <source>Magic Keyboard · Bluetooth</source>
         <translation>Magic Keyboard · Bluetooth</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="187"/>
-        <location filename="../../development/fixtures.py" line="198"/>
-        <location filename="../../core/protection/model.py" line="1417"/>
-        <location filename="../../core/protection/model.py" line="1811"/>
+        <location filename="../../development/fixtures.py" line="183"/>
+        <location filename="../../development/fixtures.py" line="194"/>
+        <location filename="../../core/protection/model.py" line="1375"/>
+        <location filename="../../core/protection/model.py" line="1841"/>
         <source>Allowed</source>
         <translation>Zugelassen</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="195"/>
+        <location filename="../../development/fixtures.py" line="191"/>
         <source>USB device connected</source>
         <translation>USB-Gerät verbunden</translation>
     </message>
     <message>
-        <location filename="../../development/fixtures.py" line="196"/>
-        <location filename="../../development/simulation.py" line="88"/>
+        <location filename="../../development/fixtures.py" line="192"/>
+        <location filename="../../development/simulation.py" line="86"/>
         <source>DataTraveler · USB storage</source>
         <translation>DataTraveler · USB-Speicher</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="700"/>
+        <location filename="../../core/protection/model.py" line="558"/>
         <source>Incident detected</source>
         <translation>Vorfall erkannt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="708"/>
-        <location filename="../../core/protection/model.py" line="1325"/>
+        <location filename="../../core/protection/model.py" line="566"/>
+        <location filename="../../core/protection/model.py" line="1231"/>
         <source>Protection paused</source>
         <translation>Schutz pausiert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="710"/>
+        <location filename="../../core/protection/model.py" line="568"/>
         <source>No sensors active</source>
         <translation>Keine Sensoren aktiv</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="715"/>
+        <location filename="../../core/protection/model.py" line="573"/>
         <source>Monitoring incomplete</source>
         <translation>Überwachung unvollständig</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="717"/>
+        <location filename="../../core/protection/model.py" line="575"/>
         <source>Loading sensor data</source>
         <translation>Sensordaten werden geladen</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/status.py" line="212"/>
-        <location filename="../../core/protection/model.py" line="718"/>
+        <location filename="../../presentation/views/status.py" line="199"/>
+        <location filename="../../core/protection/model.py" line="576"/>
         <source>Protection active</source>
         <translation>Schutz aktiv</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="775"/>
-        <location filename="../../core/protection/observation.py" line="174"/>
+        <location filename="../../core/protection/model.py" line="633"/>
+        <location filename="../../core/protection/observation.py" line="182"/>
         <source>Observation starting</source>
         <translation>Beobachtung startet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="830"/>
+        <location filename="../../core/protection/model.py" line="688"/>
         <source>Wi-Fi is switched off</source>
         <translation>WLAN ist ausgeschaltet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="832"/>
+        <location filename="../../core/protection/model.py" line="690"/>
         <source>Connected · network identity hidden</source>
         <translation>Verbunden · Netzwerkidentität ausgeblendet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="837"/>
+        <location filename="../../core/protection/model.py" line="695"/>
         <source>Wi-Fi disconnected</source>
         <translation>WLAN nicht verbunden</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="855"/>
-        <location filename="../../core/protection/model.py" line="893"/>
+        <location filename="../../core/protection/model.py" line="727"/>
+        <location filename="../../core/protection/model.py" line="751"/>
         <source>Wi-Fi state changed</source>
         <translation>WLAN-Zustand geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="885"/>
-        <location filename="../../core/protection/model.py" line="1122"/>
-        <location filename="../../core/protection/model.py" line="1779"/>
+        <location filename="../../core/protection/model.py" line="706"/>
+        <location filename="../../core/protection/model.py" line="960"/>
+        <location filename="../../core/protection/model.py" line="1008"/>
+        <location filename="../../core/protection/model.py" line="1809"/>
         <source>Dead-man switch disconnected</source>
         <translation>Dead-Man-Switch getrennt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="929"/>
+        <location filename="../../core/protection/model.py" line="787"/>
         <source>AC Power</source>
         <translation>Netzbetrieb</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="930"/>
+        <location filename="../../core/protection/model.py" line="788"/>
         <source>Battery Power</source>
         <translation>Akkubetrieb</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="931"/>
+        <location filename="../../core/protection/model.py" line="789"/>
         <source>UPS Power</source>
         <translation>USV-Betrieb</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="934"/>
+        <location filename="../../core/protection/model.py" line="792"/>
         <source>Charging</source>
         <translation>Wird geladen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="935"/>
+        <location filename="../../core/protection/model.py" line="793"/>
         <source>Discharging</source>
         <translation>Wird entladen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="936"/>
+        <location filename="../../core/protection/model.py" line="794"/>
         <source>Fully charged</source>
         <translation>Vollständig geladen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="937"/>
+        <location filename="../../core/protection/model.py" line="795"/>
         <source>Finishing charge</source>
         <translation>Ladevorgang wird abgeschlossen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="940"/>
+        <location filename="../../core/protection/model.py" line="798"/>
         <source>AC attached</source>
         <translation>Netzteil angeschlossen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="941"/>
+        <location filename="../../core/protection/model.py" line="799"/>
         <source>Not charging</source>
         <translation>Wird nicht geladen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="951"/>
+        <location filename="../../core/protection/model.py" line="809"/>
         <source>No battery installed</source>
         <translation>Kein Akku installiert</translation>
     </message>
@@ -2212,139 +2250,140 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Stromversorgungszustand geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="983"/>
+        <location filename="../../core/protection/model.py" line="841"/>
         <source>USB observation starting</source>
         <translation>USB-Beobachtung startet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="999"/>
+        <location filename="../../core/protection/model.py" line="857"/>
         <source>Bluetooth observation starting</source>
         <translation>Bluetooth-Beobachtung startet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1038"/>
+        <location filename="../../core/protection/model.py" line="896"/>
         <source>Bluetooth state changed</source>
         <translation>Bluetooth-Zustand geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1039"/>
+        <location filename="../../core/protection/model.py" line="897"/>
         <source>Bluetooth is switched on</source>
         <translation>Bluetooth ist eingeschaltet</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1098"/>
+        <location filename="../../core/protection/model.py" line="986"/>
         <source>USB observation only</source>
         <translation>Nur USB-Beobachtung</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1100"/>
+        <location filename="../../core/protection/model.py" line="988"/>
         <source>Observation only</source>
         <translation>Nur Beobachtung</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1126"/>
+        <location filename="../../core/protection/model.py" line="1012"/>
         <source>Device disconnected</source>
         <translation>Gerät getrennt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2107"/>
+        <location filename="../../core/protection/model.py" line="2159"/>
         <source>The helper completed the selected action.</source>
         <translation>Der Helper hat die ausgewählte Aktion abgeschlossen.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2111"/>
+        <location filename="../../core/protection/model.py" line="2163"/>
         <source>The helper is not connected.</source>
         <translation>Der Helper ist nicht verbunden.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2117"/>
+        <location filename="../../core/protection/model.py" line="2169"/>
         <source>The helper did not respond in time.</source>
         <translation>Der Helper hat nicht rechtzeitig geantwortet.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2121"/>
+        <location filename="../../core/protection/model.py" line="2173"/>
         <source>A newer incident replaced this response.</source>
         <translation>Ein neuerer Vorfall hat diese Reaktion abgelöst.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2129"/>
+        <location filename="../../core/protection/model.py" line="2181"/>
         <source>The helper returned an invalid response.</source>
         <translation>Der Helper hat eine ungültige Antwort geliefert.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2137"/>
+        <location filename="../../core/protection/model.py" line="2189"/>
         <source>The helper did not report a complete result.</source>
         <translation>Der Helper hat kein vollständiges Ergebnis gemeldet.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="707"/>
-        <location filename="../../core/protection/model.py" line="1234"/>
+        <location filename="../../core/protection/model.py" line="565"/>
+        <location filename="../../core/protection/model.py" line="1120"/>
         <source>Setup required</source>
         <translation>Einrichtung erforderlich</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1235"/>
+        <location filename="../../core/protection/model.py" line="1121"/>
         <source>Review devices and finish setup in the main window.</source>
         <translation>Prüfe die Geräte und schließe die Einrichtung im Hauptfenster ab.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1458"/>
+        <location filename="../../core/protection/model.py" line="1416"/>
         <source>Enabled</source>
         <translation>Aktiviert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1977"/>
+        <location filename="../../core/protection/model.py" line="2007"/>
         <source>Countdown expired. Local execution is not yet confirmed.</source>
         <translation>Die Frist ist abgelaufen. Eine lokale Ausführung ist noch nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1982"/>
+        <location filename="../../core/protection/model.py" line="2012"/>
         <source>Response requested</source>
         <translation>Reaktion angefordert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2042"/>
-        <location filename="../../core/protection/model.py" line="2067"/>
+        <location filename="../../core/protection/model.py" line="2072"/>
+        <location filename="../../core/protection/model.py" line="2119"/>
         <source>Local response requested</source>
         <translation>Lokale Reaktion angefordert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2058"/>
+        <location filename="../../core/protection/model.py" line="2110"/>
         <source>Shutdown requested</source>
         <translation>Herunterfahren angefordert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2060"/>
+        <location filename="../../core/protection/model.py" line="2112"/>
         <source>Sleep requested</source>
         <translation>Ruhezustand angefordert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2063"/>
+        <location filename="../../presentation/controllers/self_test.py" line="49"/>
+        <location filename="../../core/protection/model.py" line="2115"/>
         <source>Shredding skipped</source>
         <translation>Shredding übersprungen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2065"/>
+        <location filename="../../core/protection/model.py" line="2117"/>
         <source>Shredding incomplete</source>
         <translation>Shredding unvollständig</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2070"/>
+        <location filename="../../core/protection/model.py" line="2122"/>
         <source>Local response executed</source>
         <translation>Lokale Reaktion ausgeführt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2073"/>
+        <location filename="../../core/protection/model.py" line="2125"/>
         <source>Local response failed</source>
         <translation>Lokale Reaktion fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2074"/>
+        <location filename="../../core/protection/model.py" line="2126"/>
         <source>Local response unavailable</source>
         <translation>Lokale Reaktion nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2077"/>
+        <location filename="../../core/protection/model.py" line="2129"/>
         <source>Simulation · no local action executed</source>
         <translation>Simulation · keine lokale Aktion ausgeführt</translation>
     </message>
@@ -2353,17 +2392,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Lokale Reaktion übermittelt · unbestätigt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2080"/>
+        <location filename="../../core/protection/model.py" line="2132"/>
         <source>Local response outcome unknown</source>
         <translation>Ergebnis der lokalen Reaktion unbekannt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2083"/>
+        <location filename="../../core/protection/model.py" line="2135"/>
         <source>Log only · no primary action requested</source>
         <translation>Nur protokollieren · keine primäre Aktion angefordert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2103"/>
+        <location filename="../../core/protection/model.py" line="2155"/>
         <source>Local execution requested; awaiting confirmation.</source>
         <translation>Lokale Ausführung angefordert; Bestätigung ausstehend.</translation>
     </message>
@@ -2376,7 +2415,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Es ist kein Backend für die lokale Ausführung angebunden.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2114"/>
+        <location filename="../../core/protection/model.py" line="2166"/>
         <source>Simulation only; no local action was executed.</source>
         <translation>Nur Simulation; es wurde keine lokale Aktion ausgeführt.</translation>
     </message>
@@ -2405,99 +2444,104 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Die Ausführung kann teilweise erfolgt oder unbestätigt sein. Die Aktion wird nicht automatisch wiederholt.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2141"/>
+        <location filename="../../core/protection/model.py" line="2193"/>
         <source>The helper policy does not permit this operation.</source>
         <translation>Die Helper-Richtlinie erlaubt diese Aktion nicht.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2145"/>
+        <location filename="../../core/protection/model.py" line="2197"/>
         <source>The helper does not support this selected action.</source>
         <translation>Der Helper unterstützt die ausgewählte Aktion nicht.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2149"/>
+        <location filename="../../core/protection/model.py" line="2201"/>
         <source>Log only is selected; no primary action was requested.</source>
         <translation>Nur protokollieren ist ausgewählt; es wurde keine primäre Aktion angefordert.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2153"/>
+        <location filename="../../core/protection/model.py" line="2205"/>
         <source>No files or folders were selected for shredding.</source>
         <translation>Es waren keine Dateien oder Ordner zum Shredden ausgewählt.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2157"/>
+        <location filename="../../core/protection/model.py" line="2209"/>
         <source>One or more selected files or folders no longer exist.</source>
         <translation>Eine oder mehrere ausgewählte Dateien oder Ordner existieren nicht mehr.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2161"/>
+        <location filename="../../core/protection/model.py" line="2213"/>
         <source>The helper could not access or modify the selected files or folders.</source>
         <translation>Der Helper konnte auf die ausgewählten Dateien oder Ordner nicht zugreifen oder sie nicht bearbeiten.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2166"/>
+        <location filename="../../core/protection/model.py" line="2218"/>
         <source>The helper is busy with another operation.</source>
         <translation>Der Helper führt gerade eine andere Aktion aus.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2169"/>
+        <location filename="../../core/protection/model.py" line="2221"/>
         <source>The helper reached its request limit.</source>
         <translation>Der Helper hat sein Anfragelimit erreicht.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2180"/>
+        <location filename="../../core/protection/model.py" line="2232"/>
         <source>Shutdown was requested as a protection response.</source>
         <translation>Herunterfahren wurde als Schutzreaktion angefordert.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2185"/>
+        <location filename="../../core/protection/model.py" line="2237"/>
         <source>Sleep was requested as a protection response.</source>
         <translation>Ruhezustand wurde als Schutzreaktion angefordert.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2193"/>
+        <location filename="../../core/protection/model.py" line="2245"/>
         <source>Live developer shredding</source>
         <translation>Echtes Entwickler-Shredding</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2195"/>
+        <location filename="../../core/protection/model.py" line="2247"/>
         <source>Shredding response</source>
         <translation>Shredding-Reaktion</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="2199"/>
+        <location filename="../../core/protection/model.py" line="2251"/>
         <source>Live developer response</source>
         <translation>Echte Entwicklerreaktion</translation>
     </message>
     <message>
-        <location filename="../../core/protection/incident.py" line="339"/>
+        <location filename="../../core/protection/incident.py" line="399"/>
         <source>Authenticate to defuse.</source>
         <translation>Zum Entschärfen authentifizieren.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/incident.py" line="341"/>
+        <location filename="../../core/protection/incident.py" line="401"/>
         <source>Authenticate to acknowledge this alarm.</source>
         <translation>Authentifiziere dich, um diesen Alarm zu bestätigen.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/incident.py" line="345"/>
+        <location filename="../../core/protection/incident.py" line="413"/>
         <source>Authenticate to change protection.</source>
         <translation>Authentifiziere dich, um den Schutz zu ändern.</translation>
     </message>
     <message>
+        <location filename="../../core/protection/incident.py" line="405"/>
         <source>Authenticate to pause protection.</source>
         <translation>Authentifiziere dich, um den Schutz zu pausieren.</translation>
     </message>
     <message>
+        <location filename="../../core/protection/incident.py" line="409"/>
         <source>Authenticate to disable sensor monitoring.</source>
         <translation>Authentifiziere dich, um die Sensorüberwachung zu deaktivieren.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/incident.py" line="349"/>
+        <location filename="../../core/protection/incident.py" line="417"/>
         <source>Authenticate to open or quit swiftGuard.</source>
         <translation>Zum Öffnen oder Beenden von swiftGuard authentifizieren.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/preferences.py" line="268"/>
+        <location filename="../../presentation/controllers/preferences.py" line="617"/>
+        <location filename="../../presentation/controllers/preferences.py" line="877"/>
         <source>Authenticate to change security settings.</source>
         <translation>Zum Ändern der Sicherheitseinstellungen authentifizieren.</translation>
     </message>
@@ -2510,173 +2554,176 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nur beobachtet · keine Reaktion</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1155"/>
+        <location filename="../../core/protection/model.py" line="1041"/>
         <source>USB observation unavailable</source>
         <translation>USB-Beobachtung nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1357"/>
+        <location filename="../../core/protection/model.py" line="1315"/>
         <source>Monitored</source>
         <translation>Überwacht</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1359"/>
+        <location filename="../../core/protection/model.py" line="1317"/>
         <source>Excluded</source>
         <translation>Ausgenommen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1406"/>
+        <location filename="../../core/protection/model.py" line="1364"/>
         <source>Approval</source>
         <translation>Freigabe</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1409"/>
+        <location filename="../../core/protection/model.py" line="1367"/>
         <source>Approval revoked</source>
         <translation>Freigabe entzogen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1134"/>
-        <location filename="../../core/protection/model.py" line="1407"/>
+        <location filename="../../core/protection/model.py" line="1020"/>
+        <location filename="../../core/protection/model.py" line="1365"/>
         <source>Approved</source>
         <translation>Freigegeben</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1414"/>
-        <location filename="../../core/protection/model.py" line="1576"/>
+        <location filename="../../core/protection/model.py" line="1372"/>
+        <location filename="../../core/protection/model.py" line="1605"/>
         <source>Device approval changed</source>
         <translation>Gerätefreigabe geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1136"/>
-        <location filename="../../core/protection/model.py" line="1419"/>
+        <location filename="../../core/protection/model.py" line="1022"/>
+        <location filename="../../core/protection/model.py" line="1377"/>
         <source>Not approved</source>
         <translation>Nicht freigegeben</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1495"/>
+        <location filename="../../core/protection/model.py" line="1453"/>
         <source>Defuse period</source>
         <translation>Entschärfungsfrist</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1493"/>
+        <location filename="../../core/protection/model.py" line="1451"/>
         <source>Action</source>
         <translation>Aktion</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="463"/>
+        <location filename="../../core/protection/model.py" line="309"/>
         <source>Configuration verification failed. Changes are blocked; protection continues with the last verified settings.</source>
         <translation>Konfigurationsprüfung fehlgeschlagen. Änderungen sind gesperrt; der Schutz läuft mit den zuletzt geprüften Einstellungen weiter.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="471"/>
-        <location filename="../../core/protection/model.py" line="702"/>
+        <location filename="../../core/protection/model.py" line="317"/>
+        <location filename="../../core/protection/model.py" line="560"/>
         <source>Configuration verification failed</source>
         <translation>Konfigurationsprüfung fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="475"/>
+        <location filename="../../core/protection/model.py" line="321"/>
         <source>Changes blocked</source>
         <translation>Änderungen gesperrt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="525"/>
+        <location filename="../../core/protection/model.py" line="383"/>
         <source>History could not be saved. Protection remains active; some events may be missing after restart.</source>
         <translation>Der Verlauf konnte nicht gespeichert werden. Der Schutz bleibt aktiv; nach einem Neustart können Ereignisse fehlen.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1494"/>
+        <location filename="../../core/protection/model.py" line="1452"/>
         <source>Email</source>
         <translation>E-Mail</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1504"/>
+        <location filename="../../core/protection/model.py" line="1462"/>
+        <location filename="../../core/protection/model.py" line="1537"/>
         <source>On</source>
         <translation>An</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1506"/>
+        <location filename="../../core/protection/model.py" line="1464"/>
+        <location filename="../../core/protection/model.py" line="1539"/>
         <source>Off</source>
         <translation>Aus</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1520"/>
+        <location filename="../../core/protection/model.py" line="1478"/>
         <source>Rule updated</source>
         <translation>Regel aktualisiert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1572"/>
+        <location filename="../../core/protection/model.py" line="1601"/>
         <source>Protection responses changed</source>
         <translation>Schutzreaktionen geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1575"/>
+        <location filename="../../core/protection/model.py" line="1604"/>
         <source>Sensors changed</source>
         <translation>Sensoren geändert</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1588"/>
+        <location filename="../../core/protection/model.py" line="1620"/>
         <source>Settings updated</source>
         <translation>Einstellungen aktualisiert</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="79"/>
+        <location filename="../../development/simulation.py" line="77"/>
         <source>Unapproved USB storage device connected</source>
         <translation>Nicht freigegebenes USB-Speichergerät angeschlossen</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="82"/>
+        <location filename="../../development/simulation.py" line="80"/>
         <source>USB Storage · not approved</source>
         <translation>USB Storage · keine Freigabe</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="85"/>
+        <location filename="../../development/simulation.py" line="83"/>
         <source>Approved USB storage device connected</source>
         <translation>Freigegebenes USB-Speichergerät angeschlossen</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="91"/>
+        <location filename="../../development/simulation.py" line="89"/>
         <source>Bluetooth device connected</source>
         <translation>Bluetooth-Gerät verbunden</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="95"/>
-        <location filename="../../core/protection/model.py" line="965"/>
-        <location filename="../../core/protection/model.py" line="1784"/>
+        <location filename="../../development/simulation.py" line="93"/>
+        <location filename="../../core/protection/model.py" line="823"/>
+        <location filename="../../core/protection/model.py" line="1814"/>
         <source>Charger unplugged</source>
         <translation>Netzteil getrennt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="963"/>
-        <location filename="../../core/protection/model.py" line="1782"/>
+        <location filename="../../core/protection/model.py" line="821"/>
+        <location filename="../../core/protection/model.py" line="1812"/>
         <source>Charger plugged in</source>
         <translation>Netzteil angeschlossen</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="96"/>
+        <location filename="../../development/simulation.py" line="94"/>
         <source>Switched to battery power · 84 %</source>
         <translation>Wechsel auf Akkubetrieb · 84 %</translation>
     </message>
     <message>
-        <location filename="../../development/simulation.py" line="101"/>
+        <location filename="../../development/simulation.py" line="99"/>
         <source>Wi-Fi changed</source>
         <translation>WLAN gewechselt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1787"/>
+        <location filename="../../core/protection/model.py" line="1817"/>
         <source>Network changed</source>
         <translation>Netzwerk gewechselt</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1813"/>
+        <location filename="../../core/protection/model.py" line="1843"/>
         <source>Incident already active</source>
         <translation>Vorfall bereits aktiv</translation>
     </message>
     <message>
+        <location filename="../../presentation/window.py" line="1312"/>
         <source>A protection response is still running. Please wait before quitting.</source>
         <translation>Eine Schutzreaktion läuft noch. Bitte warte mit dem Beenden.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1798"/>
+        <location filename="../../core/protection/model.py" line="1828"/>
         <source>Recorded only · paused</source>
         <translation>Nur erfasst · pausiert</translation>
     </message>
@@ -2685,13 +2732,13 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Frist abgelaufen. Keine lokalen Aktionen ausgeführt.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1819"/>
+        <location filename="../../core/protection/model.py" line="1849"/>
         <source>No matching rule</source>
         <translation>Keine passende Regel</translation>
     </message>
     <message>
         <location filename="../../presentation/i18n.py" line="66"/>
-        <location filename="../../core/protection/model.py" line="1976"/>
+        <location filename="../../core/protection/model.py" line="2006"/>
         <source>Protection response</source>
         <translation>Schutzreaktion</translation>
     </message>
@@ -2706,17 +2753,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>USB-Speicher</translation>
     </message>
     <message>
-        <location filename="../../core/storage/event_store.py" line="485"/>
+        <location filename="../../core/storage/event_store.py" line="357"/>
         <source>Incident interrupted</source>
         <translation>Alarmvorgang unterbrochen</translation>
     </message>
     <message>
-        <location filename="../../core/storage/event_store.py" line="492"/>
+        <location filename="../../core/storage/event_store.py" line="364"/>
         <source>Interrupted · application stopped before resolution</source>
         <translation>Unterbrochen · Anwendung vor Abschluss beendet</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1282"/>
+        <location filename="../../presentation/pages/shredding.py" line="1308"/>
         <source>Shredding</source>
         <translation>Shredding</translation>
     </message>
@@ -2737,12 +2784,12 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Sicheres Löschen ist auf SSDs/APFS sowie in Snapshots oder Backups nicht garantiert.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1287"/>
+        <location filename="../../presentation/pages/shredding.py" line="1313"/>
         <source>Add files</source>
         <translation>Dateien hinzufügen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1291"/>
+        <location filename="../../presentation/pages/shredding.py" line="1317"/>
         <source>Add folder</source>
         <translation>Ordner hinzufügen</translation>
     </message>
@@ -2763,12 +2810,12 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Zurück zu Schutzaktionen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1303"/>
+        <location filename="../../presentation/pages/shredding.py" line="1329"/>
         <source>Selected files and folders</source>
         <translation>Ausgewählte Dateien und Ordner</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1316"/>
+        <location filename="../../presentation/pages/shredding.py" line="1342"/>
         <source>No files or folders selected.</source>
         <translation>Keine Dateien oder Ordner ausgewählt.</translation>
     </message>
@@ -2777,17 +2824,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">{count} ausgewählt · kein Löschen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="677"/>
+        <location filename="../../presentation/pages/shredding.py" line="703"/>
         <source>Size and time unavailable</source>
         <translation>Größe und Dauer nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="686"/>
+        <location filename="../../presentation/pages/shredding.py" line="712"/>
         <source>{size} {unit} · about {seconds} s</source>
         <translation>{size} {unit} · etwa {seconds} s</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="920"/>
+        <location filename="../../presentation/pages/shredding.py" line="946"/>
         <source>Remove</source>
         <translation>Entfernen</translation>
     </message>
@@ -2796,22 +2843,22 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Schätzung aktualisieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/components/buttons.py" line="221"/>
+        <location filename="../../presentation/components/collapse_button.py" line="71"/>
         <source>Back to responses</source>
         <translation>Zurück zu Schutzreaktionen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="211"/>
+        <location filename="../../presentation/pages/devices.py" line="175"/>
         <source>Clear remembered devices</source>
         <translation>Gemerkte Geräte entfernen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/devices.py" line="218"/>
+        <location filename="../../presentation/pages/devices.py" line="182"/>
         <source>Remove disconnected devices without an approval or dead-man switch from this list. Event history stays unchanged.</source>
         <translation>Entfernt getrennte Geräte ohne Freigabe oder Totmannschalter aus dieser Liste. Das Ereignisprotokoll bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1308"/>
+        <location filename="../../presentation/pages/shredding.py" line="1334"/>
         <source>Drag the grip to reorder. Click the cross or press Delete to remove from selection.</source>
         <translation>Am Griff ziehen, um die Reihenfolge zu ändern. Das Kreuz anklicken oder die Löschtaste drücken, um den Eintrag aus der Auswahl zu entfernen.</translation>
     </message>
@@ -2820,8 +2867,8 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Löschberechtigungen werden geprüft…</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="143"/>
-        <location filename="../../presentation/pages/shredding.py" line="150"/>
+        <location filename="../../presentation/pages/shredding.py" line="142"/>
+        <location filename="../../presentation/pages/shredding.py" line="149"/>
         <source>Helper Full Disk Access</source>
         <translation>Festplattenvollzugriff für den Helper</translation>
     </message>
@@ -2834,19 +2881,19 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Öffne Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff. Klicke auf +, drücke Umschalt-Befehl-G, füge den Helper-Pfad unten ein, füge ihn hinzu und aktiviere seinen Schalter. macOS kann einen Neustart des Helpers erfordern.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="194"/>
+        <location filename="../../presentation/pages/shredding.py" line="195"/>
         <source>Installed helper path</source>
         <translation>Pfad zum installierten Helper</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="203"/>
-        <location filename="../../presentation/pages/shredding.py" line="210"/>
-        <location filename="../../presentation/pages/shredding.py" line="215"/>
+        <location filename="../../presentation/pages/shredding.py" line="204"/>
+        <location filename="../../presentation/pages/shredding.py" line="211"/>
+        <location filename="../../presentation/pages/shredding.py" line="216"/>
         <source>Copy helper path</source>
         <translation>Helper-Pfad kopieren</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="175"/>
+        <location filename="../../presentation/pages/shredding.py" line="174"/>
         <source>Open System Settings</source>
         <translation>Systemeinstellungen öffnen</translation>
     </message>
@@ -2855,7 +2902,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">swiftGuard kann diese macOS-Berechtigung nicht verlässlich prüfen. Fortfahren oder Ausblenden dieses Hinweises bestätigt keinen Zugriff. Der Helper prüft weiterhin jede Auswahl; Festplattenvollzugriff hebt keine Dateisperren oder Sicherheitsgrenzen auf.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="156"/>
+        <location filename="../../presentation/pages/shredding.py" line="155"/>
         <source>Allow the helper to delete privacy-protected files and folders by granting Full Disk Access.</source>
         <translation>Gewähre dem Helper Festplattenvollzugriff, damit er datenschutzgeschützte Dateien und Ordner löschen kann.</translation>
     </message>
@@ -2868,7 +2915,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Der Testzugriff des Helpers konnte nicht geprüft werden. Prüfe den Festplattenvollzugriff mit den folgenden Schritten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="167"/>
+        <location filename="../../presentation/pages/shredding.py" line="166"/>
         <source>1. Open System Settings &gt; Privacy &amp; Security &gt; Full Disk Access.</source>
         <translation>1. Öffne Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff.</translation>
     </message>
@@ -2877,12 +2924,12 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">2. Klicke auf +, drücke Umschalt-Befehl-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="181"/>
+        <location filename="../../presentation/pages/shredding.py" line="180"/>
         <source>2. If swiftGuardhelper is already listed, skip to step 3. Otherwise, click +, then press Shift (⇧)-Command (⌘)-G and paste this path to add the helper.</source>
         <translation>2. Falls swiftGuardhelper bereits aufgelistet ist, gehe zu Schritt 3. Andernfalls klicke auf +, drücke Umschalt (⇧)-Befehl (⌘)-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="219"/>
+        <location filename="../../presentation/pages/shredding.py" line="220"/>
         <source>3. Enable the helper&apos;s switch. If macOS requests it, restart the helper before continuing.</source>
         <translation>3. Aktiviere den Schalter des Helpers. Falls macOS dazu auffordert, starte den Helper vor dem Fortfahren neu.</translation>
     </message>
@@ -2891,7 +2938,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nicht erneut anzeigen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="242"/>
+        <location filename="../../presentation/pages/shredding.py" line="243"/>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
@@ -2900,7 +2947,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Weiter zur Auswahl</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="395"/>
+        <location filename="../../presentation/pages/shredding.py" line="396"/>
         <source>Could not open System Settings. Open Privacy &amp; Security &gt; Full Disk Access manually.</source>
         <translation>Die Systemeinstellungen konnten nicht geöffnet werden. Öffne Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff manuell.</translation>
     </message>
@@ -2909,88 +2956,88 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Testzugriff des Helpers wird geprüft…</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="230"/>
+        <location filename="../../presentation/pages/shredding.py" line="231"/>
         <source>Checking helper access automatically. Selection opens once access is confirmed and this window is active.</source>
         <translation>Der Helper-Zugriff wird automatisch geprüft. Die Auswahl öffnet sich, sobald der Zugriff bestätigt und dieses Fenster aktiv ist.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="333"/>
+        <location filename="../../presentation/pages/shredding.py" line="334"/>
         <source>Helper test access confirmed. Return to this window to open selection.</source>
         <translation>Testzugriff des Helpers bestätigt. Kehre zu diesem Fenster zurück, um die Auswahl zu öffnen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="339"/>
+        <location filename="../../presentation/pages/shredding.py" line="340"/>
         <source>Helper test access is denied. Enable Full Disk Access; checking continues automatically.</source>
         <translation>Der Testzugriff des Helpers wurde verweigert. Aktiviere den Festplattenvollzugriff; die Prüfung läuft automatisch weiter.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="345"/>
+        <location filename="../../presentation/pages/shredding.py" line="346"/>
         <source>Helper test access is unavailable. Selection remains blocked; checking continues automatically.</source>
         <translation>Der Testzugriff des Helpers ist nicht verfügbar. Die Auswahl bleibt gesperrt; die Prüfung läuft automatisch weiter.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1396"/>
-        <location filename="../../presentation/pages/shredding.py" line="1423"/>
+        <location filename="../../presentation/pages/shredding.py" line="1450"/>
+        <location filename="../../presentation/pages/shredding.py" line="1477"/>
         <source>Calculating size and time…</source>
         <translation>Größe und Dauer werden berechnet…</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1425"/>
+        <location filename="../../presentation/pages/shredding.py" line="1479"/>
         <source>Total size and time unavailable</source>
         <translation>Gesamtgröße und -dauer nicht verfügbar</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1433"/>
+        <location filename="../../presentation/pages/shredding.py" line="1487"/>
         <source>Total (rough estimate): {estimate}</source>
         <translation>Gesamt (grobe Schätzung): {estimate}</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1437"/>
+        <location filename="../../presentation/pages/shredding.py" line="1491"/>
         <source>Estimated duration exceeds 120 s; shredding may not finish.</source>
         <translation>Geschätzte Dauer über 120 s; das Shredden wird möglicherweise nicht abgeschlossen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1443"/>
+        <location filename="../../presentation/pages/shredding.py" line="1497"/>
         <source>Rough estimate using 50 MiB/s for overwrite and verification. Actual duration may differ. Fixed helper safety limits apply. Reopen this window to update after files change; even shorter estimates may exceed the 120-second deadline.</source>
         <translation>Grobe Schätzung mit 50 MiB/s für Überschreiben und Überprüfung. Die tatsächliche Dauer kann abweichen. Die festen Sicherheitsgrenzen des Helpers gelten. Nach Dateiänderungen dieses Fenster erneut öffnen; auch kürzere Schätzungen können die 120-Sekunden-Frist überschreiten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1669"/>
+        <location filename="../../presentation/pages/shredding.py" line="1733"/>
         <source>Targets not added: {count}. The permission check timed out after 2 minutes. Confirm the macOS access request, then select the targets again.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Die Berechtigungsprüfung hat nach 2 Minuten das Zeitlimit überschritten. Bestätige die macOS-Zugriffsabfrage und wähle die Ziele anschließend nochmals aus.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1676"/>
+        <location filename="../../presentation/pages/shredding.py" line="1739"/>
         <source>Targets not added: {count}. A selected file is locked by another process. Close the file in that app, then click Add files or Add folder to select it again.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Eine ausgewählte Datei ist durch einen anderen Prozess gesperrt. Schließe die Datei in dieser App und wähle sie über „Dateien hinzufügen“ oder „Ordner hinzufügen“ nochmals aus.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1683"/>
+        <location filename="../../presentation/pages/shredding.py" line="1745"/>
         <source>Targets not added: {count}. The helper is busy or the check was interrupted to give an alarm action priority. Select the targets again when it has finished.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Der Helper ist beschäftigt oder die Prüfung wurde zugunsten einer Alarmaktion unterbrochen. Wähle die Ziele anschließend nochmals aus.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1690"/>
+        <location filename="../../presentation/pages/shredding.py" line="1751"/>
         <source>Targets not added: {count}. The combined size of the selected files and folders exceeds 1 GiB.</source>
         <translation>Nicht hinzugefügt: {count}. Die Gesamtgröße der ausgewählten Dateien und Ordner überschreitet 1 GiB.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1696"/>
+        <location filename="../../presentation/pages/shredding.py" line="1756"/>
         <source>Targets not added: {count}. The selection contains more than 256 files and folders (including nested entries).</source>
         <translation>Nicht hinzugefügt: {count}. Die Auswahl enthält mehr als 256 Dateien und Ordner (einschließlich aller Unterordner und ihrer Inhalte).</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1702"/>
+        <location filename="../../presentation/pages/shredding.py" line="1761"/>
         <source>Targets not added: {count}. A selected folder is nested more than 64 levels deep.</source>
         <translation>Nicht hinzugefügt: {count}. Ein ausgewählter Ordner ist mehr als 64 Ebenen tief verschachtelt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1708"/>
+        <location filename="../../presentation/pages/shredding.py" line="1766"/>
         <source>Targets not added: {count}. You can select at most 32 top-level files or folders.</source>
         <translation>Nicht hinzugefügt: {count}. Du kannst höchstens 32 Dateien oder Ordner direkt auswählen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1720"/>
+        <location filename="../../presentation/pages/shredding.py" line="1776"/>
         <source>Targets not added: {count}. The helper could not access the filesystem. Check that the targets are available, then select them again.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Der Helper konnte nicht auf das Dateisystem zugreifen. Prüfe, ob die Ziele verfügbar sind, und wähle sie anschließend nochmals aus.</translation>
     </message>
@@ -3003,8 +3050,8 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Grobe Schätzung mit 50 MiB/s für Überschreiben und Überprüfung. Tatsächliche Dauer und Policy-Grenzen können abweichen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1325"/>
-        <location filename="../../presentation/pages/shredding.py" line="1597"/>
+        <location filename="../../presentation/pages/shredding.py" line="1351"/>
+        <location filename="../../presentation/pages/shredding.py" line="1620"/>
         <source>Helper is checking deletion permissions (up to 2 minutes). Confirm any macOS access request.</source>
         <translation>Der Helper prüft die Löschberechtigungen (bis zu 2 Minuten). Bestätige gegebenenfalls die macOS-Zugriffsabfrage.</translation>
     </message>
@@ -3013,17 +3060,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Erneut prüfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1453"/>
+        <location filename="../../presentation/pages/shredding.py" line="1507"/>
         <source>{count} selected</source>
         <translation>{count} ausgewählt</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1578"/>
+        <location filename="../../presentation/pages/shredding.py" line="1649"/>
         <source>Select files or folders using an absolute path.</source>
         <translation>Dateien oder Ordner mit einem absoluten Pfad auswählen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1649"/>
+        <location filename="../../presentation/pages/shredding.py" line="1694"/>
         <source>Selection changed during the check. Select the new targets again.</source>
         <translation>Die Auswahl wurde während der Prüfung geändert. Bitte wähle die neuen Ziele erneut aus.</translation>
     </message>
@@ -3040,7 +3087,7 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Der Helper ist beschäftigt oder die Prüfung wurde zugunsten einer Alarmaktion unterbrochen. Klicke anschließend auf „Erneut prüfen“.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1714"/>
+        <location filename="../../presentation/pages/shredding.py" line="1771"/>
         <source>Targets not added: {count}. The selection exceeds the helper&apos;s safety limits.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Die Auswahl überschreitet die Sicherheitsgrenzen des Helpers.</translation>
     </message>
@@ -3049,27 +3096,27 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Der Helper konnte nicht auf das Dateisystem zugreifen. Prüfe, ob die Ziele verfügbar sind, und klicke dann auf „Erneut prüfen“.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1727"/>
+        <location filename="../../presentation/pages/shredding.py" line="1782"/>
         <source>Nothing added: update the installed helper to support permission checks that give alarm actions priority.</source>
         <translation>Nichts hinzugefügt: Aktualisiere den installierten Helper, damit Berechtigungsprüfungen Alarmaktionen Vorrang geben.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1733"/>
+        <location filename="../../presentation/pages/shredding.py" line="1787"/>
         <source>Nothing added: the helper could not confirm deletion permissions. Check the helper connection and try again.</source>
         <translation>Nichts hinzugefügt: Der Helper konnte die Löschberechtigungen nicht bestätigen. Prüfe die Helper-Verbindung und versuche es erneut.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1739"/>
+        <location filename="../../presentation/pages/shredding.py" line="1795"/>
         <source>Targets not added: {count}. The helper rejected the selection. Check access rights, links and safety limits.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Der Helper hat die Auswahl abgelehnt. Prüfe Zugriffsrechte, Verknüpfungen und Sicherheitsgrenzen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1763"/>
+        <location filename="../../presentation/pages/shredding.py" line="1820"/>
         <source>Select files</source>
         <translation>Dateien auswählen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/shredding.py" line="1781"/>
+        <location filename="../../presentation/pages/shredding.py" line="1838"/>
         <source>Select folder</source>
         <translation>Ordner auswählen</translation>
     </message>
@@ -3078,102 +3125,102 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">Ein unerwarteter Fehler ist aufgetreten. Die Überwachung wurde beendet. Prüfen Sie das Anwendungsprotokoll und starten Sie swiftGuard neu.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="43"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="48"/>
         <source>The BLAKE2 checksum of the encrypted file differs from the last verified reference. At startup this reference comes from Keychain; during monitoring it is the authenticated in-memory reference. The current file no longer matches the reference; the cause is unknown.</source>
         <translation>Die BLAKE2-Prüfsumme der verschlüsselten Datei weicht von der zuletzt verifizierten Referenz ab. Beim Start stammt diese aus dem Schlüsselbund, während der Überwachung aus dem authentifizierten Arbeitsspeicher. Die aktuelle Datei passt nicht mehr zur Referenz; die Ursache ist unbekannt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="51"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="56"/>
         <source>The expected configuration file is missing. A previously verified file or existing Keychain entries require it to be present.</source>
         <translation>Die erwartete Konfigurationsdatei fehlt. Eine zuvor verifizierte Datei oder vorhandene Schlüsselbund-Einträge setzen voraus, dass sie vorhanden ist.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="56"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="61"/>
         <source>A configuration file appeared outside an authorized settings save. It was not adopted as trusted configuration.</source>
         <translation>Eine Konfigurationsdatei ist außerhalb eines autorisierten Speichervorgangs aufgetaucht. Sie wurde nicht als vertrauenswürdige Konfiguration übernommen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="61"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="66"/>
         <source>The configuration key or checksum reference in Keychain changed since startup. The current file and Keychain state cannot be safely treated as a verified pair.</source>
         <translation>Der Konfigurationsschlüssel oder die Prüfsummenreferenz im Schlüsselbund hat sich seit dem Start geändert. Die aktuelle Datei und der Schlüsselbund können nicht sicher als verifiziertes Paar behandelt werden.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="67"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="72"/>
         <source>The configuration file exists, but its encryption key or checksum reference is missing from Keychain. Verification is not possible.</source>
         <translation>Die Konfigurationsdatei existiert, aber ihr Verschlüsselungsschlüssel oder ihre Prüfsummenreferenz fehlt im Schlüsselbund. Eine Verifizierung ist nicht möglich.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="72"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="77"/>
         <source>Keychain could not be read or updated. Access may have been denied or Keychain may be locked. This is not proof of a changed file.</source>
         <translation>Der Schlüsselbund konnte nicht gelesen oder aktualisiert werden. Möglicherweise wurde der Zugriff verweigert oder der Schlüsselbund ist gesperrt. Dies belegt keine veränderte Datei.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="77"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="82"/>
         <source>A file safety check rejected a symbolic link or a non-regular file. swiftGuard does not follow configuration symlinks.</source>
         <translation>Die Dateisicherheitsprüfung hat einen symbolischen Link oder eine nicht reguläre Datei abgewiesen. swiftGuard folgt keinen symbolischen Links für die Konfiguration.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="82"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="87"/>
         <source>The configuration exceeds the permitted file size. It was rejected before further processing.</source>
         <translation>Die Konfiguration überschreitet die zulässige Dateigröße. Sie wurde vor der weiteren Verarbeitung abgewiesen.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="87"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="92"/>
         <source>Checksum verification passed, but authenticated decryption or JSON decoding failed. The file and encryption key may not belong together, or the data may be invalid.</source>
         <translation>Die Prüfsummenprüfung war erfolgreich, aber die authentifizierte Entschlüsselung oder JSON-Dekodierung ist fehlgeschlagen. Datei und Schlüssel passen möglicherweise nicht zusammen oder die Daten sind ungültig.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="93"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="98"/>
         <source>The decoded settings have unsupported or malformed fields. This can also occur with an incompatible configuration version.</source>
         <translation>Die dekodierten Einstellungen enthalten nicht unterstützte oder ungültige Felder. Dies kann auch bei einer inkompatiblen Konfigurationsversion auftreten.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="98"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="103"/>
         <source>macOS denied access to the configuration or its directory. The file could not be verified; a content change was not confirmed.</source>
         <translation>macOS hat den Zugriff auf die Konfiguration oder ihren Ordner verweigert. Die Datei konnte nicht verifiziert werden; eine Inhaltsänderung wurde nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="103"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="108"/>
         <source>The configuration directory is a symbolic link or is accessible to other users. Saving requires a private directory.</source>
         <translation>Der Konfigurationsordner ist ein symbolischer Link oder für andere Benutzer zugänglich. Zum Speichern ist ein privater Ordner erforderlich.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="108"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="113"/>
         <source>A filesystem operation failed. The file could not be read or saved reliably; a content change was not confirmed.</source>
         <translation>Ein Dateisystemvorgang ist fehlgeschlagen. Die Datei konnte nicht zuverlässig gelesen oder gespeichert werden; eine Inhaltsänderung wurde nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="113"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="118"/>
         <source>Configuration verification or saving failed. No more specific cause was established. Consult the application log; swiftGuard has not confirmed that a file was modified.</source>
         <translation>Die Konfiguration konnte nicht verifiziert oder gespeichert werden. Eine genauere Ursache wurde nicht festgestellt. Prüfe das Anwendungsprotokoll; swiftGuard hat keine Dateiänderung bestätigt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="169"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="177"/>
         <source>Configuration warning</source>
         <translation>Konfigurationswarnung</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="193"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="203"/>
         <source>Configuration could not be verified</source>
         <translation>Konfiguration nicht verifiziert</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="201"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="217"/>
         <source>Monitoring was not started. No settings were reset. Review the application log before restarting.</source>
         <translation>Die Überwachung wurde nicht gestartet. Es wurden keine Einstellungen zurückgesetzt. Prüfe vor dem Neustart das Anwendungsprotokoll.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="207"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="223"/>
         <source>Settings changes are blocked. Monitoring and any active countdown continue with the last verified settings. Review the application log before restarting.</source>
         <translation>Einstellungsänderungen sind gesperrt. Die Überwachung und ein laufender Countdown werden mit den zuletzt verifizierten Einstellungen fortgesetzt. Prüfe vor dem Neustart das Anwendungsprotokoll.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="219"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="235"/>
         <source>Requesting sleep through the helper as a safety measure. No shredding, email or camera action is triggered.</source>
         <translation>Der Ruhezustand wird als Sicherheitsmaßnahme über den Helper angefordert. Es werden kein Shredding, kein E-Mail-Versand und keine Kameraaufnahme ausgelöst.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="265"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="290"/>
         <source>Quit all swiftGuard instances. First check the log, file permissions and Keychain access. If access was denied or Keychain was locked, resolve that and restart; do not reset settings unnecessarily.
 
 If you suspect manipulation or need a fresh installation:
@@ -3200,7 +3247,7 @@ Dabei werden gespeicherte Einstellungen, Freigaben, E-Mail-Zugangsdaten, Ereigni
 5. Starte swiftGuard und richte den Schutz erneut ein.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="366"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="391"/>
         <source>Sleep was requested through the helper as a safety measure.</source>
         <translation>Der Ruhezustand wurde als Sicherheitsmaßnahme über den Helper angefordert.</translation>
     </message>
@@ -3209,17 +3256,17 @@ Dabei werden gespeicherte Einstellungen, Freigaben, E-Mail-Zugangsdaten, Ereigni
         <translation type="vanished">Notfallreaktion: Nur Ruhezustand wird angefordert. Es werden kein Shredding, kein E-Mail-Versand und keine Kameraaufnahme ausgelöst.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="232"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="250"/>
         <source>Affected configuration</source>
         <translation>Betroffene Konfiguration</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="252"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="270"/>
         <source>Check result</source>
         <translation>Prüfergebnis</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="261"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="279"/>
         <source>What you can do</source>
         <translation>Was du tun kannst</translation>
     </message>
@@ -3236,7 +3283,7 @@ Falls die Konfiguration nicht wiederherstellbar ist, führe im Projektordner pyt
 Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App aus einer vertrauenswürdigen Quelle neu. Eine Neuinstallation allein repariert weder Konfiguration noch Schlüsselbund-Einträge. Diese Prüfung verifiziert die Konfiguration, nicht den Programmcode.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="293"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="318"/>
         <source>Application log</source>
         <translation>Anwendungsprotokoll</translation>
     </message>
@@ -3245,7 +3292,7 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation type="vanished">Eine fehlgeschlagene Prüfung allein belegt keine Manipulation.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="307"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="332"/>
         <source>Understood</source>
         <translation>Verstanden</translation>
     </message>
@@ -3254,17 +3301,17 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation type="vanished">Der Helper hat die Ruhezustandsanfrage angenommen. Der tatsächliche Ruhezustand ist nicht bestätigt. Kein automatischer Neuversuch.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="370"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="395"/>
         <source>Sleep could not be requested: the authenticated helper is unavailable or sleep is not permitted. No automatic retry.</source>
         <translation>Ruhezustand konnte nicht angefordert werden: Der authentifizierte Helper ist nicht verfügbar oder Ruhezustand ist nicht erlaubt. Kein automatischer Neuversuch.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="376"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="401"/>
         <source>The helper rejected or failed the sleep request. No automatic retry.</source>
         <translation>Der Helper hat die Ruhezustandsanfrage abgelehnt oder konnte sie nicht ausführen. Kein automatischer Neuversuch.</translation>
     </message>
     <message>
-        <location filename="../../presentation/views/integrity_alert.py" line="381"/>
+        <location filename="../../presentation/views/integrity_alert.py" line="406"/>
         <source>The sleep request outcome is unknown. It will not be sent again automatically.</source>
         <translation>Das Ergebnis der Ruhezustandsanfrage ist unbekannt. Sie wird nicht automatisch erneut gesendet.</translation>
     </message>
@@ -3359,12 +3406,12 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation>Autostart konnte nicht gelesen oder geändert werden. Prüfe das Protokoll und die macOS-Systemeinstellungen &gt; Allgemein &gt; Anmeldeobjekte. Administratorrechte sind nicht erforderlich.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="367"/>
+        <location filename="../../presentation/pages/settings.py" line="389"/>
         <source>Global shortcuts</source>
         <translation>Globale Tastenkürzel</translation>
     </message>
     <message>
-        <location filename="../../core/protection/model.py" line="1460"/>
+        <location filename="../../core/protection/model.py" line="1418"/>
         <source>Disabled</source>
         <translation>Deaktiviert</translation>
     </message>
@@ -3373,27 +3420,27 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation type="vanished">Verwenden Sie Fn, falls Ihre Tastatur dies für F1–F12 benötigt. Manche Konflikte mit System oder Anwendungen werden möglicherweise nicht erkannt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="382"/>
+        <location filename="../../presentation/pages/settings.py" line="404"/>
         <source>Defuse incident</source>
         <translation>Vorfall entschärfen</translation>
     </message>
     <message>
-        <location filename="../../presentation/pages/settings.py" line="385"/>
+        <location filename="../../presentation/pages/settings.py" line="407"/>
         <source>Pause / resume protection</source>
         <translation>Schutz pausieren / fortsetzen</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/preferences.py" line="267"/>
+        <location filename="../../presentation/controllers/preferences.py" line="799"/>
         <source>This shortcut is already selected.</source>
         <translation>Dieses Tastenkürzel ist bereits ausgewählt.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/preferences.py" line="271"/>
+        <location filename="../../presentation/controllers/preferences.py" line="803"/>
         <source>Shortcut could not be registered; it may be in use or unavailable on this system.</source>
         <translation>Das Tastenkürzel konnte nicht registriert werden; es wird möglicherweise bereits verwendet oder ist auf diesem System nicht verfügbar.</translation>
     </message>
     <message>
-        <location filename="../../presentation/controllers/preferences.py" line="277"/>
+        <location filename="../../presentation/controllers/preferences.py" line="809"/>
         <source>Shortcut cleanup failed. Restart swiftGuard.</source>
         <translation>Das Tastenkürzel konnte nicht freigegeben werden. Starte swiftGuard neu.</translation>
     </message>
@@ -3438,27 +3485,27 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation>Die Standortberechtigung konnte nicht geprüft oder angefragt werden.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/monitor.py" line="1122"/>
+        <location filename="../../core/protection/monitor.py" line="946"/>
         <source>Wi-Fi identity unavailable: allow Location Services and enable Wi-Fi monitoring again.</source>
         <translation>WLAN-Identität nicht verfügbar: Erlaube die Ortungsdienste und aktiviere die WLAN-Überwachung erneut.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/monitor.py" line="1161"/>
+        <location filename="../../core/protection/monitor.py" line="985"/>
         <source>Wi-Fi acquisition could not be started.</source>
         <translation>Die WLAN-Abfrage konnte nicht gestartet werden.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/monitor.py" line="1191"/>
+        <location filename="../../core/protection/monitor.py" line="1015"/>
         <source>Wi-Fi acquisition or location access failed.</source>
         <translation>Die WLAN-Abfrage oder der Standortzugriff ist fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/monitor.py" line="1198"/>
+        <location filename="../../core/protection/monitor.py" line="1022"/>
         <source>Connected Wi-Fi identity is unavailable. Check Location Services; this is not proof of a network change.</source>
         <translation>Das verbundene WLAN kann nicht identifiziert werden. Prüfe die Ortungsdienste; dies ist kein Nachweis eines Netzwerkwechsels.</translation>
     </message>
     <message>
-        <location filename="../../core/protection/monitor.py" line="1217"/>
+        <location filename="../../core/protection/monitor.py" line="1046"/>
         <source>Wi-Fi authorization or acquisition timed out.</source>
         <translation>Die WLAN-Freigabe oder -Abfrage hat das Zeitlimit überschritten.</translation>
     </message>
@@ -3498,94 +3545,119 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation>Das Meldeziel konnte nicht geöffnet werden. Kopiere den Bericht und kontaktiere swiftguard@lennolium.dev.</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/settings.py" line="557"/>
         <source>Check helper connection. Option-click runs a self-test.</source>
         <translation>Helper-Verbindung prüfen. Mit Wahltaste-Klick startest du einen Selbsttest.</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/settings.py" line="692"/>
         <source>Self-test running: {done} of {rounds} rounds</source>
         <translation>Selbsttest läuft: {done} von {rounds} Runden</translation>
     </message>
     <message>
+        <location filename="../../presentation/pages/settings.py" line="749"/>
         <source>Stop</source>
         <translation>Stoppen</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="46"/>
         <source>Rounds</source>
         <translation>Runden</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="47"/>
         <source>Started rounds</source>
         <translation>Begonnene Runden</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="50"/>
         <source>Stop reason</source>
         <translation>Abbruchgrund</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="55"/>
         <source>Failure limit reached</source>
         <translation>Fehlergrenze erreicht</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="51"/>
         <source>User request</source>
         <translation>Vom Benutzer gestoppt</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="52"/>
         <source>Incident started</source>
         <translation>Vorfall gestartet</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="53"/>
         <source>Helper not ready</source>
         <translation>Helper nicht bereit</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="56"/>
         <source>response_readiness</source>
         <translation>Reaktionsbereitschaft</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="48"/>
         <source>Failures</source>
         <translation>Fehler</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="169"/>
         <source>Self-test unavailable: helper not ready or incident active.</source>
         <translation>Selbsttest nicht möglich: Helper nicht bereit oder Vorfall aktiv.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="181"/>
+        <location filename="../../presentation/controllers/self_test.py" line="353"/>
         <source>Helper self-test</source>
         <translation>Helper-Selbsttest</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="186"/>
         <source>Run 100 rounds of connection, status and shredding checks against the installed helper? During concurrent checks, an additional action-style connection checks readiness without sending an action. swiftGuard creates and shreds only its own test files. Power actions are never sent. An alarm requests the test to stop. Authentication is required.</source>
         <translation>100 Runden Verbindungs-, Status- und Schredderprüfungen gegen den installierten Helper ausführen? Während paralleler Prüfungen kontrolliert eine zusätzliche Aktionsverbindung die Bereitschaft, ohne eine Aktion auszulösen. swiftGuard erstellt und schreddert nur eigene Testdateien. Energieaktionen werden nie gesendet. Ein Alarm veranlasst den Abbruch des Tests. Eine Authentifizierung ist erforderlich.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="225"/>
         <source>Authenticate to run the helper self-test.</source>
         <translation>Authentifiziere dich, um den Helper-Selbsttest auszuführen.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="253"/>
+        <location filename="../../presentation/controllers/self_test.py" line="261"/>
         <source>The helper self-test could not start.</source>
         <translation>Der Helper-Selbsttest konnte nicht starten.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="336"/>
         <source>Passed</source>
         <translation>Bestanden</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="338"/>
         <source>Cancelled</source>
         <translation>Abgebrochen</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="340"/>
         <source>Failed</source>
         <translation>Fehlgeschlagen</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="359"/>
         <source>Helper self-test passed.</source>
         <translation>Helper-Selbsttest bestanden.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="361"/>
         <source>Helper self-test stopped early.</source>
         <translation>Helper-Selbsttest vorzeitig beendet.</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/self_test.py" line="365"/>
         <source>Helper self-test failed. Details are in the event log.</source>
         <translation>Helper-Selbsttest fehlgeschlagen. Details findest du im Ereignisprotokoll.</translation>
     </message>

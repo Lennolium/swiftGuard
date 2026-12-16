@@ -124,22 +124,34 @@ border/text), ready and excluded states;
 error details are available in their tooltips. Protection does not wait for
 all sensors before evaluating a valid observation from an individual sensor.
 
-USB monitoring uses the recursive extraction in `core/protection/usb_inventory.py`
-and runs the fixed
-`/usr/sbin/system_profiler SPUSBDataType -xml -detailLevel full` command through
-asynchronous `QProcess`.
+USB monitoring uses recursive extraction in `core/protection/usb_inventory.py`.
+On activation, USB and Bluetooth asynchronously query
+`system_profiler -listDataTypes`. USB prefers `SPUSBHostDataType` when available
+and otherwise uses `SPUSBDataType`; Bluetooth requires `SPBluetoothDataType`.
+Discovery failure is reported rather than treated as an empty inventory.
+USB host records require a vendor and product ID, but may omit location and
+serial. The host value `Not Provided` is treated as an absent serial. USB
+approvals compare vendor ID, product ID and serial exactly: an absent serial
+does not match a present one. A serial-less approval cannot distinguish
+different devices reporting the same vendor and product IDs. Names, manufacturer
+and product version are used for presentation, not approval.
+Available data types alone cannot prove that a snapshot is complete.
 The app registers IOKit first-match and termination notifications before the
 initial snapshot, drains both iterators and keeps their callbacks on the Cocoa
 event loop. Each registry change requests a fresh profiler snapshot. Events
 arriving during a scan are retained and trigger a replacement scan before the
 stale snapshot is published. Unmatched events are reported as unverified USB
 changes through the normal incident policy, including possible false alarms.
+A location-free profiler transition can match a registry event only when its
+available identifiers agree and the correspondence is unambiguous. This weaker
+correlation cannot prove that the event and snapshot represent the same
+physical device. Ambiguous changes remain unverified.
 A separate two-second reconciliation deadline starts with the first unresolved
 registry event and is not extended by later events or replacement scans. If
 changes remain unresolved, it reports an unverified USB change through the same
 incident policy while inventory reconciliation continues. Alarm device labels
 use plain text, so device-provided markup cannot alter their presentation.
-A full snapshot is also requested every 30 seconds; after detected sleep the
+A full snapshot is also requested every 120 seconds; after detected sleep the
 native registration is rebuilt and a fresh snapshot requested. Native setup,
 iterator or callback failures restore the prior two-second polling cadence and
 show the fallback in Devices. Scans never overlap and retain the ten-second
@@ -154,6 +166,13 @@ displayed in the device and event pages.
 Failures retain the last known inventory, log the error, and display unavailable
 status; successful recovery clears the error tooltip.
 
+USB diagnostics log aggregate profiler record categories, event reconciliation
+counts and device-list filter/row counts. They contain no device names,
+identifiers, serial numbers, search text or raw profiler data. Inventory
+summaries are repeated only when the counts change or registry events are
+reconciled. Counts alone cannot identify a device or establish why macOS
+omitted a record; unverified changes still follow the normal incident policy.
+
 Bluetooth acquisition and paired-device inventory use the same bounded
 asynchronous profiler lifecycle. Controller-off is a valid state,
 not an acquisition error. Unknown controller state, malformed reports, hidden
@@ -161,14 +180,35 @@ or invalid Bluetooth addresses are explicit failures, not empty successful
 snapshots. Paired but disconnected devices remain distinct from connections.
 Each sensor has its own initial reconciliation and failure status. A USB update never
 disconnects Bluetooth devices or clears a Bluetooth failure, and vice versa.
+Bluetooth connection events request an immediate profiler snapshot. Power
+source notifications likewise request an immediate `pmset -g batt` snapshot.
+When subscriptions are active, both also reconcile every 120 seconds.
+Detected subscription failures are logged and shown in the sensor status;
+they restore the previous five-second polling cadence. Native subscriptions
+are rebuilt after detected sleep, followed by a fresh read.
+To subscribe to disconnects of devices already connected at startup, the
+Bluetooth adapter uses the runtime's `connectedDevices` selector, which is not
+declared in the public SDK. If it is unavailable or fails, monitoring falls
+back to five-second polling rather than assuming all devices are covered.
 
 WLAN monitoring reads physical interfaces through CoreWLAN in the app process,
 instead of assuming `en0` or relying on a subprocess's privacy permissions.
 It does not scan nearby networks or use them as approval identities.
-Polling uses a ten-second interval and a twenty-second acquisition deadline.
+Wi-Fi events request an immediate read. While the subscription is active,
+reconciliation runs every 120 seconds; detected subscription failures or
+unavailable observations restore ten-second polling. Apple documents a
+`com.apple.wifi.events` entitlement for event monitoring; registration
+failures fall back rather than assuming it is available. The acquisition
+deadline is twenty seconds.
 Native reads run off the UI thread, with at most one outstanding read.
 A timeout marks observation unavailable; it cannot forcibly interrupt an OS
 call, and no replacement worker starts until that call returns.
+
+Bluetooth, Wi-Fi and power events are hints to acquire current snapshots,
+not a durable record of every transition. Coalesced changes can return to
+the previous state before a read; a silent native failure may delay detection
+until the next reconciliation or miss a transient change altogether. A live
+registration alone does not establish coverage for all devices and systems.
 
 Starting an enabled WLAN adapter checks Core Location authorization and asks
 macOS for permission only if the choice is still undecided. This also applies
@@ -182,10 +222,19 @@ updates or records geographic locations. The native request uses
 equivalent for running macOS apps, including background execution.
 Both `NSLocationUsageDescription` and `NSLocationWhenInUseUsageDescription`
 are required and localized in production and development bundles.
-Missing descriptions fail explicitly before requesting authorization.
+Missing descriptions block both native WLAN event registration and Core
+Location status checks before native access. Event registration falls back to
+fast polling; WLAN identity remains unavailable without the required metadata
+and authorization.
 Logs record authorization transitions and request submission, not coordinates
 or SSIDs. macOS controls whether a dialog appears; an existing denial cannot
 be overridden or reset by another authorization request.
+
+Bluetooth event monitoring also requires the localized
+`NSBluetoothAlwaysUsageDescription` bundle key. macOS may request Bluetooth
+permission when monitoring starts, including when restoring it at launch.
+Missing metadata is detected before native registration and selects the
+existing fast polling fallback instead of risking a macOS privacy abort.
 
 The native manager remains retained after authorization; status checks use that
 instance rather than the deprecated class-level query. Authorization is checked
@@ -623,20 +672,19 @@ versions. Unhandled Python exceptions are logged with source locations only;
 the exception text stays in the reviewable crash report. Python warnings and
 Qt diagnostics are routed into the same log instead of an unread stderr.
 Native crashes such as segmentation faults write the Python stacks of all
-threads to the private `faults.log` in the same directory. Each launch appends
-a session line with UTC time and PID, and the file is truncated at startup
-once it exceeds 256 KiB. The helper writes to the macOS unified log instead;
-see its README.
+threads to the private `faults.log` in the same directory. After successful
+handler registration, an existing file exceeding 256 KiB is truncated.
+The helper writes to the macOS unified log instead; see its README.
 Native C-stack collection is disabled. If macOS still refuses fault-handler
 registration with `EPERM`, startup continues with an explicit warning in
-`swiftguard.log` and a failure marker in `faults.log`. Native-crash Python
-stacks are unavailable in that session; application logging and catchable
-Python exception reporting remain active. Other setup failures still stop
-startup rather than bypassing file-permission checks.
+`swiftguard.log` without adding session or failure markers to `faults.log`.
+Native-crash Python stacks are unavailable in that session; application
+logging and catchable Python exception reporting remain active. Other setup
+failures still stop startup rather than bypassing file-permission checks.
 Early startup I/O failures record the exception class, errno and stack
 locations in the application log and stderr, without exception text or
 local values. If the log itself cannot be opened, stderr remains the
-diagnostic channel. Session markers alone in `faults.log` are not crashes.
+diagnostic channel. Older `faults.log` files may still contain session markers.
 Application data uses Qt's `GenericDataLocation` plus the stable identifier
 `dev.lennolium.swiftguard`; the visible app name remains `swiftGuard`.
 On macOS logs use the separate `Library/Logs` directory. The app writes no cache.
@@ -913,8 +961,8 @@ The camera stops immediately after capture/failure and pending capture is
 cancelled on exit. A packaged macOS app needs `NSCameraUsageDescription` and the
 camera entitlement when sandboxed; denied access is not reset automatically.
 
-For camera and WLAN location consent while developing, launch the live source
-tree through:
+For camera, Bluetooth and WLAN location consent while developing, launch the
+live source tree through:
 
 ```bash
 .venv-python315/bin/python -B -m scripts.run_development
@@ -923,12 +971,13 @@ tree through:
 This creates an ignored `.development/swiftGuard Development.app` with its own
 stable bundle identifier, `NSCameraUsageDescription`,
 `NSLocationUsageDescription`, `NSLocationWhenInUseUsageDescription`
-(all also German) and an ad-hoc
+and `NSBluetoothAlwaysUsageDescription` (all also German) and an ad-hoc
 signature. It copies the actual framework interpreter, not Python's launcher
 trampoline, and reuses this virtualenv's libraries. Sources stay editable; the
 installed Python and production bundle are untouched. macOS can then request
 camera consent for **swiftGuard Development** when enabling the webcam option,
-and Location Services consent when starting enabled WLAN monitoring.
+Location Services consent when starting enabled WLAN monitoring, and Bluetooth
+consent when starting enabled Bluetooth monitoring.
 Production bundles contain the same purpose keys. Launching bare
 Python from an IDE is not equivalent: missing location purpose metadata is an
 explicit error, not a reason to modify the system Python installation.

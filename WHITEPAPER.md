@@ -254,13 +254,25 @@ The app verifies the helper; the helper verifies the app and its signed requests
 ### Observations and approvals
 
 USB uses IOKit notifications and asynchronous `system_profiler` snapshots;
-Bluetooth uses asynchronous `system_profiler` acquisition, Wi-Fi uses CoreWLAN
-within the GUI app's authorized process, and power uses `pmset -g batt`. USB
-also requests a full snapshot every 30 seconds with a ten-second deadline;
+Bluetooth uses IOBluetooth events and asynchronous `system_profiler`
+acquisition, Wi-Fi uses CoreWLAN events and reads within the GUI app's
+authorized process, and power uses IOKit events and `pmset -g batt`. USB
+also requests a full snapshot every 120 seconds with a ten-second deadline;
 two-second polling is the visible fallback for detected native
-notification failures. Wi-Fi polling is every
-ten seconds with a twenty-second deadline. Acquisitions do not overlap within
+notification failures. Bluetooth, Wi-Fi and power request an immediate
+read on an event and a reconciliation every two minutes while native
+subscriptions are active. Detected subscription failures fall back to
+five-second Bluetooth and power polling and ten-second Wi-Fi polling.
+Wi-Fi acquisition has a twenty-second deadline. Acquisitions do not overlap within
 an adapter. Each sensor has its own lifecycle, baseline and failure state.
+Bluetooth, Wi-Fi and power notifications request a fresh snapshot; they
+are not themselves authoritative inventory. Rapid changes that return to
+the previous state before a snapshot can be missed even when an event is
+delivered. A silent subscription failure can leave persistent changes
+unseen until a later reconciliation, and transient changes may be missed
+altogether. The two-minute cadence therefore trades detection coverage for
+fewer periodic reads. A registration being active does not prove that all
+hardware or OS transitions deliver notifications.
 Reactivation requires fresh inventory but retains the last observed connected
 dead-man identities for the first reconciliation. Their loss can trigger a
 response even before a new baseline is established. An identity already
@@ -278,6 +290,19 @@ sleep the subscription is rebuilt and a new snapshot requested. A silent
 notification failure can still miss a transient device between reconciliations.
 USB approvals continue to match vendor ID, product ID and serial number
 independently of port; location is used only for correlating registry entries.
+On activation, USB and Bluetooth discover supported profiler data types.
+USB prefers the host format when available. Missing location or serial is
+accepted, but vendor and product IDs remain required for external host
+devices. A missing serial matches only another missing serial, not a
+present serial. Consequently, a serial-less approval cannot distinguish
+different devices reporting the same vendor and product IDs. Names and
+product version are presentation metadata, not approval factors. USB
+identifiers are device-reported and can be spoofed.
+Without a profiler location, a registry event can be matched against a
+single unambiguous inventory transition using its available identifiers.
+This weaker correlation does not establish physical identity; ambiguous
+events remain unverified. Discovery cannot itself establish that a profiler
+report includes every device.
 CoreWLAN reads run on a worker
 thread. A timeout retires the result, not the underlying OS call; a stuck native
 call cannot create overlapping replacement workers.
@@ -303,10 +328,10 @@ messages as plain text rather than interpreting them as markup.
 
 | Observation | Requested polling interval | Acquisition timeout |
 | --- | --- | --- |
-| USB | Event-driven + 30 seconds; 2 seconds on native failure | 10 seconds |
-| Bluetooth | 5 seconds | 10 seconds |
-| Wi-Fi | 10 seconds | 20 seconds |
-| Power | 5 seconds | 10 seconds |
+| USB | Event-driven + 120 seconds; 2 seconds on native failure | 10 seconds |
+| Bluetooth | Event-driven + 120 seconds; 5 seconds on native failure | 10 seconds |
+| Wi-Fi | Event-driven + 120 seconds; 10 seconds on native failure or unavailable observation | 20 seconds |
+| Power | Event-driven + 120 seconds; 5 seconds on native failure | 10 seconds |
 
 These values describe the adapters, not a maximum time from physical contact
 to response. The configured incident grace period starts only after the app
@@ -1218,9 +1243,9 @@ Application logs are private rotating files in
 `~/Library/Logs/dev.lennolium.swiftguard/`, together with a private
 `faults.log` for Python stacks after native crashes when fault-handler
 registration succeeds. Native C-stack collection is disabled. If registration
-fails with `EPERM`, startup records a warning in the application log and a
-failure marker in `faults.log`; ordinary logging and Python exception reporting
-remain active, but native-crash Python stacks are unavailable for that session.
+fails with `EPERM`, startup records a warning only in the application log;
+ordinary logging and Python exception reporting remain active, but native-crash
+Python stacks are unavailable for that session.
 Other setup errors are not silently ignored.
 The helper logs sanitized categories to macOS syslog as `swiftguardhelper`
 rather than writing into a
@@ -1285,7 +1310,7 @@ can contain multiple failed operations.
 
 ### Release, installation and maintenance
 
-The [installation guide](INSTALL.md) lists macOS 26 or newer as supported. The installer permits macOS 14 and newer, but earlier systems are unsupported. Install while logged in as the intended user: administrator consent grants installation rights, not helper access to every account on the machine.
+The [installation guide](INSTALL.md) lists macOS 15 or newer as supported. The installer permits macOS 14 and newer, but macOS 14 is unsupported. Install while logged in as the intended user: administrator consent grants installation rights, not helper access to every account on the machine.
 
 **Discovery is not installation.** A manual check or an enabled weekly check
 requests stable release metadata from the project's GitHub endpoint. Automatic

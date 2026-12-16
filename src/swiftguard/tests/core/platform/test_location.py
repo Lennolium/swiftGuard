@@ -125,7 +125,13 @@ class LocationTests(unittest.TestCase):
         """
 
         permission = LocationPermission()
-        with patch("core.platform.location._native_types") as native:
+        with (
+            patch("core.platform.location._native_types") as native,
+            patch(
+                "core.platform.location.has_usage_descriptions",
+                return_value=True,
+            ),
+        ):
             manager = MagicMock()
             native.return_value = (manager, MagicMock())
             instance = manager.alloc.return_value.init.return_value
@@ -145,6 +151,35 @@ class LocationTests(unittest.TestCase):
             self.assertFalse(result.at(0)[0])
             self.assertIn("could not", result.at(0)[1])
             manager.alloc.assert_called_once()
+
+    def test_status_checks_metadata_before_native_manager(self) -> None:
+        """
+        Missing metadata prevents native access even for a status check.
+
+        :return: None.
+        :rtype: None
+        """
+
+        for missing in USAGE_KEYS:
+            with (
+                self.subTest(missing=missing),
+                patch("Foundation.NSBundle") as bundle,
+                patch("core.platform.location._native_types") as native,
+                self.assertLogs("core.platform.location", level="ERROR"),
+            ):
+                bundle.mainBundle().objectForInfoDictionaryKey_.side_effect = (
+                    lambda key, absent=missing: (
+                        None if key == absent else "Wi-Fi access"
+                    )
+                )
+                permission = LocationPermission()
+                result = QSignalSpy(permission.finished)
+                self.assertEqual(
+                    permission.status(), Qt.PermissionStatus.Denied
+                )
+                permission.request()
+                self.assertIn("usage description", result.at(0)[1])
+                native.assert_not_called()
 
     def test_each_usage_key_is_required_before_request(self) -> None:
         """
@@ -495,6 +530,9 @@ class LocationTests(unittest.TestCase):
             contents = target.parent.parent
             info = plistlib.loads((contents / "Info.plist").read_bytes())
             self.assertIn("Wi-Fi", info["NSLocationUsageDescription"])
+            self.assertIn(
+                "Bluetooth", info["NSBluetoothAlwaysUsageDescription"]
+            )
             self.assertEqual(
                 info["NSLocationUsageDescription"],
                 info["NSLocationWhenInUseUsageDescription"],
@@ -504,4 +542,6 @@ class LocationTests(unittest.TestCase):
             ).read_text()
             self.assertIn("NSLocationUsageDescription", german)
             self.assertIn("NSLocationWhenInUseUsageDescription", german)
+            self.assertIn("NSBluetoothAlwaysUsageDescription", german)
+            self.assertIn("Bluetooth", german)
             self.assertIn("Standortzugriff", german)

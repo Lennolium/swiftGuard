@@ -18,9 +18,9 @@ helper.
 
 ## Before installing
 
-- **Compatibility:** macOS 26 or newer is supported. The installer permits
-  macOS 14 and newer, but earlier systems are unsupported. Installation is
-  blocked below macOS 14.
+- **Compatibility:** macOS 15 or newer is supported. The installer also
+  permits macOS 14, but it is unsupported. Installation is blocked below
+  macOS 14.
 - **Account:** Log in as the person who will use swiftGuard. Installation
   requires administrator authorization and configures helper access for the
   eligible logged-in user, not automatically for every account.
@@ -43,6 +43,9 @@ helper.
    and `SHA256SUMS.asc`. Keep the three files together in a folder. If a
    release provides separate checksum files for each architecture, do not mix
    files from different packages.
+
+The optional `third-party-sources.tar.gz` contains source archives for
+third-party components. It is not needed to install or run swiftGuard.
 
 Each file vouches for the next, so the whole chain rests on the key's
 independently checked fingerprint:

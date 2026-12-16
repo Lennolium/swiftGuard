@@ -498,7 +498,7 @@ class PackageTests(unittest.TestCase):
                 self.assertNotIn("@BUILD@", page)
                 self.assertNotIn("Xcode", page)
             welcome = (directory / "Welcome.html").read_text()
-            self.assertIn("macOS 26", welcome)
+            self.assertIn("macOS 15", welcome)
             self.assertIn("macOS 14", welcome)
             self.assertNotIn("Die Installationsfreigabe", welcome)
             self.assertNotIn("Permission to install", welcome)

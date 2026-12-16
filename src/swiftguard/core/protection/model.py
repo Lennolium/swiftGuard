@@ -1002,6 +1002,24 @@ class ProtectionModel(QObject):
                 )
             for name in transitions:
                 connected = name in connected_now
+                device = self.devices[name]
+                label = device.display_name
+                if (
+                    sensor == "USB"
+                    and connected
+                    and name not in self.trusted
+                    and name not in self.dead_man_switches
+                    and device.identity is not None
+                ):
+                    manufacturer = (
+                        dict(device.identity.attributes)
+                        .get("manufacturer", "")
+                        .strip()
+                    )
+                    if manufacturer and manufacturer.casefold() not in (
+                        label.casefold()
+                    ):
+                        label = f"{manufacturer} {label}"
                 self.handle_change(
                     QT_TRANSLATE_NOOP("swiftGuard", "Device connected")
                     if connected
@@ -1012,7 +1030,7 @@ class ProtectionModel(QObject):
                     else QT_TRANSLATE_NOOP(
                         "swiftGuard", "Device disconnected"
                     ),
-                    self.devices[name].display_name
+                    label
                     + " · "
                     + (
                         QT_TRANSLATE_NOOP("swiftGuard", "Dead-man switch")

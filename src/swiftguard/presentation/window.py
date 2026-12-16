@@ -201,6 +201,7 @@ class SwiftGuardWindow(Box):
     device_scope: DesignComboBox
     device_sections: dict[bool, tuple[QWidget, QLabel, QVBoxLayout]]
     device_rows: dict[str, QFrame]
+    device_diagnostic_state: tuple[int, int, int, int, int, bool, int] | None
     trust_controls: dict[str, FeedbackButton]
     dead_man_controls: dict[str, FeedbackButton]
     forget_devices: FeedbackButton
@@ -521,6 +522,14 @@ class SwiftGuardWindow(Box):
         self.status_loading_timer.setSingleShot(True)
         self.status_loading_timer.setInterval(800)
         self.status_loading_timer.timeout.connect(self.show_sensor_loading)
+        self.sensor_note_loading_visible = False
+        self.sensor_note_loading_timer = QTimer(self)
+        self.sensor_note_loading_timer.setSingleShot(True)
+        self.sensor_note_loading_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.sensor_note_loading_timer.setInterval(1500)
+        self.sensor_note_loading_timer.timeout.connect(
+            self.show_sensor_note_loading
+        )
         self.model.changed.connect(self.refresh)
         self.model.countdown_changed.connect(self.refresh_countdown)
         self.model.event_added.connect(self.follow_latest)
@@ -1589,7 +1598,7 @@ class SwiftGuardWindow(Box):
             self.appearance_mode = (
                 "high_contrast"
                 if self.theme == "high_contrast_dark"
-                else self.theme
+                else normalize_appearance(self.theme)
             )
         with QSignalBlocker(self.theme_choice):
             self.theme_choice.setCurrentIndex(index)
@@ -2338,6 +2347,59 @@ class SwiftGuardWindow(Box):
         self.status_loading_visible = True
         self.refresh_status()
 
+    def show_sensor_note_loading(self) -> None:
+        """
+        Reveal a sustained sensor-page acquisition.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.sensor_note_loading_timer.stop()
+        if getattr(self, "_resources_closed", False):
+            return
+        if not any(
+            self.model.observation_state(sensor) == "waiting"
+            for sensor in self.model.sensors
+        ):
+            return
+        self.sensor_note_loading_visible = True
+        self.refresh_sensor_note()
+
+    def refresh_sensor_note(self) -> None:
+        """
+        Delay short loading notices while showing failures immediately.
+
+        :return: None.
+        :rtype: None
+        """
+
+        waiting = any(
+            self.model.observation_state(sensor) == "waiting"
+            for sensor in self.model.sensors
+        )
+        if not waiting:
+            self.sensor_note_loading_timer.stop()
+            self.sensor_note_loading_visible = False
+        elif (
+            not self.sensor_note_loading_visible
+            and not self.sensor_note_loading_timer.isActive()
+        ):
+            self.sensor_note_loading_timer.start()
+        note = status.sensor_observation_note(
+            self, include_waiting=self.sensor_note_loading_visible
+        )
+        self.sensor_status_note.setText(note)
+        self.sensor_status_note.setToolTip(note)
+        self.sensor_intro.setAccessibleDescription(
+            status.sensor_observation_note(self)
+        )
+        for label in (self.sensor_intro, self.sensor_status_note):
+            label.setFixedHeight(2 * label.fontMetrics().lineSpacing())
+        self.sensor_intro.setToolTip(self.sensor_intro.text())
+        self.sensor_status_note.setVisible(bool(note))
+        self.sensor_intro.setVisible(not note)
+
     def acknowledge_outcome(self) -> None:
         """
         Clear the completed incident outcome and refresh the status
@@ -2378,8 +2440,7 @@ class SwiftGuardWindow(Box):
 
         self.refresh_status()
         for name, control in self.sensor_controls.items():
-            with QSignalBlocker(control):
-                control.setChecked(self.model.sensors[name])
+            control.set_monitoring(self.model.sensors[name])
             health = control.observation_text()
             detail = (
                 interface_text(self.model.observation_messages.get(name, ""))
@@ -2399,14 +2460,7 @@ class SwiftGuardWindow(Box):
                 f"{display(control.description)}"
             )
             control.update()
-        sensor_note = status.sensor_observation_note(self)
-        self.sensor_status_note.setText(sensor_note)
-        self.sensor_status_note.setToolTip(sensor_note)
-        for label in (self.sensor_intro, self.sensor_status_note):
-            label.setFixedHeight(2 * label.fontMetrics().lineSpacing())
-        self.sensor_intro.setToolTip(self.sensor_intro.text())
-        self.sensor_status_note.setVisible(bool(sensor_note))
-        self.sensor_intro.setVisible(not sensor_note)
+        self.refresh_sensor_note()
         self.refresh_devices()
         self.open_buttons["sensors"].hint = translate(
             "swiftGuard", "{count} of 4 selected"
@@ -2757,6 +2811,9 @@ class SwiftGuardWindow(Box):
         self.fit_timer.stop()
         self.settings_scroll_timer.stop()
         self.status_loading_timer.stop()
+        self.sensor_note_loading_timer.stop()
+        for control in self.sensor_controls.values():
+            control._loading_timer.stop()
         self.languages.dispose()
         app = QApplication.instance()
         if app is None:

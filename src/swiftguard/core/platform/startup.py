@@ -37,7 +37,7 @@ from core.platform.processes import retire_process  # noqa: F401
 LOGGER = logging.getLogger(__name__)
 LOCK_FILE_NAME = "swiftguard.lock"
 MINIMUM_MACOS_MAJOR = 14
-SUPPORTED_MACOS_MAJOR = 26
+SUPPORTED_MACOS_MAJOR = 15
 
 
 def check_macos_version() -> bool:

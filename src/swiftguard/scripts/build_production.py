@@ -387,6 +387,10 @@ def prepare_bundle(
             "swiftGuard captures an optional alarm photo "
             "after the defuse countdown expires."
         ),
+        NSBluetoothAlwaysUsageDescription=(
+            "swiftGuard monitors Bluetooth device connections "
+            "when Bluetooth monitoring is enabled."
+        ),
         NSLocationUsageDescription=(
             "swiftGuard needs location permission to identify the "
             "connected "
@@ -397,11 +401,12 @@ def prepare_bundle(
         "NSLocationUsageDescription"
     ]
     info_path.write_bytes(plistlib.dumps(info))
-    for language, camera, location in (
+    for language, camera, location, bluetooth in (
         (
             "en",
             info["NSCameraUsageDescription"],
             info["NSLocationUsageDescription"],
+            info["NSBluetoothAlwaysUsageDescription"],
         ),
         (
             "de",
@@ -416,6 +421,10 @@ def prepare_bundle(
                 "zu erkennen. Geografische Standortdaten "
                 "werden nicht erfasst."
             ),
+            (
+                "swiftGuard ueberwacht Bluetooth-Geraeteverbindungen, "
+                "wenn die Bluetooth-Ueberwachung aktiviert ist."
+            ),
         ),
     ):
         localized = bundle / f"Contents/Resources/{language}.lproj"
@@ -424,7 +433,9 @@ def prepare_bundle(
             f'"NSCameraUsageDescription" = {json.dumps(camera)};\n'
             f'"NSLocationUsageDescription" = {json.dumps(location)};\n'
             f'"NSLocationWhenInUseUsageDescription" = '
-            f"{json.dumps(location)};\n",
+            f"{json.dumps(location)};\n"
+            f'"NSBluetoothAlwaysUsageDescription" = '
+            f"{json.dumps(bluetooth)};\n",
             encoding="utf-8",
         )
     from scripts.release_audit import normalize_bundle_rpaths

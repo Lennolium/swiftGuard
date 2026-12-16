@@ -160,8 +160,8 @@ def _enable_fault_log(path: Path) -> None:
 
     The stream stays open for the process lifetime because the handler
     writes to its descriptor from a signal context. An oversized file is
-    truncated before each session marker is appended. Native C stacks
-    are disabled; Python stacks of all threads remain available.
+    truncated only after the handler is enabled. Native C stacks are
+    disabled; Python stacks of all threads remain available.
 
     :param path: Private fault log inside the application log directory.
     :type path: pathlib.Path
@@ -181,19 +181,12 @@ def _enable_fault_log(path: Path) -> None:
         path, "a", encoding="utf-8", opener=private_log_descriptor
     )
     try:
-        if os.fstat(stream.fileno()).st_size > MAX_FAULT_BYTES:
-            stream.truncate(0)
-        started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        stream.write(f"--- session {started} pid={os.getpid()} ---\n")
-        stream.flush()
         # Native C-stack collection can fail with EPERM on macOS.
         try:
             faulthandler.enable(stream, all_threads=True, c_stack=False)
         except PermissionError as error:
             if error.errno != errno.EPERM:
                 raise
-            stream.write("--- native fault handler unavailable: errno=1 ---\n")
-            stream.flush()
             stream.close()
             _fault_stream = None
             logging.getLogger(__name__).warning(
@@ -202,6 +195,12 @@ def _enable_fault_log(path: Path) -> None:
                 "active"
             )
             return
+        try:
+            if os.fstat(stream.fileno()).st_size > MAX_FAULT_BYTES:
+                stream.truncate(0)
+        except OSError:
+            faulthandler.disable()
+            raise
     except Exception:
         stream.close()
         raise

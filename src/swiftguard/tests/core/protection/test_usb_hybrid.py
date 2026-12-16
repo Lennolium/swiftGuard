@@ -75,6 +75,7 @@ class USBHybridTests(unittest.TestCase):
         """
 
         self.monitor = USBMonitor()
+        self.monitor._selected_type = "SPUSBDataType"
         self.addCleanup(self.monitor.stop)
         self.native_start = patch.object(self.monitor._native, "start")
         self.native_stop = patch.object(self.monitor._native, "stop")
@@ -115,7 +116,7 @@ class USBHybridTests(unittest.TestCase):
         ):
             self.monitor.completed(0, QProcess.ExitStatus.NormalExit)
 
-    def test_initial_registration_and_thirty_second_reconciliation(
+    def test_initial_registration_and_two_minute_reconciliation(
         self,
     ) -> None:
         """
@@ -140,10 +141,54 @@ class USBHybridTests(unittest.TestCase):
         ):
             self.monitor.start()
         self.assertEqual(order, ["native", "scan"])
-        self.assertEqual(self.monitor.poll.interval(), 30_000)
+        self.assertEqual(self.monitor.poll.interval(), 120_000)
         self.complete(empty_snapshot())
         self.assertEqual(self.updated.count(), 1)
         self.assertEqual(self.uncertain.count(), 0)
+
+    def test_discovery_preserves_event_until_selected_snapshot(self) -> None:
+        """
+        Keep registry changes while profiler types are being discovered.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor._selected_type = None
+        assert self.monitor._types is not None
+        with patch.object(self.monitor._types, "start") as discover:
+            self.monitor.start()
+            self.monitor._device_changed(
+                USBRegistryEvent("connected", self.identity)
+            )
+        self.assertGreaterEqual(discover.call_count, 1)
+        self.assertEqual(self.process_start.call_count, 0)
+        self.assertEqual(len(self.monitor._events), 1)
+        self.monitor._type_selected("SPUSBDataType")
+        self.assertEqual(self.monitor.process.arguments()[0], "SPUSBDataType")
+        self.assertEqual(len(self.monitor._inflight_events), 1)
+        self.complete(snapshot())
+        self.assertEqual(self.updated.count(), 1)
+        self.assertEqual(self.uncertain.count(), 0)
+
+    def test_discovery_failure_is_visible_and_retried(self) -> None:
+        """
+        Failed discovery cannot publish an empty successful snapshot.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor._selected_type = None
+        assert self.monitor._types is not None
+        failed = QSignalSpy(self.monitor.failed)
+        with patch.object(self.monitor._types, "start"):
+            self.monitor.start()
+            with self.assertLogs("core.protection.monitor", "ERROR"):
+                self.monitor._types.failed.emit("Discovery failed")
+        self.assertEqual(failed.count(), 1)
+        self.assertEqual(self.updated.count(), 0)
+        self.assertEqual(self.monitor.poll.interval(), 2000)
 
     def test_notification_start_failure_keeps_old_polling(self) -> None:
         """
@@ -213,6 +258,127 @@ class USBHybridTests(unittest.TestCase):
         self.assertFalse(
             self.monitor._events_unresolved(devices, (), [removal])
         )
+
+    def test_reconcile_missing_location_requires_unique_match(self) -> None:
+        """
+        Match available evidence without accepting ambiguous changes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        node = {
+            "_name": "Drive",
+            "USBKeyHardwareType": "Removable",
+            "USBDeviceKeyVendorID": "0x1234",
+            "USBDeviceKeyProductID": "0x5678",
+            "USBDeviceKeySerialNumber": "serial-1",
+        }
+        report = [{"_dataType": "SPUSBHostDataType", "_items": [node]}]
+        devices = usb_devices(plistlib.dumps(report))
+        connected = USBRegistryEvent("connected", self.identity)
+        disconnected = USBRegistryEvent("disconnected", self.identity)
+        self.assertFalse(
+            self.monitor._events_unresolved((), devices, [connected])
+        )
+        self.assertFalse(
+            self.monitor._events_unresolved(devices, (), [disconnected])
+        )
+        self.assertTrue(
+            self.monitor._events_unresolved(
+                (), devices, [connected, connected]
+            )
+        )
+        other = USBRegistryEvent(
+            "connected", USBRegistryIdentity(0x1234, 0x5678, 2, "wrong")
+        )
+        self.assertTrue(self.monitor._events_unresolved((), devices, [other]))
+        node["USBDeviceKeySerialNumber"] = "Not Provided"
+        report[0]["_items"] = [node, node]
+        duplicates = usb_devices(plistlib.dumps(report))
+        self.assertTrue(
+            self.monitor._events_unresolved((), duplicates, [connected])
+        )
+        report[0]["_items"] = [node]
+        missing_serial = usb_devices(plistlib.dumps(report))
+        self.assertFalse(
+            self.monitor._events_unresolved((), missing_serial, [connected])
+        )
+
+    def test_inventory_diagnostics_count_without_identifiers(self) -> None:
+        """
+        Diagnose skipped records without logging device-provided values.
+
+        :return: None.
+        :rtype: None
+        """
+
+        report = plistlib.loads(snapshot())
+        records = report[0]["_items"][0]["_items"]
+        records.extend(
+            [
+                {"_name": "private-one", "vendor_id": "private-vendor"},
+                {"_name": "private-two", "product_id": "private-product"},
+                {"_name": "private-three"},
+                {"_name": "private-four", "Built-in_Device": "yes"},
+            ]
+        )
+        self.monitor.start()
+        with self.assertLogs("core.protection.monitor", "INFO") as logs:
+            self.complete(plistlib.dumps(report))
+        output = "\n".join(logs.output)
+        self.assertIn("accepted=1 builtin=2", output)
+        self.assertIn("missing_vendor=1 missing_product=1", output)
+        self.assertIn("unidentified_leaves=1", output)
+        self.assertNotIn("private", output)
+        self.assertNotIn("serial-1", output)
+        self.assertEqual(self.updated.count(), 1)
+
+    def test_reconciliation_diagnostics_distinguish_unknown_and_unmatched(
+        self,
+    ) -> None:
+        """
+        Record only counts while preserving uncertain event handling.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor.start()
+        self.complete(empty_snapshot())
+        self.monitor._device_changed(USBRegistryEvent("connected", None))
+        with self.assertLogs("core.protection.monitor", "INFO") as logs:
+            self.complete(empty_snapshot())
+        output = "\n".join(logs.output)
+        self.assertIn("connected_events=1", output)
+        self.assertIn("missing_identity=1 unmatched=0", output)
+        self.assertNotIn("serial-1", output)
+        self.assertEqual(self.uncertain.count(), 1)
+        self.monitor._device_changed(
+            USBRegistryEvent("connected", self.identity)
+        )
+        with self.assertLogs("core.protection.monitor", "INFO") as logs:
+            self.complete(empty_snapshot())
+        self.assertIn("missing_identity=0 unmatched=1", "\n".join(logs.output))
+        self.assertEqual(self.uncertain.count(), 2)
+
+    def test_rejected_inventory_is_not_published_as_empty(self) -> None:
+        """
+        Record rejection while retaining the last successful inventory.
+
+        :return: None.
+        :rtype: None
+        """
+
+        self.monitor.start()
+        self.complete(snapshot())
+        report = plistlib.loads(snapshot())
+        report[0]["_items"][0]["_items"][0]["location_id"] = 42
+        with self.assertLogs("core.protection.monitor", "WARNING") as logs:
+            self.complete(plistlib.dumps(report))
+        self.assertIn("USB inventory rejected", "\n".join(logs.output))
+        self.assertEqual(self.updated.count(), 1)
+        self.assertEqual(len(self.monitor._last_snapshot or ()), 1)
 
     def test_transient_and_unidentifiable_events_are_not_silenced(
         self,
@@ -461,7 +627,7 @@ class USBHybridTests(unittest.TestCase):
         self.monitor.stop()
         self.monitor.start()
         self.monitor._notification_failed(generation)
-        self.assertEqual(self.monitor.poll.interval(), 30_000)
+        self.assertEqual(self.monitor.poll.interval(), 120_000)
         self.assertEqual(self.uncertain.count(), 0)
 
     def test_restart_preserves_events_while_old_process_exits(self) -> None:
@@ -486,7 +652,11 @@ class USBHybridTests(unittest.TestCase):
             self.monitor._device_changed(
                 USBRegistryEvent("connected", self.identity)
             )
-        self.complete(empty_snapshot())
+        assert self.monitor._types is not None
+        with patch.object(self.monitor._types, "start"):
+            self.complete(empty_snapshot())
+        self.assertEqual(len(self.monitor._events), 1)
+        self.monitor._type_selected("SPUSBDataType")
         self.assertEqual(self.updated.count(), 0)
         self.assertEqual(len(self.monitor._inflight_events), 1)
         self.complete(snapshot())

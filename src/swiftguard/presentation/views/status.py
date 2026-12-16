@@ -43,12 +43,16 @@ if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
 
 
-def sensor_observation_note(window: SwiftGuardWindow) -> str:
+def sensor_observation_note(
+    window: SwiftGuardWindow, *, include_waiting: bool = True
+) -> str:
     """
     Name failed and still-starting sensors without claiming readiness.
 
     :param window: Window providing current sensor states.
     :type window: SwiftGuardWindow
+    :param include_waiting: Include sensors acquiring their baseline.
+    :type include_waiting: bool
     :return: Localized acquisition summary.
     :rtype: str
     """
@@ -64,6 +68,8 @@ def sensor_observation_note(window: SwiftGuardWindow) -> str:
             QT_TRANSLATE_NOOP("swiftGuard", "Fetching sensor data: {sensors}"),
         ),
     ):
+        if state == "waiting" and not include_waiting:
+            continue
         sensors = [
             display(sensor)
             for sensor in window.model.sensors
@@ -260,6 +266,19 @@ def refresh_status(window: SwiftGuardWindow) -> None:
         else translate("swiftGuard", "Pause protection")
         if window.model.armed
         else translate("swiftGuard", "Enable protection")
+    )
+    window.pause.setToolTip(
+        ""
+        if alarm or window.model.setup_required
+        else translate(
+            "swiftGuard",
+            "Pause monitoring; changes will not trigger an alarm",
+        )
+        if window.model.armed
+        else translate(
+            "swiftGuard",
+            "Resume monitoring the selected sensors for changes",
+        )
     )
     symbol = "shield" if alarm else "pause" if window.model.armed else "play"
     color = (

@@ -22,7 +22,9 @@ when macOS Increase Contrast is enabled. It doesn't override an existing
 appearance choice. Optional visual transitions respect macOS Reduce Motion
 without changing monitoring or response timing. The helper and protection
 indicator animations are decorative; their labels convey the current status
-even when motion is disabled.
+even when motion is disabled. Sensor switch, activation and status transitions
+are decorative and follow the confirmed state. Sensor failures are displayed
+immediately.
 
 The interface and accessible labels are available in English and German.
 
