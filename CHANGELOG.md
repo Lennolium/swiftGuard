@@ -15,9 +15,9 @@ available data types and supports the newer `SPUSBHostDataType` as well as the
 legacy format, including devices connected through hubs. The exact first
 affected macOS version is not established.
 
-This fixes a likely cause of missing devices and unverified USB change alerts;
-verification on affected macOS 26+ hardware remains outstanding. Thank you to
-**Johannes G.** for reporting the issue and helping bring it to our attention.
+This fixes a likely cause of missing devices and unverified USB change alerts.
+Thank you to **Johannes G.** for reporting the issue and helping bring it to
+our attention.
 
 ### Other improvements
 
