@@ -19,6 +19,7 @@ __status__ = "Development"
 import tempfile
 import unittest
 from pathlib import Path
+from time import monotonic
 from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
@@ -533,7 +534,6 @@ class UpdateInterfaceTests(unittest.TestCase):
                 )
                 dialog = window.updates.dialog
                 assert dialog is not None
-                QTest.qWait(120)
                 expected = clamp_rect(
                     QRect(
                         QPoint(
@@ -544,6 +544,13 @@ class UpdateInterfaceTests(unittest.TestCase):
                     ),
                     area,
                 )
+                deadline = monotonic() + 3
+                while (
+                    dialog.pos() != expected.topLeft()
+                    and monotonic() < deadline
+                ):
+                    QTest.qWait(20)
+                self.assertEqual(tray.geometry.call_count, 2)
                 self.assertEqual(dialog.pos(), expected.topLeft())
         finally:
             window.close()
