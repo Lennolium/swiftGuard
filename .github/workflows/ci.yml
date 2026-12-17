@@ -17,6 +17,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  attribution-policy-tests:
+    name: Attribution policy tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test attribution policy
+        run: python3 -m unittest discover -s .github/tests -p 'test_*.py' -v
+
   scope:
     uses: ./.github/workflows/change-scope.yml
 
