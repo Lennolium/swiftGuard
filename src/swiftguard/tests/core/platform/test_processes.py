@@ -34,7 +34,10 @@ class DelayedProcess(QProcess):
     Delay child exit deterministically without launching a real process.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare a fake child with independently controlled completion.
 
@@ -63,7 +66,11 @@ class DelayedProcess(QProcess):
             else QProcess.ProcessState.NotRunning
         )
 
-    def start(self, *_: object, **__: object) -> None:
+    def start(
+        self,
+        *_: object,
+        **__: object,
+    ) -> None:
         """
         Simulate acquisition without hardware access.
 

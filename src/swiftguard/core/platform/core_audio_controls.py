@@ -37,7 +37,12 @@ class CoreAudioControls:
     Master output controls on a single CoreAudio device.
     """
 
-    def __init__(self, audio: CoreAudio, device: int, uid: str) -> None:
+    def __init__(
+        self,
+        audio: CoreAudio,
+        device: int,
+        uid: str,
+    ) -> None:
         """
         Pin the controls to a device and its current UID.
 
@@ -60,7 +65,10 @@ class CoreAudioControls:
         if self.audio.uid(self.device) != self.uid:
             raise CoreAudioError("Audio output identity changed")
 
-    def read(self, control: Control) -> float:
+    def read(
+        self,
+        control: Control,
+    ) -> float:
         """
         Read one master output control.
 
@@ -74,7 +82,11 @@ class CoreAudioControls:
         self.audio._read(self.device, selector, "outp", value)
         return float(value.value)
 
-    def write(self, control: Control, value: float) -> None:
+    def write(
+        self,
+        control: Control,
+        value: float,
+    ) -> None:
         """
         Set one master output control after verifying identity.
 

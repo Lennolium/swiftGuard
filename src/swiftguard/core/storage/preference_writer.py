@@ -136,7 +136,10 @@ class PreferenceWriter(QObject):
 
         return bool(self._changes)
 
-    def edit(self, **changes: Unpack[PreferenceChanges]) -> None:
+    def edit(
+        self,
+        **changes: Unpack[PreferenceChanges],
+    ) -> None:
         """
         Merge supplied fields and restart the trailing write deadline.
 
@@ -201,7 +204,10 @@ class PreferenceWriter(QObject):
             self.audited.emit(name, value, timestamp)
         return True
 
-    def close(self, save: bool = True) -> bool:
+    def close(
+        self,
+        save: bool = True,
+    ) -> bool:
         """
         Flush normal shutdown edits or discard them on fatal shutdown.
 
@@ -219,7 +225,8 @@ class PreferenceWriter(QObject):
         return result
 
     def _fail(
-        self, error: SettingsTransferError | OSError | None = None
+        self,
+        error: SettingsTransferError | OSError | None = None,
     ) -> None:
         """
         Latch one failure without overwriting an existing store reason.

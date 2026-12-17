@@ -21,7 +21,10 @@ from pathlib import Path
 from scripts.upstream_sources import Source
 
 
-def _download(source: Source, destination: Path) -> None:
+def _download(
+    source: Source,
+    destination: Path,
+) -> None:
     """
     Download bounded archive bytes and require the pinned digest.
 

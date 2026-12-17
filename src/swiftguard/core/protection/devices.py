@@ -101,7 +101,8 @@ Device.__module__ = "core.protection.model"
 
 
 def same_approval(
-    first: DeviceIdentity | None, second: DeviceIdentity | None
+    first: DeviceIdentity | None,
+    second: DeviceIdentity | None,
 ) -> bool:
     """
     Match device policies independently of USB ports and labels.

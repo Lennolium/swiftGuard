@@ -33,7 +33,10 @@ MAX_FAULT_BYTES = 256 * 1024
 _fault_stream: TextIOWrapper | None = None
 
 
-def private_log_descriptor(path: str, flags: int) -> int:
+def private_log_descriptor(
+    path: str,
+    flags: int,
+) -> int:
     """
     Open each active or rotated log with private regular-file semantics.
 
@@ -211,7 +214,8 @@ def _enable_fault_log(path: Path) -> None:
 
 
 def _private_file_handler(
-    root: logging.Logger, path: Path
+    root: logging.Logger,
+    path: Path,
 ) -> PrivateRotatingFileHandler:
     """
     Keep one private rotating handler for the selected path.

@@ -92,7 +92,10 @@ class SingleInstance:
     Hold one process lock in the private application data directory.
     """
 
-    def __init__(self, data_directory: Path) -> None:
+    def __init__(
+        self,
+        data_directory: Path,
+    ) -> None:
         """
         Retain the shared path and lock for this object's lifetime.
 

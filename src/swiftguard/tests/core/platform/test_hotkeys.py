@@ -64,7 +64,11 @@ class FakeBackend:
         self.removed: list[str] = []
         self.closed = False
 
-    def register(self, shortcut: str, callback: Callable[[], None]) -> object:
+    def register(
+        self,
+        shortcut: str,
+        callback: Callable[[], None],
+    ) -> object:
         """
         Register a simulated shortcut.
 
@@ -81,7 +85,10 @@ class FakeBackend:
         self.callbacks[shortcut] = callback
         return shortcut
 
-    def unregister(self, handle: object) -> None:
+    def unregister(
+        self,
+        handle: object,
+    ) -> None:
         """
         Drop a simulated shortcut.
 

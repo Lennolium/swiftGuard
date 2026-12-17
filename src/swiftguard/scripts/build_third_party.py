@@ -75,7 +75,10 @@ def main() -> None:
         assemble(args.packages, args.release)
 
 
-def verify_package(directory: Path, architecture: str) -> None:
+def verify_package(
+    directory: Path,
+    architecture: str,
+) -> None:
     """
     Validate signed checksum paths before shell verification.
 
@@ -104,7 +107,10 @@ def verify_package(directory: Path, architecture: str) -> None:
             raise ValueError(f"Non-regular release file: {name}")
 
 
-def _checksum_paths(lines: list[str], expected: set[str]) -> list[str]:
+def _checksum_paths(
+    lines: list[str],
+    expected: set[str],
+) -> list[str]:
     """
     Validate checksum entries and return listed relative paths.
 
@@ -132,7 +138,10 @@ def _checksum_paths(lines: list[str], expected: set[str]) -> list[str]:
     return paths
 
 
-def assemble(packages: Path, release: Path) -> None:
+def assemble(
+    packages: Path,
+    release: Path,
+) -> None:
     """
     Merge architecture inventories into one source download.
 
@@ -153,7 +162,9 @@ def assemble(packages: Path, release: Path) -> None:
 
 
 def _add_matching_sources(
-    archive: tarfile.TarFile, arm: Path, intel: Path
+    archive: tarfile.TarFile,
+    arm: Path,
+    intel: Path,
 ) -> None:
     """
     Verify common source inventories before adding each file once.
@@ -195,7 +206,9 @@ def _add_matching_sources(
 
 
 def _add_build_info(
-    archive: tarfile.TarFile, root: Path, architecture: str
+    archive: tarfile.TarFile,
+    root: Path,
+    architecture: str,
 ) -> None:
     """
     Verify and add build provenance for one architecture.
@@ -216,7 +229,11 @@ def _add_build_info(
     archive.add(path, arcname=path.name, recursive=False)
 
 
-def prepare(bundle: Path, archives: Path, helper: Path) -> None:
+def prepare(
+    bundle: Path,
+    archives: Path,
+    helper: Path,
+) -> None:
     """
     Keep sources outside the app; add only notices before signing.
 

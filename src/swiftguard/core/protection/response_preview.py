@@ -27,7 +27,10 @@ class PreviewResponseAdapter(QObject):
     Report simulations or an unconnected backend without OS actions.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Own a cancellable zero-delay callback.
 

@@ -25,7 +25,10 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 APPLICATION_KEY_SALT = b"dev.lennolium.swiftguard.storage.v1"
 
 
-def derive_storage_key(root_key: str, purpose: bytes) -> bytes:
+def derive_storage_key(
+    root_key: str,
+    purpose: bytes,
+) -> bytes:
     """
     Derive a 256-bit key for one storage purpose.
 

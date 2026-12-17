@@ -49,7 +49,10 @@ def template(name: str) -> Template:
     return Template(read_text(f"{STYLES}/{name}.qss"))
 
 
-def style(name: str, **values: str | float) -> str:
+def style(
+    name: str,
+    **values: str | float,
+) -> str:
     """
     Substitute supplied values into a named stylesheet template.
 
@@ -65,7 +68,10 @@ def style(name: str, **values: str | float) -> str:
     return template(name).substitute(values)
 
 
-def stylesheet(theme: Theme, name: str | None = None) -> str:
+def stylesheet(
+    theme: Theme,
+    name: str | None = None,
+) -> str:
     """
     Build the application stylesheet from a theme's colors and dark-mode
     flag.

@@ -32,7 +32,10 @@ class OutputControls(Protocol):
     Access controls on one identified output device.
     """
 
-    def read(self, control: Control) -> float:
+    def read(
+        self,
+        control: Control,
+    ) -> float:
         """
         Read one device control.
 
@@ -42,7 +45,11 @@ class OutputControls(Protocol):
 
         ...
 
-    def write(self, control: Control, value: float) -> None:
+    def write(
+        self,
+        control: Control,
+        value: float,
+    ) -> None:
         """
         Write one device control.
 
@@ -58,7 +65,10 @@ class VolumeOverride:
     Track only changes made by one temporary volume override.
     """
 
-    def __init__(self, output: OutputControls) -> None:
+    def __init__(
+        self,
+        output: OutputControls,
+    ) -> None:
         """
         Prepare a transaction for one output device.
 
@@ -70,7 +80,10 @@ class VolumeOverride:
         self._changes: dict[Control, tuple[float, float]] = {}
         self._active = False
 
-    def apply(self, percent: int) -> None:
+    def apply(
+        self,
+        percent: int,
+    ) -> None:
         """
         Snapshot controls before changing either volume or mute.
 
@@ -102,7 +115,12 @@ class VolumeOverride:
             self.restore()
             raise
 
-    def _set(self, control: Control, original: float, target: float) -> None:
+    def _set(
+        self,
+        control: Control,
+        original: float,
+        target: float,
+    ) -> None:
         """
         Record a change before writing and capture the actual value.
 

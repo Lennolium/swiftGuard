@@ -33,7 +33,9 @@ QT_LEVELS: Final = {
 
 
 def log_qt_message(
-    kind: QtMsgType, context: QMessageLogContext, message: str
+    kind: QtMsgType,
+    context: QMessageLogContext,
+    message: str,
 ) -> None:
     """
     Route Qt diagnostics into the application log instead of stderr.
@@ -70,7 +72,10 @@ class RecentLog(logging.Handler):
         super().__init__(logging.INFO)
         self.records: deque[str] = deque(maxlen=40)
 
-    def emit(self, record: logging.LogRecord) -> None:
+    def emit(
+        self,
+        record: logging.LogRecord,
+    ) -> None:
         """
         Exclude unrelated libraries and exception payloads.
 

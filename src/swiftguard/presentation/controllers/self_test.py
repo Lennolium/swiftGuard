@@ -64,7 +64,10 @@ class SelfTestController(QObject):
 
     changed = Signal()
 
-    def __init__(self, window: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Prepare inert state; never prompt or connect on construction.
 
@@ -202,7 +205,10 @@ class SelfTestController(QObject):
         self.dialog = dialog
         dialog.open()
 
-    def _confirmed(self, result: int) -> None:
+    def _confirmed(
+        self,
+        result: int,
+    ) -> None:
         """
         Request a fresh native challenge after explicit consent.
 
@@ -227,7 +233,11 @@ class SelfTestController(QObject):
             ),
         )
 
-    def _authenticated(self, token: int, success: bool) -> None:
+    def _authenticated(
+        self,
+        token: int,
+        success: bool,
+    ) -> None:
         """
         Revalidate state, then create canaries and start the worker.
 
@@ -269,7 +279,10 @@ class SelfTestController(QObject):
         self.progress = None
         self.changed.emit()
 
-    def stop(self, reason: str = "User request") -> None:
+    def stop(
+        self,
+        reason: str = "User request",
+    ) -> None:
         """
         Cancel pending authentication and the running worker.
 
@@ -304,7 +317,10 @@ class SelfTestController(QObject):
                 else "Protection state changed"
             )
 
-    def _progress(self, report: StressReport) -> None:
+    def _progress(
+        self,
+        report: StressReport,
+    ) -> None:
         """
         Show the latest round count in the helper status line.
 
@@ -318,7 +334,10 @@ class SelfTestController(QObject):
             self.progress = report
             self.changed.emit()
 
-    def _finished(self, report: StressReport) -> None:
+    def _finished(
+        self,
+        report: StressReport,
+    ) -> None:
         """
         Remove canaries and record the sanitized result.
 
@@ -388,7 +407,10 @@ class SelfTestController(QObject):
         ):
             self.window.set_notification("")
 
-    def _cleanup(self, workspace: Path) -> None:
+    def _cleanup(
+        self,
+        workspace: Path,
+    ) -> None:
         """
         Remove the canary directory and log helper leftovers.
 
@@ -406,7 +428,10 @@ class SelfTestController(QObject):
         if leftovers:
             LOGGER.warning(f"Helper self-test leftovers removed: {leftovers}")
 
-    def notice(self, message: str) -> None:
+    def notice(
+        self,
+        message: str,
+    ) -> None:
         """
         Explain a refused start next to the helper settings.
 

@@ -133,7 +133,10 @@ def read_manifest(release: Path) -> tuple[bytes, dict[str, object]]:
     )
 
 
-def _run(arguments: list[str], cwd: Path) -> str:
+def _run(
+    arguments: list[str],
+    cwd: Path,
+) -> str:
     """
     Run developer tools without inherited loader overrides.
 
@@ -215,7 +218,10 @@ def _artifact_mode(metadata: os.stat_result) -> int:
     )
 
 
-def _copy_artifact(source: Path, destination: Path) -> None:
+def _copy_artifact(
+    source: Path,
+    destination: Path,
+) -> None:
     """
     Copy a bounded regular tree without links or writable payload modes.
 
@@ -349,7 +355,11 @@ def minimum_system_version(release: Path) -> str:
     return ".".join(str(value) for value in parts)
 
 
-def _write_script(path: Path, executable: str, action: str) -> None:
+def _write_script(
+    path: Path,
+    executable: str,
+    action: str,
+) -> None:
     """
     Write a fixed native invocation, rejecting non-startup volumes.
 
@@ -375,7 +385,10 @@ def _write_script(path: Path, executable: str, action: str) -> None:
     path.chmod(0o555)
 
 
-def prepare_resources(release: Path, resources: Path) -> None:
+def prepare_resources(
+    release: Path,
+    resources: Path,
+) -> None:
     """
     Render localized Installer pages using the packaged app identity.
 
@@ -443,7 +456,10 @@ def _release_version(release: Path) -> str:
 
 
 def _stage_approved_artifacts(
-    release: Path, payload: Path, directory: Path, manifest: dict[str, object]
+    release: Path,
+    payload: Path,
+    directory: Path,
+    manifest: dict[str, object],
 ) -> None:
     """
     Copy and verify artifacts against the approved manifest.
@@ -485,7 +501,10 @@ def _stage_approved_artifacts(
         )
 
 
-def build_package(release: Path, work: Path) -> Path:
+def build_package(
+    release: Path,
+    work: Path,
+) -> Path:
     """
     Package an approved release without installing or starting it.
 

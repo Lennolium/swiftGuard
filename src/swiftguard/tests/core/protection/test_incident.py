@@ -195,7 +195,10 @@ assert pickle.loads(pickle.dumps(request)) == request
         self.assertEqual(len(self.records), 1)
         self.assertEqual(self.records[0][1], "started")
 
-    def policy(self, access: bool) -> bool:
+    def policy(
+        self,
+        access: bool,
+    ) -> bool:
         """
         Read the currently accepted authentication policy.
 
@@ -207,7 +210,11 @@ assert pickle.loads(pickle.dumps(request)) == request
 
         return self.require_access if access else self.require_defuse
 
-    def record(self, incident: Incident, transition: Transition) -> None:
+    def record(
+        self,
+        incident: Incident,
+        transition: Transition,
+    ) -> None:
         """
         Capture ordered history writes at the lifecycle interface.
 
@@ -440,7 +447,10 @@ assert pickle.loads(pickle.dumps(request)) == request
         authorized = QSignalSpy(lifecycle.shutdown_authorized)
         requested = QSignalSpy(lifecycle.response_requested)
 
-        def reenter(incident: Incident, transition: Transition) -> None:
+        def reenter(
+            incident: Incident,
+            transition: Transition,
+        ) -> None:
             """
             Attempt replacement and quit while recording an expiry.
 

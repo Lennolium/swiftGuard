@@ -45,7 +45,10 @@ PEER_VERIFICATION_LIMIT_SECONDS = 4.0
 
 
 def _local_link(
-    value: str, bundle: Path, binary: Path, executable: Path
+    value: str,
+    bundle: Path,
+    binary: Path,
+    executable: Path,
 ) -> None:
     """
     Reject non-system dependencies and search paths escaping the bundle.
@@ -131,7 +134,10 @@ def _bundle_executable(bundle: Path) -> Path:
 
 
 def _external_rpaths(
-    paths: list[str], bundle: Path, binary: Path, executable: Path
+    paths: list[str],
+    bundle: Path,
+    binary: Path,
+    executable: Path,
 ) -> list[str]:
     """
     Collect search paths that do not pass the local-link check.
@@ -158,7 +164,10 @@ def _external_rpaths(
 
 
 def _rpath_roots(
-    paths: list[str], external: list[str], binary: Path, executable: Path
+    paths: list[str],
+    external: list[str],
+    binary: Path,
+    executable: Path,
 ) -> list[Path]:
     """
     Collect local roots for resolving runtime dependencies.
@@ -226,7 +235,9 @@ def _check_rpath_dependencies(
 
 
 def _normalize_binary_rpaths(
-    binary: Path, bundle: Path, executable: Path
+    binary: Path,
+    bundle: Path,
+    executable: Path,
 ) -> int:
     """
     Remove external search paths from one Mach-O object.
@@ -421,7 +432,10 @@ def _verify_library_constraint(bundle: Path) -> None:
         raise RuntimeError("Library load constraint does not match bundle")
 
 
-def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
+def _verify_release_signatures(
+    bundle: Path,
+    helper: Path,
+) -> dict[str, bool]:
     """
     Verify signatures, entitlements, runtime flags and load constraint.
 
@@ -492,7 +506,10 @@ def _verify_release_signatures(bundle: Path, helper: Path) -> dict[str, bool]:
     return expected
 
 
-def _release_binaries(bundle: Path, helper: Path) -> list[Path]:
+def _release_binaries(
+    bundle: Path,
+    helper: Path,
+) -> list[Path]:
     """
     Collect Mach-O objects while checking bundle filesystem boundaries.
 
@@ -581,7 +598,10 @@ def _inspect_binary(
 
 
 def inspect_release(
-    bundle: Path, helper: Path, machine: str, report: Path
+    bundle: Path,
+    helper: Path,
+    machine: str,
+    report: Path,
 ) -> None:
     """
     Inspect signed objects without starting or installing the app.
@@ -633,7 +653,9 @@ def inspect_release(
 
 
 def _copy_runtime_metadata(
-    package: Distribution, name: str, snapshot: Path
+    package: Distribution,
+    name: str,
+    snapshot: Path,
 ) -> None:
     """
     Copy one installed distribution's metadata into the inventory.
@@ -665,7 +687,8 @@ def _copy_runtime_metadata(
 
 
 def _marker_applies(
-    requirement: Requirement, parent_extras: frozenset[str]
+    requirement: Requirement,
+    parent_extras: frozenset[str],
 ) -> bool:
     """
     Evaluate a requirement marker for each active parent extra.
@@ -703,7 +726,10 @@ def _runtime_requirements(
     ]
 
 
-def _runtime_metadata(root: Path, snapshot: Path) -> None:
+def _runtime_metadata(
+    root: Path,
+    snapshot: Path,
+) -> None:
     """
     Copy runtime dependency metadata, excluding build-only tools.
 
@@ -740,7 +766,10 @@ def _runtime_metadata(root: Path, snapshot: Path) -> None:
         )
 
 
-def _bundled_distributions(report: ET.Element, snapshot: Path) -> None:
+def _bundled_distributions(
+    report: ET.Element,
+    snapshot: Path,
+) -> None:
     """
     Copy metadata of the Python distributions compiled into the app.
 
@@ -765,7 +794,10 @@ def _bundled_distributions(report: ET.Element, snapshot: Path) -> None:
         _copy_runtime_metadata(package, name, snapshot)
 
 
-def _generic_component(name: str, version: str | None) -> dict[str, str]:
+def _generic_component(
+    name: str,
+    version: str | None,
+) -> dict[str, str]:
     """
     Describe a native component without an ecosystem package URL.
 
@@ -822,7 +854,9 @@ def _native_components(report: ET.Element) -> list[dict[str, str]]:
 
 
 def _binary_components(
-    root: Path, bundle: Path, destination: Path
+    root: Path,
+    bundle: Path,
+    destination: Path,
 ) -> tuple[list[dict[str, str]], list[JSONObject]]:
     """
     Detect versioned native binaries with Syft's classifiers.
@@ -885,7 +919,11 @@ def _binary_components(
     ]
 
 
-def _trivy_inventory(root: Path, source: Path, output: Path) -> JSONObject:
+def _trivy_inventory(
+    root: Path,
+    source: Path,
+    output: Path,
+) -> JSONObject:
     """
     Inventory installed Python metadata and Cargo lockfiles with Trivy.
 

@@ -122,7 +122,10 @@ class SensorTile(FeedbackButton):
         )
         self.toggled.connect(self._request_sensor_change)
 
-    def _request_sensor_change(self, enabled: bool) -> None:
+    def _request_sensor_change(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Keep the displayed sensor state until authorization succeeds.
 
@@ -137,7 +140,10 @@ class SensorTile(FeedbackButton):
         if not self.controller.authentication_active:
             self.controller.model.request_sensor_change(self.sensor, enabled)
 
-    def set_monitoring(self, enabled: bool) -> None:
+    def set_monitoring(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Render a confirmed selection without requesting another change.
 
@@ -222,7 +228,10 @@ class SensorTile(FeedbackButton):
             self._settle_status()
         self.update()
 
-    def _animate_status(self, value: float) -> None:
+    def _animate_status(
+        self,
+        value: float,
+    ) -> None:
         """
         Fade in the current status without showing stale text.
 
@@ -250,7 +259,10 @@ class SensorTile(FeedbackButton):
         self._status_phase = 1.0
         self.update()
 
-    def _animate(self, value: float) -> None:
+    def _animate(
+        self,
+        value: float,
+    ) -> None:
         """
         Advance the switch and the one-shot activation accent.
 
@@ -286,7 +298,10 @@ class SensorTile(FeedbackButton):
         self._icon_phase = 1.0
         self.update()
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Settle transitions when the sensor panel is hidden.
 
@@ -310,7 +325,10 @@ class SensorTile(FeedbackButton):
 
         return 112 + 3 * max(0, self.fontMetrics().height() - 18)
 
-    def changeEvent(self, event: QEvent) -> None:
+    def changeEvent(
+        self,
+        event: QEvent,
+    ) -> None:
         """
         Adapt the tile height when its inherited font changes.
 
@@ -346,7 +364,10 @@ class SensorTile(FeedbackButton):
             else QT_TRANSLATE_NOOP("swiftGuard", "● Ready · protection paused")
         )
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the sensor icon, title, and current checked state.
 
@@ -456,7 +477,11 @@ class SensorTile(FeedbackButton):
         )
         paint_focus(p, self, theme.accent, radius=13)
 
-    def _observation_color(self, state: str, active: bool) -> str:
+    def _observation_color(
+        self,
+        state: str,
+        active: bool,
+    ) -> str:
         """
         Give an unavailable or waiting observation priority over arming.
 

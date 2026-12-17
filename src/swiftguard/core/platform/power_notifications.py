@@ -60,7 +60,9 @@ class PowerNotifications:
     """
 
     def __init__(
-        self, changed: Callable[[], None], failed: Callable[[], None]
+        self,
+        changed: Callable[[], None],
+        failed: Callable[[], None],
     ) -> None:
         """
         Prepare inert callbacks and native resource state.
@@ -119,7 +121,11 @@ class PowerNotifications:
             self.stop()
             raise
 
-    def _event(self, generation: object, _context: int) -> None:
+    def _event(
+        self,
+        generation: object,
+        _context: int,
+    ) -> None:
         """
         Queue a native notification.
 

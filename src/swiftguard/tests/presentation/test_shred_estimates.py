@@ -166,7 +166,10 @@ class ShredEstimateServiceTests(unittest.TestCase):
             finally:
                 release.set()
 
-    def wait_for(self, condition: Callable[[], bool]) -> None:
+    def wait_for(
+        self,
+        condition: Callable[[], bool],
+    ) -> None:
         """
         Process Qt events until the fixture condition is true.
 

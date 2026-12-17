@@ -43,7 +43,9 @@ class ProtocolPropertyTests(unittest.TestCase):
         ),
     )
     def test_duplicate_response_fields_are_rejected(
-        self, field: str, duplicate: object
+        self,
+        field: str,
+        duplicate: object,
     ) -> None:
         """
         Reject ambiguous objects even when the first value is valid.
@@ -87,7 +89,11 @@ class ProtocolPropertyTests(unittest.TestCase):
         ),
     )
     def test_outcome_policy(
-        self, command: str, outcome: str, simulation: bool, identifier: str
+        self,
+        command: str,
+        outcome: str,
+        simulation: bool,
+        identifier: str,
     ) -> None:
         """
         Accept outcomes consistent with command and simulation scope.
@@ -149,7 +155,8 @@ class ProtocolPropertyTests(unittest.TestCase):
         )
     )
     def test_protocol_version_is_exact_integer(
-        self, version: bool | int
+        self,
+        version: bool | int,
     ) -> None:
         """
         Reject wrong versions including integer-shaped booleans.
@@ -186,7 +193,9 @@ class ProtocolPropertyTests(unittest.TestCase):
         ),
     )
     def test_invalid_response_field_types(
-        self, field: str, invalid: object
+        self,
+        field: str,
+        invalid: object,
     ) -> None:
         """
         Reject generated wrong field types independently of transport.

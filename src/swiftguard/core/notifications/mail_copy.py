@@ -149,7 +149,10 @@ EMAIL_COPY: dict[str, dict[str, str]] = {
 
 
 def _shred_status(
-    copy: dict[str, str], scenario: str, enabled: bool, count: int
+    copy: dict[str, str],
+    scenario: str,
+    enabled: bool,
+    count: int,
 ) -> str:
     """
     Format the captured shredding setting for the message.
@@ -179,7 +182,10 @@ def _shred_status(
 
 
 def _photo_status(
-    copy: dict[str, str], scenario: str, photo: bool, requested: bool
+    copy: dict[str, str],
+    scenario: str,
+    photo: bool,
+    requested: bool,
 ) -> str:
     """
     Select the localized photo status for the message.

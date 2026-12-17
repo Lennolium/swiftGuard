@@ -171,7 +171,11 @@ class IncidentLifecycle(QObject):
 
         return self._pending is not None
 
-    def start(self, event: Event, simulation: bool = False) -> None:
+    def start(
+        self,
+        event: Event,
+        simulation: bool = False,
+    ) -> None:
         """
         Capture one trigger without extending an already active clock.
 
@@ -209,7 +213,10 @@ class IncidentLifecycle(QObject):
         self._record_transition(incident, "started")
         self._start_countdown(incident)
 
-    def _start_countdown(self, incident: Incident) -> None:
+    def _start_countdown(
+        self,
+        incident: Incident,
+    ) -> None:
         """
         Publish the trigger before starting its countdown.
 
@@ -270,7 +277,10 @@ class IncidentLifecycle(QObject):
             self._dispatching_response = False
 
     def request(
-        self, operation: Operation, *, notice_pending: bool = False
+        self,
+        operation: Operation,
+        *,
+        notice_pending: bool = False,
     ) -> None:
         """
         Authorize one operation against its original incident identity.
@@ -311,7 +321,9 @@ class IncidentLifecycle(QObject):
         )
 
     def _operation_available(
-        self, operation: Operation, notice_pending: bool
+        self,
+        operation: Operation,
+        notice_pending: bool,
     ) -> bool:
         """
         Check incident-state prerequisites after reconciling the clock.
@@ -337,7 +349,10 @@ class IncidentLifecycle(QObject):
             )
         return True
 
-    def _operation_requires_authentication(self, operation: Operation) -> bool:
+    def _operation_requires_authentication(
+        self,
+        operation: Operation,
+    ) -> bool:
         """
         Apply the existing incident and access authentication policy.
 
@@ -362,7 +377,10 @@ class IncidentLifecycle(QObject):
             and self._authentication_required(False)
         )
 
-    def _reject_unprotected_quit(self, operation: Operation) -> bool:
+    def _reject_unprotected_quit(
+        self,
+        operation: Operation,
+    ) -> bool:
         """
         Block an unauthenticated exit while a response is committed.
 
@@ -456,7 +474,11 @@ class IncidentLifecycle(QObject):
         self._pending = None
         self._authentication.cancel()
 
-    def _authentication_completed(self, token: int, success: bool) -> None:
+    def _authentication_completed(
+        self,
+        token: int,
+        success: bool,
+    ) -> None:
         """
         Consume a matching reply once and reject superseded incidents.
 
@@ -487,7 +509,10 @@ class IncidentLifecycle(QObject):
             return
         self._authorize(pending[2])
 
-    def _authorize(self, operation: Operation) -> None:
+    def _authorize(
+        self,
+        operation: Operation,
+    ) -> None:
         """
         Apply authorized transitions without discarding history.
 

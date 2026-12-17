@@ -64,7 +64,10 @@ class CIBadgeTests(unittest.TestCase):
         self.counts = {key: 0 for keys in SCANS.values() for key in keys}
         self.scans.write_text(json.dumps(self.counts))
 
-    def refresh(self, run_id: str = "123") -> bool:
+    def refresh(
+        self,
+        run_id: str = "123",
+    ) -> bool:
         """
         Apply a snapshot to the fixture README.
 

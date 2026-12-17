@@ -227,7 +227,9 @@ class CommunityAcknowledgementsTests(unittest.TestCase):
             raise AssertionError(endpoint)
 
         def graphql(
-            query: str, variables: dict[str, str], path: tuple[str, ...]
+            query: str,
+            variables: dict[str, str],
+            path: tuple[str, ...],
         ) -> list[dict[str, object]]:
             """
             Supply discussions, comments and nested replies.

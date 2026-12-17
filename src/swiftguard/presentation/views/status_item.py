@@ -237,7 +237,10 @@ class MacStatusItem(QObject):
 
     activated = Signal(object)
 
-    def __init__(self, parent: QObject) -> None:
+    def __init__(
+        self,
+        parent: QObject,
+    ) -> None:
         """
         Create a native status item with a weakly owned Objective-C
         target.
@@ -268,7 +271,10 @@ class MacStatusItem(QObject):
 
                 owner: ReferenceType[MacStatusItem] | None = None
 
-                def activate_(self, sender: NativeButton) -> None:
+                def activate_(
+                    self,
+                    sender: NativeButton,
+                ) -> None:
                     """
                     Emit a tray trigger and restore selection on the
                     next Qt turn.
@@ -299,7 +305,10 @@ class MacStatusItem(QObject):
         self.symbol: str | None = None
         self.selected: bool = False
 
-    def setIcon(self, icon: QIcon) -> None:
+    def setIcon(
+        self,
+        icon: QIcon,
+    ) -> None:
         """
         Convert a Qt icon to an 18-point native template image at screen
         density.
@@ -330,7 +339,10 @@ class MacStatusItem(QObject):
         image.setTemplate_(True)
         self.item.button().setImage_(image)
 
-    def setToolTip(self, text: str) -> None:
+    def setToolTip(
+        self,
+        text: str,
+    ) -> None:
         """
         Set the native status button's hover text.
 
@@ -342,7 +354,10 @@ class MacStatusItem(QObject):
 
         self.item.button().setToolTip_(text)
 
-    def set_selected(self, selected: bool) -> None:
+    def set_selected(
+        self,
+        selected: bool,
+    ) -> None:
         """
         Persist the selection state and apply native button
         highlighting.

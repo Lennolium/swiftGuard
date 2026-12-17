@@ -85,7 +85,10 @@ class AuthenticationTests(unittest.TestCase):
         self.model.close()
         self.challenge.stop()
 
-    def reply(self, success: bool) -> None:
+    def reply(
+        self,
+        success: bool,
+    ) -> None:
         """
         Deliver the current mocked native challenge result.
 

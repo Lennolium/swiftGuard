@@ -93,7 +93,10 @@ class USBHybridTests(unittest.TestCase):
             0x1234, 0x5678, 0x100000, "serial-1"
         )
 
-    def complete(self, payload: bytes) -> None:
+    def complete(
+        self,
+        payload: bytes,
+    ) -> None:
         """
         Deliver one successful inert profiler result.
 
@@ -864,7 +867,10 @@ class USBNativeIteratorTests(unittest.TestCase):
         source._cf = cf = MagicMock()
 
         def properties(
-            entry: int, output: object, allocator: object, options: int
+            entry: int,
+            output: object,
+            allocator: object,
+            options: int,
         ) -> int:
             """
             Return an inert owned property dictionary handle.
@@ -919,7 +925,10 @@ class USBNativeIteratorTests(unittest.TestCase):
         source._io = io
         identity = USBRegistryIdentity(1, 2, 3, "synthetic")
 
-        def registry_id(entry: int, output: object) -> int:
+        def registry_id(
+            entry: int,
+            output: object,
+        ) -> int:
             """
             Supply stable synthetic registry IDs.
 

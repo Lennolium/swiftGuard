@@ -115,7 +115,8 @@ def build_developer(window: SwiftGuardWindow) -> None:
     for title, kind in simulations:
 
         def simulate_selected(
-            checked: bool = False, name: SimulationKind = kind
+            checked: bool = False,
+            name: SimulationKind = kind,
         ) -> None:
             """
             Run the simulation command bound to this developer button.
@@ -195,7 +196,10 @@ def build_developer(window: SwiftGuardWindow) -> None:
     box.body.addWidget(notice)
 
 
-def confirm_helper_arm(window: SwiftGuardWindow, armed: bool) -> None:
+def confirm_helper_arm(
+    window: SwiftGuardWindow,
+    armed: bool,
+) -> None:
     """
     Require fresh consent without nesting the protection event loop.
 

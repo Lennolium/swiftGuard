@@ -372,7 +372,10 @@ class PackageTests(unittest.TestCase):
 
         commands: list[list[str]] = []
 
-        def fake_run(arguments: list[str], cwd: Path) -> str:
+        def fake_run(
+            arguments: list[str],
+            cwd: Path,
+        ) -> str:
             """
             Record tools and emulate the native compiled plan.
 
@@ -541,7 +544,10 @@ class PackageTests(unittest.TestCase):
 
         commands: list[list[str]] = []
 
-        def fake_run(arguments: list[str], cwd: Path) -> str:
+        def fake_run(
+            arguments: list[str],
+            cwd: Path,
+        ) -> str:
             """
             Simulate developer commands without invoking native tools.
 
@@ -1023,7 +1029,10 @@ print("Exact-path stop and unrelated-process preservation verified.")
         lock.write_bytes(b"")
         lock.chmod(0o600)
 
-        def filesystem(operation: str, path: Path) -> None:
+        def filesystem(
+            operation: str,
+            path: Path,
+        ) -> None:
             """
             Exercise shared native filesystem code as the fixture owner.
 

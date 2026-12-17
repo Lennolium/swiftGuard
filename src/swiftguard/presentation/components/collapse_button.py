@@ -36,7 +36,10 @@ class CollapseButton(FeedbackButton):
     Compact button that hides its containing floating panel.
     """
 
-    def __init__(self, box: Box) -> None:
+    def __init__(
+        self,
+        box: Box,
+    ) -> None:
         """
         Create a collapse control connected to the supplied panel.
 
@@ -76,7 +79,10 @@ class CollapseButton(FeedbackButton):
         else:
             self.clicked.connect(box.close)
 
-    def focusInEvent(self, event: QFocusEvent) -> None:
+    def focusInEvent(
+        self,
+        event: QFocusEvent,
+    ) -> None:
         """
         Show the outline for keyboard navigation, not panel activation.
 
@@ -93,7 +99,10 @@ class CollapseButton(FeedbackButton):
         )
         super().focusInEvent(event)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the panel's circular collapse control.
 

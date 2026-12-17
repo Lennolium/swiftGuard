@@ -83,7 +83,10 @@ class MaintenanceController(QObject):
 
     changed = Signal()
 
-    def __init__(self, window: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Prepare inert controls; never prompt or execute on construction.
 
@@ -184,7 +187,11 @@ class MaintenanceController(QObject):
             ["print", "system/dev.lennolium.swiftguardhelper"],
         )
 
-    def receive_running(self, code: int, status: QProcess.ExitStatus) -> None:
+    def receive_running(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+    ) -> None:
         """
         Distinguish a running process, a stopped job and unknown status.
 
@@ -214,7 +221,10 @@ class MaintenanceController(QObject):
             LOGGER.warning("Cannot determine helper process state")
         self.changed.emit()
 
-    def running_error(self, error: QProcess.ProcessError) -> None:
+    def running_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Keep recovery controls usable when process state is unknown.
 
@@ -286,7 +296,10 @@ class MaintenanceController(QObject):
                 )
             )
 
-    def confirm(self, operation: MaintenanceOperation) -> None:
+    def confirm(
+        self,
+        operation: MaintenanceOperation,
+    ) -> None:
         """
         Ask explicitly before native administrator authorization.
 
@@ -379,7 +392,9 @@ class MaintenanceController(QObject):
         dialog.open()
 
     def start(
-        self, operation: MaintenanceOperation, remove_data: bool
+        self,
+        operation: MaintenanceOperation,
+        remove_data: bool,
     ) -> None:
         """
         Launch only a fixed installed tool with enumerated operations.
@@ -460,7 +475,10 @@ class MaintenanceController(QObject):
         self.window.session.helper.probe()
         self.check_running()
 
-    def notice(self, message: str) -> None:
+    def notice(
+        self,
+        message: str,
+    ) -> None:
         """
         Use the app's translated, visible notification channel.
 

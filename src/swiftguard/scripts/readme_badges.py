@@ -24,7 +24,10 @@ from scripts.release_metadata import VERSION_PATTERN, ReleaseMetadata
 
 
 def update_readme(
-    readme: Path, bundle: Path, metadata: ReleaseMetadata, architecture: str
+    readme: Path,
+    bundle: Path,
+    metadata: ReleaseMetadata,
+    architecture: str,
 ) -> None:
     """
     Update version and app size after a verified release build.
@@ -111,7 +114,10 @@ def _bundle_size(bundle: Path) -> int:
     )
 
 
-def _replace_readme(readme: Path, updated: str) -> None:
+def _replace_readme(
+    readme: Path,
+    updated: str,
+) -> None:
     """
     Atomically publish updated badges while preserving README modes.
 

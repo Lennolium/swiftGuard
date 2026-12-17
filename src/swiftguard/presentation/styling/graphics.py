@@ -186,7 +186,10 @@ def banner_pixmap(
     return pixmap
 
 
-def global_point(widget: QWidget, point: QPoint) -> QPoint:
+def global_point(
+    widget: QWidget,
+    point: QPoint,
+) -> QPoint:
     """
     Map a widget-local point into global window coordinates.
 

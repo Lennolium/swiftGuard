@@ -53,7 +53,9 @@ class Delivery(QObject, Generic[_T]):
     _ready = Signal()
 
     def __init__(
-        self, changed: Callable[[_T], None], failed: Callable[[], None]
+        self,
+        changed: Callable[[_T], None],
+        failed: Callable[[], None],
     ) -> None:
         """
         Prepare bounded delivery on the current Qt thread.
@@ -119,7 +121,10 @@ class Delivery(QObject, Generic[_T]):
             self._broken = False
             self._scheduled = False
 
-    def put(self, value: _T) -> None:
+    def put(
+        self,
+        value: _T,
+    ) -> None:
         """
         Queue a captured event without calling application code.
 

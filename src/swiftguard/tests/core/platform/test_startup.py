@@ -55,7 +55,10 @@ class FakeProcess(QObject):
     ExitStatus = QProcess.ExitStatus
     ProcessError = QProcess.ProcessError
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Initialize an inert process fixture.
 
@@ -72,7 +75,11 @@ class FakeProcess(QObject):
         self.killed = False
         self.waited_ms: int | None = None
 
-    def start(self, executable: str, arguments: list[str]) -> None:
+    def start(
+        self,
+        executable: str,
+        arguments: list[str],
+    ) -> None:
         """
         Record command arguments without executing the command.
 
@@ -144,7 +151,10 @@ class FakeProcess(QObject):
         self.killed = True
         self.current_state = self.ProcessState.NotRunning
 
-    def waitForFinished(self, timeout: int) -> bool:
+    def waitForFinished(
+        self,
+        timeout: int,
+    ) -> bool:
         """
         Record the bounded wait requested by production code.
 
@@ -277,7 +287,10 @@ class StartupTests(unittest.TestCase):
             LockError = QLockFile.LockError
             error_to_return: object
 
-            def __init__(self, path: str) -> None:
+            def __init__(
+                self,
+                path: str,
+            ) -> None:
                 """
                 Retain the selected lock error.
 
@@ -290,7 +303,10 @@ class StartupTests(unittest.TestCase):
                 del path
                 self.selected_error = type(self).error_to_return
 
-            def setStaleLockTime(self, timeout: int) -> None:
+            def setStaleLockTime(
+                self,
+                timeout: int,
+            ) -> None:
                 """
                 Accept the production stale-lock setting.
 
@@ -302,7 +318,10 @@ class StartupTests(unittest.TestCase):
 
                 del timeout
 
-            def tryLock(self, timeout: int) -> bool:
+            def tryLock(
+                self,
+                timeout: int,
+            ) -> bool:
                 """
                 Simulate an unsuccessful lock attempt.
 

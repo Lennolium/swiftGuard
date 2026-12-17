@@ -198,7 +198,9 @@ class HelperClientTests(unittest.IsolatedAsyncioTestCase):
         original_connect = asyncio.open_unix_connection
 
         async def local_connect(
-            path: Path, *, limit: int
+            path: Path,
+            *,
+            limit: int,
         ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
             """
             Keep the AF_UNIX address below macOS's short path limit.
@@ -237,7 +239,9 @@ class HelperClientTests(unittest.IsolatedAsyncioTestCase):
         self.temporary.cleanup()
 
     async def peer(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
     ) -> None:
         """
         Fragment controlled replies without executing commands.

@@ -42,7 +42,10 @@ from resources import PREFIX
 if TYPE_CHECKING:
     from core.protection.model import Device
 
-    def QT_TRANSLATE_NOOP(context: str, source: str) -> str:
+    def QT_TRANSLATE_NOOP(
+        context: str,
+        source: str,
+    ) -> str:
         """
         Describe Qt's unchanged translation source string for static
         checking.
@@ -69,7 +72,10 @@ MODEL_FRAGMENTS = (
 )
 
 
-def compact_time(moment: QDateTime, locale: QLocale) -> str:
+def compact_time(
+    moment: QDateTime,
+    locale: QLocale,
+) -> str:
     """
     Format localized seconds with a short rather than named time zone.
 
@@ -90,7 +96,11 @@ def compact_time(moment: QDateTime, locale: QLocale) -> str:
     return locale.toString(moment, pattern)
 
 
-def event_stamp(start: datetime, end: datetime | None, locale: QLocale) -> str:
+def event_stamp(
+    start: datetime,
+    end: datetime | None,
+    locale: QLocale,
+) -> str:
     """
     Show the clock for today's events and a date for earlier events.
 
@@ -113,7 +123,10 @@ def event_stamp(start: datetime, end: datetime | None, locale: QLocale) -> str:
 
 
 def translate(
-    context: str, source: str, disambiguation: str | None = None, n: int = -1
+    context: str,
+    source: str,
+    disambiguation: str | None = None,
+    n: int = -1,
 ) -> str:
     """
     Look up text through the translators installed on the Qt
@@ -254,7 +267,10 @@ def plain_tooltip(text: str) -> str:
 
 
 def bind(
-    widget: QWidget, property_name: str, source: str, **values: str
+    widget: QWidget,
+    property_name: str,
+    source: str,
+    **values: str,
 ) -> None:
     """
     Store a translation binding and immediately update its widget
@@ -342,7 +358,10 @@ class LanguageManager(QObject):
 
     changed = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Initialize system-language mode without installing translators
         yet.
@@ -376,7 +395,10 @@ class LanguageManager(QObject):
                 return language
         return "en"
 
-    def set_language(self, mode: str) -> None:
+    def set_language(
+        self,
+        mode: str,
+    ) -> None:
         """
         Load a supported catalog, replace translators, and notify
         listeners.
@@ -416,7 +438,8 @@ class LanguageManager(QObject):
         self.changed.emit()
 
     def _load_catalogs(
-        self, language: str
+        self,
+        language: str,
     ) -> tuple[QTranslator, QTranslator | None]:
         """
         Load both catalogs before disturbing the active language.

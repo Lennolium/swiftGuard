@@ -88,7 +88,11 @@ class NativeSigningKey:
     Retain a nonexportable software P-256 private-key reference.
     """
 
-    def __init__(self, reference: object, public_key: bytes) -> None:
+    def __init__(
+        self,
+        reference: object,
+        public_key: bytes,
+    ) -> None:
         """
         Keep the private reference and its exportable public identity.
 
@@ -187,7 +191,10 @@ class NativeSigningKey:
         return reference
 
     @staticmethod
-    def _validate_reference(reference: object, tag: bytes) -> None:
+    def _validate_reference(
+        reference: object,
+        tag: bytes,
+    ) -> None:
         """
         Verify private-key properties before updating its display label.
 
@@ -231,7 +238,10 @@ class NativeSigningKey:
                     f"status={status}"
                 )
 
-    def sign(self, message: bytes) -> bytes:
+    def sign(
+        self,
+        message: bytes,
+    ) -> bytes:
         """
         Sign exact session-bound bytes without exporting private data.
 
@@ -263,7 +273,11 @@ class SignedSession:
     Bind every request to the authenticated helper's fresh challenge.
     """
 
-    def __init__(self, challenge: bytes, key: NativeSigningKey) -> None:
+    def __init__(
+        self,
+        challenge: bytes,
+        key: NativeSigningKey,
+    ) -> None:
         """
         Start a connection-local signing sequence at zero.
 
@@ -282,7 +296,10 @@ class SignedSession:
         self._sequence = 0
 
     @classmethod
-    async def open(cls, challenge: bytes) -> SignedSession:
+    async def open(
+        cls,
+        challenge: bytes,
+    ) -> SignedSession:
         """
         Access the Keychain only after native helper authentication.
 
@@ -295,7 +312,10 @@ class SignedSession:
         key = await _off_loop(NativeSigningKey.load)
         return cls(challenge, key)
 
-    async def encode(self, payload: bytes) -> bytes:
+    async def encode(
+        self,
+        payload: bytes,
+    ) -> bytes:
         """
         Sign a bounded request and advance the connection counter.
 

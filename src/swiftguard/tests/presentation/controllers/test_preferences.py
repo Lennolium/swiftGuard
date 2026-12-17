@@ -110,7 +110,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.authentication_request = authentication.start()
         self.addCleanup(authentication.stop)
 
-    def window(self, *, theme: str = "system") -> SwiftGuardWindow:
+    def window(
+        self,
+        *,
+        theme: str = "system",
+    ) -> SwiftGuardWindow:
         """
         Build a non-monitoring fixture with deterministic teardown.
 
@@ -129,7 +133,10 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.addCleanup(self.dispose_window, window)
         return window
 
-    def dispose_window(self, window: SwiftGuardWindow) -> None:
+    def dispose_window(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Finish Qt deletion before the next fixture constructs widgets.
 

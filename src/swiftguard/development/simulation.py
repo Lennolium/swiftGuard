@@ -27,7 +27,10 @@ else:
     from PySide6.QtCore import QT_TRANSLATE_NOOP
 
 
-def simulate(model: ProtectionModel, kind: SimulationKind) -> None:
+def simulate(
+    model: ProtectionModel,
+    kind: SimulationKind,
+) -> None:
     """
     Simulate a sensor event and apply fixture approvals and response
     rules.

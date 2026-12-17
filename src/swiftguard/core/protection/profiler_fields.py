@@ -17,7 +17,12 @@ __status__ = "Development"
 import re
 
 
-def text(record: dict[str, object], key: str, *, required: bool = True) -> str:
+def text(
+    record: dict[str, object],
+    key: str,
+    *,
+    required: bool = True,
+) -> str:
     """
     Read a profiler string without inventing missing device identities.
 
@@ -38,7 +43,10 @@ def text(record: dict[str, object], key: str, *, required: bool = True) -> str:
     return value.strip()
 
 
-def identifier(record: dict[str, object], key: str) -> str:
+def identifier(
+    record: dict[str, object],
+    key: str,
+) -> str:
     """
     Normalize hexadecimal model identifiers like the legacy monitor.
 

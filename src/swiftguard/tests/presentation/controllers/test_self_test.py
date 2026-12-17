@@ -157,7 +157,10 @@ class SelfTestControllerTests(unittest.TestCase):
         self.assertEqual(event.result, "Passed")
         self.assertEqual(self.window.notification_target, "events")
 
-    def finish(self, report: StressReport) -> None:
+    def finish(
+        self,
+        report: StressReport,
+    ) -> None:
         """
         Complete an authenticated run with a given report.
 

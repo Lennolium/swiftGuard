@@ -25,7 +25,8 @@ import apsw
 
 
 def _key_connection(
-    connection: apsw.Connection, key: bytes
+    connection: apsw.Connection,
+    key: bytes,
 ) -> apsw.Connection:
     """
     Enable authenticated encryption before accessing database content.
@@ -64,7 +65,10 @@ def _key_connection(
     return connection
 
 
-def _private_file(name: str, directory: int) -> os.stat_result:
+def _private_file(
+    name: str,
+    directory: int,
+) -> os.stat_result:
     """
     Verify the directory entry without opening or modifying its target.
 
@@ -139,7 +143,9 @@ def _roll_back_journal(
 
 
 def open_history(
-    path: Path, identity: tuple[int, int] | None, key: bytes
+    path: Path,
+    identity: tuple[int, int] | None,
+    key: bytes,
 ) -> tuple[apsw.Connection, tuple[int, int]]:
     """
     Pin the private namespace before SQLite opens its file by name.

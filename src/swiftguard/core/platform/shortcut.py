@@ -71,7 +71,10 @@ PATTERN = re.compile(
 )
 
 
-def _key_code(key: str, physical_code: str | None) -> int:
+def _key_code(
+    key: str,
+    physical_code: str | None,
+) -> int:
     """
     Resolve and validate the recorded or legacy physical key code.
 
@@ -90,7 +93,11 @@ def _key_code(key: str, physical_code: str | None) -> int:
     return code
 
 
-def _reserved_system_chord(modifiers: set[str], key: str, code: int) -> bool:
+def _reserved_system_chord(
+    modifiers: set[str],
+    key: str,
+    code: int,
+) -> bool:
     """
     Identify macOS-reserved combinations from both saved key identities.
 
@@ -110,7 +117,10 @@ def _reserved_system_chord(modifiers: set[str], key: str, code: int) -> bool:
     )
 
 
-def _reserved_shift_option_chord(modifiers: set[str], codes: set[int]) -> bool:
+def _reserved_shift_option_chord(
+    modifiers: set[str],
+    codes: set[int],
+) -> bool:
     """
     Match reserved Shift/Option/Command combinations.
 
@@ -131,7 +141,10 @@ def _reserved_shift_option_chord(modifiers: set[str], codes: set[int]) -> bool:
     return modifiers == {"Alt", "Cmd"} and KEY_CODES["D"] in codes
 
 
-def _reserved_control_chord(modifiers: set[str], codes: set[int]) -> bool:
+def _reserved_control_chord(
+    modifiers: set[str],
+    codes: set[int],
+) -> bool:
     """
     Match reserved Control combinations against physical key identities.
 

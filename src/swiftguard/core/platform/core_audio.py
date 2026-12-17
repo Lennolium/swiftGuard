@@ -107,7 +107,10 @@ class CoreAudio:
         self.cf.CFRelease.restype = None
 
     @staticmethod
-    def _address(selector: str, scope: str = "glob") -> _Address:
+    def _address(
+        selector: str,
+        scope: str = "glob",
+    ) -> _Address:
         """
         Build a master-element CoreAudio property address.
 
@@ -146,7 +149,12 @@ class CoreAudio:
         if size.value != ctypes.sizeof(value):
             raise CoreAudioError(f"Invalid CoreAudio {selector} size")
 
-    def _uint(self, device: int, selector: str, scope: str = "glob") -> int:
+    def _uint(
+        self,
+        device: int,
+        selector: str,
+        scope: str = "glob",
+    ) -> int:
         """
         Read a 32-bit property.
 
@@ -159,7 +167,10 @@ class CoreAudio:
         return value.value
 
     def _array(
-        self, device: int, selector: str, scope: str = "glob"
+        self,
+        device: int,
+        selector: str,
+        scope: str = "glob",
     ) -> list[int]:
         """
         Read a bounded array of CoreAudio object identifiers.
@@ -181,7 +192,10 @@ class CoreAudio:
         self._read(device, selector, scope, values)
         return list(values)
 
-    def uid(self, device: int) -> str:
+    def uid(
+        self,
+        device: int,
+    ) -> str:
         """
         Read and release a device UID returned by CoreAudio.
 
@@ -228,7 +242,10 @@ class CoreAudio:
                 continue
         return found, default
 
-    def device_for_uid(self, uid: str) -> int:
+    def device_for_uid(
+        self,
+        uid: str,
+    ) -> int:
         """
         Resolve an output UID to a current device ID.
 
@@ -244,7 +261,10 @@ class CoreAudio:
                 continue
         raise CoreAudioError("Audio output device is unavailable")
 
-    def controls(self, device: int) -> CoreAudioControls:
+    def controls(
+        self,
+        device: int,
+    ) -> CoreAudioControls:
         """
         Create controls pinned to a device UID.
 

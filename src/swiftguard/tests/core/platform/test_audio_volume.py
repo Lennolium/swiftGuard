@@ -37,7 +37,10 @@ class FakeOutput:
         self.writes: list[tuple[Control, float]] = []
         self.fail: Control | None = None
 
-    def read(self, control: Control) -> float:
+    def read(
+        self,
+        control: Control,
+    ) -> float:
         """
         Read.
 
@@ -47,7 +50,11 @@ class FakeOutput:
 
         return self.values[control]
 
-    def write(self, control: Control, value: float) -> None:
+    def write(
+        self,
+        control: Control,
+        value: float,
+    ) -> None:
         """
         Write.
 
@@ -178,7 +185,10 @@ class VolumeOverrideTests(unittest.TestCase):
 
         original_write = self.output.write
 
-        def rounded(control: Control, value: float) -> None:
+        def rounded(
+            control: Control,
+            value: float,
+        ) -> None:
             """
             Rounded.
 

@@ -63,7 +63,10 @@ class FakeCoreAudio:
             raise TimeoutError("Test did not release output query")
         return self.internal, 2
 
-    def device_for_uid(self, uid: str) -> int:
+    def device_for_uid(
+        self,
+        uid: str,
+    ) -> int:
         """
         Device for uid.
 
@@ -74,7 +77,10 @@ class FakeCoreAudio:
         self.chosen.append(uid)
         return 1 if uid == "internal" else 2
 
-    def controls(self, _device: int) -> FakeOutput:
+    def controls(
+        self,
+        _device: int,
+    ) -> FakeOutput:
         """
         Controls.
 
@@ -102,7 +108,11 @@ class BlockingOutput(FakeOutput):
         self.started = threading.Event()
         self.resume = threading.Event()
 
-    def write(self, control: Control, value: float) -> None:
+    def write(
+        self,
+        control: Control,
+        value: float,
+    ) -> None:
         """
         Write.
 
@@ -168,7 +178,10 @@ class AudioWorkerTests(unittest.TestCase):
         self.assertFalse(self.worker._thread.is_alive())
         self.patch.stop()
 
-    def wait_for(self, condition: Callable[[], bool]) -> None:
+    def wait_for(
+        self,
+        condition: Callable[[], bool],
+    ) -> None:
         """
         Wait for.
 

@@ -40,7 +40,11 @@ class HotkeyBackend(Protocol):
     Native operations used by the session hotkey owner.
     """
 
-    def register(self, shortcut: str, callback: Callable[[], None]) -> object:
+    def register(
+        self,
+        shortcut: str,
+        callback: Callable[[], None],
+    ) -> object:
         """
         Register one supported shortcut or raise HotkeyError.
 
@@ -52,7 +56,10 @@ class HotkeyBackend(Protocol):
         :rtype: object
         """
 
-    def unregister(self, handle: object) -> None:
+    def unregister(
+        self,
+        handle: object,
+    ) -> None:
         """
         Release one native registration.
 
@@ -181,7 +188,12 @@ class CarbonHotkeys:
         self._carbon = carbon
         return carbon
 
-    def _dispatch(self, _next: int, event: int, _data: int) -> int:
+    def _dispatch(
+        self,
+        _next: int,
+        event: int,
+        _data: int,
+    ) -> int:
         """
         Dispatch only registered hotkey IDs, never raw key events.
 
@@ -220,7 +232,11 @@ class CarbonHotkeys:
             )
         return 0
 
-    def register(self, shortcut: str, callback: Callable[[], None]) -> object:
+    def register(
+        self,
+        shortcut: str,
+        callback: Callable[[], None],
+    ) -> object:
         """
         Register an exclusive validated physical chord.
 
@@ -253,7 +269,10 @@ class CarbonHotkeys:
         self._handles[identity.identifier] = handle
         return identity.identifier
 
-    def unregister(self, handle: object) -> None:
+    def unregister(
+        self,
+        handle: object,
+    ) -> None:
         """
         Remove dispatch before releasing the native registration.
 

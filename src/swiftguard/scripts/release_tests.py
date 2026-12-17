@@ -52,7 +52,11 @@ class Progress(Protocol):
     """
 
     def __call__(
-        self, architecture: str, message: str, *, complete: bool = False
+        self,
+        architecture: str,
+        message: str,
+        *,
+        complete: bool = False,
     ) -> None:
         """
         Report a release milestone.

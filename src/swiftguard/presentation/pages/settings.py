@@ -111,7 +111,10 @@ def align_settings_content(window: SwiftGuardWindow) -> None:
     window.settings_scroll.verticalScrollBar().setValue(target)
 
 
-def change_appearance(window: SwiftGuardWindow, index: int) -> None:
+def change_appearance(
+    window: SwiftGuardWindow,
+    index: int,
+) -> None:
     """
     Apply the selected appearance mode.
 
@@ -193,7 +196,8 @@ def build_settings(window: SwiftGuardWindow) -> None:
 
 
 def _appearance_settings(
-    window: SwiftGuardWindow, layout: QVBoxLayout
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
 ) -> None:
     """
     Construct the appearance selector.
@@ -240,7 +244,10 @@ def _appearance_settings(
     layout.addSpacing(8)
 
 
-def _language_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
+def _language_settings(
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
+) -> None:
     """
     Construct the language selector.
 
@@ -279,7 +286,8 @@ def _language_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
 
 
 def _startup_and_security_settings(
-    window: SwiftGuardWindow, layout: QVBoxLayout
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
 ) -> None:
     """
     Construct startup and authentication controls.
@@ -373,7 +381,10 @@ def _startup_and_security_settings(
     layout.addSpacing(8)
 
 
-def _shortcut_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
+def _shortcut_settings(
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
+) -> None:
     """
     Construct the global shortcut controls.
 
@@ -425,7 +436,10 @@ def _shortcut_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
     layout.addSpacing(8)
 
 
-def _email_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
+def _email_settings(
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
+) -> None:
     """
     Construct the email configuration and test controls.
 
@@ -525,7 +539,8 @@ def _email_settings(window: SwiftGuardWindow, layout: QVBoxLayout) -> None:
 
 
 def _helper_and_update_settings(
-    window: SwiftGuardWindow, layout: QVBoxLayout
+    window: SwiftGuardWindow,
+    layout: QVBoxLayout,
 ) -> None:
     """
     Construct helper status and update controls.
@@ -721,7 +736,8 @@ def _render_helper_indicator(
 
 
 def _render_helper_controls(
-    window: SwiftGuardWindow, health: HelperHealth
+    window: SwiftGuardWindow,
+    health: HelperHealth,
 ) -> None:
     """
     Use process state, not the last health sample, for Start/Stop.
@@ -801,7 +817,8 @@ def _helper_capabilities(health: HelperHealth) -> str:
 
 
 def refresh_authentication_options(
-    window: SwiftGuardWindow, *_: object
+    window: SwiftGuardWindow,
+    *_: object,
 ) -> None:
     """
     Enable Touch ID only when authentication and hardware allow it.
@@ -843,7 +860,10 @@ def refresh_authentication_options(
     _refresh_touch_id(window, available)
 
 
-def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
+def _refresh_touch_id(
+    window: SwiftGuardWindow,
+    available: bool,
+) -> None:
     """
     Reflect the current policy and hardware capability.
 
@@ -896,7 +916,10 @@ def _refresh_touch_id(window: SwiftGuardWindow, available: bool) -> None:
     bind(window.allow_touch_id, "toolTip", note)
 
 
-def smtp_security_changed(window: SwiftGuardWindow, _: int) -> None:
+def smtp_security_changed(
+    window: SwiftGuardWindow,
+    _: int,
+) -> None:
     """
     Refresh validation for the selected SMTP encryption.
 
@@ -911,7 +934,10 @@ def smtp_security_changed(window: SwiftGuardWindow, _: int) -> None:
     window.refresh_email_configuration()
 
 
-def refresh_email_configuration(window: SwiftGuardWindow, *_: object) -> None:
+def refresh_email_configuration(
+    window: SwiftGuardWindow,
+    *_: object,
+) -> None:
     """
     Validate email fields and update readiness and security warnings.
 
@@ -965,7 +991,10 @@ def refresh_email_configuration(window: SwiftGuardWindow, *_: object) -> None:
     )
 
 
-def _refresh_mail_test_buttons(window: SwiftGuardWindow, valid: bool) -> None:
+def _refresh_mail_test_buttons(
+    window: SwiftGuardWindow,
+    valid: bool,
+) -> None:
     """
     Enable explicit tests only for usable mail settings.
 
@@ -1042,7 +1071,10 @@ def email_fields(window: SwiftGuardWindow) -> dict[str, str]:
 
 
 def show_notification_status(
-    window: SwiftGuardWindow, kind: str, message: str, success: bool | None
+    window: SwiftGuardWindow,
+    kind: str,
+    message: str,
+    success: bool | None,
 ) -> None:
     """
     Bind feedback without coordinating capture or transport.

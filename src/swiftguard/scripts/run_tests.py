@@ -113,7 +113,10 @@ class DiagnosticResult(unittest.TextTestResult):
             self._native = None
         super().stopTestRun()
 
-    def startTest(self, test: unittest.TestCase) -> None:
+    def startTest(
+        self,
+        test: unittest.TestCase,
+    ) -> None:
         """
         Print the test name before arming its diagnostic watchdog.
 
@@ -129,7 +132,10 @@ class DiagnosticResult(unittest.TextTestResult):
             self._native.stdin.write((test.id() + "\n").encode("utf-8"))
         faulthandler.dump_traceback_later(60, repeat=True, file=2)
 
-    def stopTest(self, test: unittest.TestCase) -> None:
+    def stopTest(
+        self,
+        test: unittest.TestCase,
+    ) -> None:
         """
         Cancel the watchdog after test cleanup.
 

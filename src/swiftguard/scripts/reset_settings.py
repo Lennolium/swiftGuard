@@ -46,7 +46,10 @@ def configuration_files(home: Path) -> tuple[Path, Path, Path]:
     )
 
 
-def check_file(path: Path, home: Path) -> bool:
+def check_file(
+    path: Path,
+    home: Path,
+) -> bool:
     """
     Reject aliases and nonregular targets before deleting anything.
 
@@ -75,7 +78,10 @@ def check_file(path: Path, home: Path) -> bool:
     return True
 
 
-def keychain_command(operation: str, service: str) -> bool:
+def keychain_command(
+    operation: str,
+    service: str,
+) -> bool:
     """
     Address an exact generic-password item without exposing its value.
 
@@ -115,7 +121,11 @@ def keychain_command(operation: str, service: str) -> bool:
     return True
 
 
-def reset_settings(home: Path, *, include_current: bool = False) -> None:
+def reset_settings(
+    home: Path,
+    *,
+    include_current: bool = False,
+) -> None:
     """
     Remove only explicitly selected settings and their shared keys.
 

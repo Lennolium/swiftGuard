@@ -95,7 +95,10 @@ def matching_rows(window: SwiftGuardWindow) -> list[int]:
     return matches
 
 
-def load_more_events(window: SwiftGuardWindow, value: int) -> None:
+def load_more_events(
+    window: SwiftGuardWindow,
+    value: int,
+) -> None:
     """
     Materialize another page when the user reaches the loaded history's
     end.
@@ -138,7 +141,10 @@ def event_key(event: Event) -> tuple[str, str | None, datetime] | int:
     )
 
 
-def refresh_events(window: SwiftGuardWindow, *_: object) -> None:
+def refresh_events(
+    window: SwiftGuardWindow,
+    *_: object,
+) -> None:
     """
     Reconcile visible event rows, preserve scroll, and update selection.
 
@@ -249,7 +255,9 @@ def rebind_expanded_event(window: SwiftGuardWindow) -> None:
 
 
 def restore_event_scroll(
-    window: SwiftGuardWindow, top_event: Event | None, top_offset: int
+    window: SwiftGuardWindow,
+    top_event: Event | None,
+    top_offset: int,
 ) -> None:
     """
     Preserve the viewport position of a surviving top history event.
@@ -337,7 +345,10 @@ def reconcile_event_rows(window: SwiftGuardWindow) -> None:
         )
 
 
-def select_row(window: SwiftGuardWindow, row: int) -> None:
+def select_row(
+    window: SwiftGuardWindow,
+    row: int,
+) -> None:
     """
     Record a selected visible row and synchronize its timeline state.
 
@@ -355,7 +366,10 @@ def select_row(window: SwiftGuardWindow, row: int) -> None:
         window.update_selection()
 
 
-def select_timeline(window: SwiftGuardWindow, index: int) -> None:
+def select_timeline(
+    window: SwiftGuardWindow,
+    index: int,
+) -> None:
     """
     Select a chronological event and reveal its row details.
 
@@ -429,7 +443,10 @@ def update_selection(window: SwiftGuardWindow) -> None:
     window.position_event_action()
 
 
-def position_event_action(window: SwiftGuardWindow, *_: object) -> None:
+def position_event_action(
+    window: SwiftGuardWindow,
+    *_: object,
+) -> None:
     """
     Place the event's approval action over its visible expanded row.
 
@@ -504,7 +521,10 @@ def toggle_event_trust(window: SwiftGuardWindow) -> None:
 
 
 def _apply_event_trust(
-    window: SwiftGuardWindow, event: Event, device: str, trusted: bool
+    window: SwiftGuardWindow,
+    event: Event,
+    device: str,
+    trusted: bool,
 ) -> None:
     """
     Apply an authorized approval only to the original event and device.
@@ -547,7 +567,10 @@ def _apply_event_trust(
     window.event_list.verticalScrollBar().setValue(scroll)
 
 
-def event_details(window: SwiftGuardWindow, event: Event) -> str:
+def event_details(
+    window: SwiftGuardWindow,
+    event: Event,
+) -> str:
     """
     Format localized detail text for an event-history row.
 
@@ -634,7 +657,10 @@ def usb_connection_identity(event: Event) -> str:
 
 
 def categorized_event_details(
-    window: SwiftGuardWindow, event: Event, timestamp: str, status: str
+    window: SwiftGuardWindow,
+    event: Event,
+    timestamp: str,
+    status: str,
 ) -> str:
     """
     Format change history and the optional approval device heading.
@@ -701,7 +727,10 @@ def response_snapshot(rule: Rule | None) -> str:
     return display(QT_TRANSLATE_NOOP("swiftGuard", "No response snapshot"))
 
 
-def detail_stamp(time: datetime, locale: QLocale) -> str:
+def detail_stamp(
+    time: datetime,
+    locale: QLocale,
+) -> str:
     """
     Format a complete timestamp for expanded history details.
 
@@ -718,7 +747,10 @@ def detail_stamp(time: datetime, locale: QLocale) -> str:
     return f"{date} · {compact_time(moment, locale)}"
 
 
-def event_height(window: SwiftGuardWindow, event: Event) -> int:
+def event_height(
+    window: SwiftGuardWindow,
+    event: Event,
+) -> int:
     """
     Calculate the list-row height needed for this event's details.
 
@@ -790,7 +822,10 @@ def resize_event_rows(window: SwiftGuardWindow) -> None:
     window.position_event_action()
 
 
-def show_detail(window: SwiftGuardWindow, toggle: bool = False) -> None:
+def show_detail(
+    window: SwiftGuardWindow,
+    toggle: bool = False,
+) -> None:
     """
     Expand or collapse the selected event and show the history panel.
 

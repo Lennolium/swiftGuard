@@ -41,7 +41,10 @@ class FakeProcess(QProcess):
     Emulate process states with real Qt ownership and signals.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Record commands without launching any child.
 
@@ -67,7 +70,11 @@ class FakeProcess(QProcess):
 
         return self.current_state
 
-    def start(self, *_args: object, **_kwargs: object) -> None:
+    def start(
+        self,
+        *_args: object,
+        **_kwargs: object,
+    ) -> None:
         """
         Simulate an asynchronous launch that has not finished starting.
 
@@ -231,7 +238,10 @@ class AudioTests(unittest.TestCase):
         self.owner.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-    def clock(self, sound: CountdownSound) -> FakeClock:
+    def clock(
+        self,
+        sound: CountdownSound,
+    ) -> FakeClock:
         """
         Return the fake clock installed by the test fixture.
 

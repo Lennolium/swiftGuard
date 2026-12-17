@@ -53,7 +53,10 @@ if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
 
 
-def _event_palette(event: Event, theme: Theme) -> tuple[bool, str, str]:
+def _event_palette(
+    event: Event,
+    theme: Theme,
+) -> tuple[bool, str, str]:
     """
     Resolve reaction styling independently of selection and expansion.
 
@@ -88,7 +91,10 @@ class EventDelegate(QStyledItemDelegate):
     details.
     """
 
-    def __init__(self, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Bind this delegate to the event list managed by a window.
 

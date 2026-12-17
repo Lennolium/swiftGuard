@@ -20,6 +20,7 @@ __date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
+import ast
 import hashlib
 import os
 import plistlib
@@ -103,6 +104,78 @@ from ui import (
     interface_text,
     tray_template,
 )
+
+
+def assert_parameter_layout(
+    case: unittest.TestCase,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    location: str,
+) -> None:
+    """
+    Require a separate line for each of multiple parameters.
+
+    :param case: Test case used to report the violation.
+    :type case: unittest.TestCase
+    :param node: Function definition to inspect.
+    :type node: ast.FunctionDef | ast.AsyncFunctionDef
+    :param location: File and definition for diagnostics.
+    :type location: str
+    :return: None.
+    :rtype: None
+    """
+
+    arguments = [
+        *node.args.posonlyargs,
+        *node.args.args,
+        *node.args.kwonlyargs,
+        *[arg for arg in (node.args.vararg, node.args.kwarg) if arg],
+    ]
+    if len(arguments) > 1:
+        lines = [argument.lineno for argument in arguments]
+        case.assertGreater(min(lines), node.lineno, location)
+        case.assertEqual(len(lines), len(set(lines)), location)
+
+
+class ParameterLayoutTests(unittest.TestCase):
+    """
+    Verify the maintained Python signature convention.
+    """
+
+    def test_multiple_parameters_require_separate_lines(self) -> None:
+        """
+        Include receivers, positional-only and variadic parameters.
+
+        :return: None.
+        :rtype: None
+        """
+
+        valid = (
+            "def f(self): pass",
+            "def f(\n self,\n x,\n /,\n *args,\n y,\n **kwargs,\n): pass",
+        )
+        invalid = (
+            "def f(self, x): pass",
+            "def f(self,\n x,\n): pass",
+            "def f(\n self, x,\n): pass",
+            "async def f(\n x, /, y,\n): pass",
+        )
+        for source in valid:
+            with self.subTest(source=source):
+                node = ast.parse(source).body[0]
+                assert isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                assert_parameter_layout(self, node, source)
+        for source in invalid:
+            with (
+                self.subTest(source=source),
+                self.assertRaises(AssertionError),
+            ):
+                node = ast.parse(source).body[0]
+                assert isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                assert_parameter_layout(self, node, source)
 
 
 def approve_picker_paths(
@@ -4953,7 +5026,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 for part, weight in zip(linear, (0.2126, 0.7152, 0.0722))
             )
 
-        def contrast(first: str, second: str) -> float:
+        def contrast(
+            first: str,
+            second: str,
+        ) -> float:
             """
             Calculate the WCAG contrast ratio between two sRGB colors.
 
@@ -5071,6 +5147,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                         if isinstance(
                             node, (ast.FunctionDef, ast.AsyncFunctionDef)
                         ):
+                            assert_parameter_layout(self, node, location)
                             self.assertIn(":return:", docstring, location)
                             self.assertIn(":rtype:", docstring, location)
                             arguments = [
@@ -5185,6 +5262,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                         if isinstance(
                             node, (ast.FunctionDef, ast.AsyncFunctionDef)
                         ):
+                            assert_parameter_layout(self, node, location)
                             self.assertIsNotNone(node.returns, location)
                             self.assertIn(":return:", docstring, location)
                             self.assertIn(":rtype:", docstring, location)
@@ -5673,7 +5751,11 @@ with tempfile.TemporaryDirectory() as directory:
 
         s = self.controller
 
-        def usb(name: str, serial: str, location: str) -> Device:
+        def usb(
+            name: str,
+            serial: str,
+            location: str,
+        ) -> Device:
             """
             Create a connected USB fixture with a stable identity.
 
@@ -5939,7 +6021,10 @@ with tempfile.TemporaryDirectory() as directory:
 
             texts: ClassVar[list[tuple[object, ...]]] = []
 
-            def drawText(self, *args: object) -> QRect | None:
+            def drawText(
+                self,
+                *args: object,
+            ) -> QRect | None:
                 """
                 Record arguments and forward a text-painting call to the
                 real painter.
@@ -7511,7 +7596,8 @@ with tempfile.TemporaryDirectory() as directory:
                 drag = QDrag(paths)
 
                 def native_drop(
-                    actions: Qt.DropAction, default: Qt.DropAction
+                    actions: Qt.DropAction,
+                    default: Qt.DropAction,
                 ) -> Qt.DropAction:
                     """
                     Move the Qt model inside the native drag loop.
@@ -8308,7 +8394,10 @@ with tempfile.TemporaryDirectory() as directory:
             Model an item-view binding whose update requires an index.
             """
 
-            def update(self, index: object) -> None:  # type: ignore[override]
+            def update(
+                self,
+                index: object,
+            ) -> None:  # type: ignore[override]
                 """
                 Reject repaint calls routed through this overload.
 

@@ -74,7 +74,11 @@ class StartupTests(unittest.TestCase):
         self.passwords = MemoryPasswords()
         self.store = ConfigurationStore(self.path, self.passwords)
 
-    def model(self, *, persisted: bool = False) -> ProtectionModel:
+    def model(
+        self,
+        *,
+        persisted: bool = False,
+    ) -> ProtectionModel:
         """
         Construct a non-executing model and register cleanup.
 

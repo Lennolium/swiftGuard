@@ -30,7 +30,9 @@ class ChangeScopeTests(unittest.TestCase):
     """
 
     def _classify(
-        self, paths: bytes | Exception, event_name: str = "pull_request"
+        self,
+        paths: bytes | Exception,
+        event_name: str = "pull_request",
     ) -> str:
         """
         Run the scope step without network access or Git mutations.

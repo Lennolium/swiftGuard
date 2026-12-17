@@ -184,7 +184,10 @@ def _permission_result(response: HelperResponse) -> str:
     raise ProtocolError("Permission check unconfirmed")
 
 
-def _checked_indices(values: object, path_count: int) -> list[int]:
+def _checked_indices(
+    values: object,
+    path_count: int,
+) -> list[int]:
     """
     Decode one helper-reported list of valid path indices.
 
@@ -208,7 +211,8 @@ def _checked_indices(values: object, path_count: int) -> list[int]:
 
 
 def _shred_indices(
-    data: dict[str, object], path_count: int
+    data: dict[str, object],
+    path_count: int,
 ) -> tuple[list[int], list[int]] | None:
     """
     Validate complete, non-overlapping per-target result coverage.
@@ -235,7 +239,8 @@ def _shred_indices(
 
 
 def _shred_failure_reason(
-    data: dict[str, object], failed_count: int
+    data: dict[str, object],
+    failed_count: int,
 ) -> str | None:
     """
     Validate optional failure reasons and identify missing targets.
@@ -374,7 +379,10 @@ class HelperService(QObject):
             self._receive_self_test, Qt.ConnectionType.QueuedConnection
         )
 
-    def check_privacy_access(self, callback: Callable[[str], None]) -> bool:
+    def check_privacy_access(
+        self,
+        callback: Callable[[str], None],
+    ) -> bool:
         """
         Probe fixed helper access only after an explicit picker request.
 
@@ -441,7 +449,10 @@ class HelperService(QObject):
                 runner.run(session.retire())
 
     @Slot(str)
-    def _receive_privacy(self, state: str) -> None:
+    def _receive_privacy(
+        self,
+        state: str,
+    ) -> None:
         """
         Deliver one probe result unless the service has retired.
 
@@ -456,7 +467,9 @@ class HelperService(QObject):
             callback(state)
 
     def check_paths(
-        self, existing: tuple[str, ...], candidates: tuple[str, ...]
+        self,
+        existing: tuple[str, ...],
+        candidates: tuple[str, ...],
     ) -> bool:
         """
         Preflight additions without admitting unverified targets.
@@ -517,7 +530,9 @@ class HelperService(QObject):
         return True
 
     async def _check_paths(
-        self, existing: tuple[str, ...], candidates: tuple[str, ...]
+        self,
+        existing: tuple[str, ...],
+        candidates: tuple[str, ...],
     ) -> tuple[tuple[str, ...], tuple[str, ...], str]:
         """
         Validate cumulative limits and each newly selected target.
@@ -600,7 +615,11 @@ class HelperService(QObject):
         if not self._closed.is_set():
             self.permissions_result.emit(existing, accepted, rejected, reason)
 
-    def probe(self, *, background: bool = False) -> None:
+    def probe(
+        self,
+        *,
+        background: bool = False,
+    ) -> None:
         """
         Check fresh health, with VERSION once per service.
 
@@ -684,7 +703,8 @@ class HelperService(QObject):
                 runner.run(session.retire())
 
     async def _query(
-        self, session: _HealthConnection | None = None
+        self,
+        session: _HealthConnection | None = None,
     ) -> HelperHealth:
         """
         Query fresh evidence on a worker-owned read-only connection.
@@ -705,7 +725,11 @@ class HelperService(QObject):
                 await session.retire()
 
     @Slot(int, object)
-    def _receive_health(self, serial: int, health: HelperHealth) -> None:
+    def _receive_health(
+        self,
+        serial: int,
+        health: HelperHealth,
+    ) -> None:
         """
         Publish current health only on the owning Qt thread.
 
@@ -730,7 +754,11 @@ class HelperService(QObject):
                 )
                 self.changed.emit()
 
-    def prepare_notification(self, identifier: str, enabled: bool) -> None:
+    def prepare_notification(
+        self,
+        identifier: str,
+        enabled: bool,
+    ) -> None:
         """
         Register the incident-specific notification completion gate.
 
@@ -747,7 +775,10 @@ class HelperService(QObject):
             gate.set()
         self._notification = (identifier, gate)
 
-    def notification_finished(self, identifier: str) -> None:
+    def notification_finished(
+        self,
+        identifier: str,
+    ) -> None:
         """
         Release only the matching incident's pending notification gate.
 
@@ -1103,7 +1134,10 @@ class HelperService(QObject):
 
     @Slot(int, object, object)
     def _receive_result(
-        self, serial: int, status: Status, reason: Reason
+        self,
+        serial: int,
+        status: Status,
+        reason: Reason,
     ) -> None:
         """
         Drop retired callbacks while releasing the worker occupancy.
@@ -1127,7 +1161,10 @@ class HelperService(QObject):
 
     @Slot(int, object, object)
     def _receive_shred(
-        self, serial: int, result: ResponseResult, delivered: Event
+        self,
+        serial: int,
+        result: ResponseResult,
+        delivered: Event,
     ) -> None:
         """
         Deliver correlated file-operation evidence on the Qt thread.
@@ -1148,7 +1185,11 @@ class HelperService(QObject):
         finally:
             delivered.set()
 
-    def start_self_test(self, rounds: int, workspace: Path) -> bool:
+    def start_self_test(
+        self,
+        rounds: int,
+        workspace: Path,
+    ) -> bool:
         """
         Run authorized canary rounds; incident responses cancel them.
 
@@ -1239,7 +1280,10 @@ class HelperService(QObject):
 
     @Slot(int, object, bool)
     def _receive_self_test(
-        self, serial: int, report: StressReport, finished: bool
+        self,
+        serial: int,
+        report: StressReport,
+        finished: bool,
     ) -> None:
         """
         Publish current self-test snapshots on the Qt thread.
@@ -1377,7 +1421,9 @@ class _HealthConnection:
         )
 
     async def _validate_status(
-        self, client: HelperClient, response: HelperResponse
+        self,
+        client: HelperClient,
+        response: HelperResponse,
     ) -> HelperHealth:
         """
         Validate release and readiness before recording probe success.
@@ -1428,7 +1474,10 @@ class _PrivacyConnection:
     Retain transport only; never cache the result of an access probe.
     """
 
-    def __init__(self, factory: Callable[[], HelperClient]) -> None:
+    def __init__(
+        self,
+        factory: Callable[[], HelperClient],
+    ) -> None:
         """
         Prepare worker-owned state without accessing the helper.
 

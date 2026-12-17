@@ -64,7 +64,10 @@ def metadata_sources(root: Path) -> list[Path]:
     return sources
 
 
-def replace_headers(original: str, replacements: dict[str, str]) -> str:
+def replace_headers(
+    original: str,
+    replacements: dict[str, str],
+) -> str:
     """
     Replace only single-line literal metadata assignments.
 
@@ -93,7 +96,9 @@ def replace_headers(original: str, replacements: dict[str, str]) -> str:
 
 
 def verify_header(
-    node: ast.stmt, expected: dict[str, str], path: Path
+    node: ast.stmt,
+    expected: dict[str, str],
+    path: Path,
 ) -> None:
     """
     Reject a first-party metadata assignment with an unexpected value.

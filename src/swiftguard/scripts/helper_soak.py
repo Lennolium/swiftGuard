@@ -118,7 +118,8 @@ def server_policy(workspace: Path) -> dict[str, object]:
 
 
 async def wait_for_server(
-    process: subprocess.Popen[bytes], factory: Callable[[], HelperClient]
+    process: subprocess.Popen[bytes],
+    factory: Callable[[], HelperClient],
 ) -> None:
     """
     Wait for a complete health handshake so startup logs no denial.
@@ -146,7 +147,10 @@ async def wait_for_server(
                 client.close()
 
 
-def passed(report: StressReport, denials: Counter[str]) -> bool:
+def passed(
+    report: StressReport,
+    denials: Counter[str],
+) -> bool:
     """
     Require a clean run and exactly one refusal per capacity probe.
 
@@ -166,7 +170,10 @@ def passed(report: StressReport, denials: Counter[str]) -> bool:
     )
 
 
-def print_report(report: StressReport, denials: Counter[str]) -> None:
+def print_report(
+    report: StressReport,
+    denials: Counter[str],
+) -> None:
     """
     Show results grouped by phase.
 

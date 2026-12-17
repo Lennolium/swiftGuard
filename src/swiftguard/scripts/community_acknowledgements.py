@@ -126,7 +126,9 @@ def _rest(endpoint: str) -> Iterator[dict[str, object]]:
 
 
 def _graphql(
-    query: str, variables: dict[str, str], path: tuple[str, ...]
+    query: str,
+    variables: dict[str, str],
+    path: tuple[str, ...],
 ) -> Iterator[dict[str, object]]:
     """
     Read every page of one GraphQL connection.
@@ -170,7 +172,10 @@ def _graphql(
 
 
 def _add_actor(
-    names: dict[str, str], actor: object, *, graphql: bool = False
+    names: dict[str, str],
+    actor: object,
+    *,
+    graphql: bool = False,
 ) -> None:
     """
     Retain human account logins and exclude the repository owner.
@@ -208,7 +213,10 @@ def _node_id(node: dict[str, object]) -> str:
     return identifier
 
 
-def collect(owner: str, repository: str) -> dict[str, str]:
+def collect(
+    owner: str,
+    repository: str,
+) -> dict[str, str]:
     """
     Collect contributors, issues, reviews and discussion participants.
 
@@ -254,7 +262,10 @@ def collect(owner: str, repository: str) -> dict[str, str]:
     return names
 
 
-def update(document: str, names: dict[str, str]) -> str:
+def update(
+    document: str,
+    names: dict[str, str],
+) -> str:
     """
     Insert new links without modifying any existing community content.
 

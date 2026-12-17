@@ -125,7 +125,8 @@ class ShreddingSelection:
         return "saved"
 
     def finish_check(
-        self, existing: tuple[str, ...]
+        self,
+        existing: tuple[str, ...],
     ) -> Literal["inactive", "blocked", "stale", "ready"]:
         """
         Retire a pending permission check before considering its result.
@@ -147,7 +148,8 @@ class ShreddingSelection:
         return "ready"
 
     def remaining_paths(
-        self, result: ResponseResult
+        self,
+        result: ResponseResult,
     ) -> tuple[str, ...] | None:
         """
         Remove only confirmed targets from the originating request.

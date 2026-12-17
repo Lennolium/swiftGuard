@@ -200,7 +200,10 @@ def _allocate_metadata(
     return metadata
 
 
-def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
+def _synchronize_headers(
+    root: Path,
+    metadata: ReleaseMetadata,
+) -> None:
     """
     Validate all first-party headers before writing their replacements.
 
@@ -227,7 +230,10 @@ def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
+def verify_metadata_headers(
+    root: Path,
+    metadata: ReleaseMetadata,
+) -> None:
     """
     Reject source headers inconsistent with the committed release.
 

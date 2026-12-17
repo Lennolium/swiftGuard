@@ -22,7 +22,8 @@ from PySide6.QtGui import QPainterPath, QPainterPathStroker
 
 
 def _trace(
-    points: tuple[tuple[float, float], ...], progress: float
+    points: tuple[tuple[float, float], ...],
+    progress: float,
 ) -> QPainterPath:
     """
     Reveal connected line segments by distance in icon coordinates.
@@ -53,7 +54,11 @@ def _trace(
     return stroker.createStroke(path)
 
 
-def _stage(progress: float, start: float, end: float) -> float:
+def _stage(
+    progress: float,
+    start: float,
+    end: float,
+) -> float:
     """
     Map the animation clock onto one bounded stage.
 
@@ -67,7 +72,10 @@ def _stage(progress: float, start: float, end: float) -> float:
     return max(0.0, min(1.0, (progress - start) / (end - start)))
 
 
-def sensor_icon_reveal(symbol: str, progress: float) -> QPainterPath:
+def sensor_icon_reveal(
+    symbol: str,
+    progress: float,
+) -> QPainterPath:
     """
     Return a clipping region that reveals the original sensor artwork.
 

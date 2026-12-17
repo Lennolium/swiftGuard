@@ -35,7 +35,10 @@ class CountdownPlayer(Protocol):
     Describe the nonblocking countdown playback interface.
     """
 
-    def begin(self, volume: int | None) -> None:
+    def begin(
+        self,
+        volume: int | None,
+    ) -> None:
         """
         Prepare playback with an optional output volume.
 
@@ -124,7 +127,10 @@ class SoundPlayer(QObject):
     Own one asynchronous, bounded macOS sound process without signals.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare a silent backend without starting a process.
 
@@ -200,7 +206,10 @@ class SoundPlayer(QObject):
         self.deadline.start()
         self.process.start()
 
-    def begin(self, volume: int | None) -> None:
+    def begin(
+        self,
+        volume: int | None,
+    ) -> None:
         """
         Retain system volume for the process-based alert.
 
@@ -223,7 +232,10 @@ class SoundPlayer(QObject):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
 
-    def _fail(self, reason: str) -> None:
+    def _fail(
+        self,
+        reason: str,
+    ) -> None:
         """
         Log one internal failure category and disable further playback.
 
@@ -249,7 +261,10 @@ class SoundPlayer(QObject):
         self._fail("timed out")
         self.stop()
 
-    def _error(self, _error: QProcess.ProcessError) -> None:
+    def _error(
+        self,
+        _error: QProcess.ProcessError,
+    ) -> None:
         """
         Discard backend diagnostics and contain playback failures.
 
@@ -264,7 +279,9 @@ class SoundPlayer(QObject):
         self.stop()
 
     def _finished(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
+        self,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
     ) -> None:
         """
         Release the deadline without publishing any alarm results.
@@ -290,7 +307,9 @@ class CountdownSound(QObject):
     """
 
     def __init__(
-        self, player: CountdownPlayer, parent: QObject | None = None
+        self,
+        player: CountdownPlayer,
+        parent: QObject | None = None,
     ) -> None:
         """
         Prepare an owned timer without changing the player's owner.
@@ -314,7 +333,11 @@ class CountdownSound(QObject):
         self._index = 0
         self.destroyed.connect(player.stop)
 
-    def start(self, total: int, volume: int | None = None) -> None:
+    def start(
+        self,
+        total: int,
+        volume: int | None = None,
+    ) -> None:
         """
         Play immediately, then schedule absolute cumulative deadlines.
 

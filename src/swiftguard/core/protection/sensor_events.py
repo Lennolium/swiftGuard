@@ -201,7 +201,11 @@ class SensorEvents(QObject):
         self._poll.setInterval(self._fallback_ms)
         self.degraded.emit()
 
-    def _on_changed(self, generation: int, args: tuple[object, ...]) -> None:
+    def _on_changed(
+        self,
+        generation: int,
+        args: tuple[object, ...],
+    ) -> None:
         """
         Ignore callbacks from retired sources.
 
@@ -220,7 +224,10 @@ class SensorEvents(QObject):
         ):
             self._deliver(args)
 
-    def _on_failed(self, generation: int) -> None:
+    def _on_failed(
+        self,
+        generation: int,
+    ) -> None:
         """
         Switch to fast polling after a subscription failure.
 

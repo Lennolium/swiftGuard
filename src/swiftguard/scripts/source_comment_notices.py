@@ -21,7 +21,10 @@ import tarfile
 from pathlib import Path, PurePosixPath
 
 
-def _copy_source_notices(archive: Path, destination: Path) -> None:
+def _copy_source_notices(
+    archive: Path,
+    destination: Path,
+) -> None:
     """
     Retain copyright and license comments embedded in C source.
 

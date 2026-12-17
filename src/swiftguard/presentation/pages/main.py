@@ -505,7 +505,8 @@ def build_about(window: SwiftGuardWindow) -> None:
 
 
 def open_acknowledgements(
-    window: SwiftGuardWindow, button: QPushButton
+    window: SwiftGuardWindow,
+    button: QPushButton,
 ) -> None:
     """
     Open acknowledgements without retaining button focus.
@@ -522,7 +523,10 @@ def open_acknowledgements(
     window.reveal_box("acknowledgements")
 
 
-def open_acknowledgements_link(window: SwiftGuardWindow, url: QUrl) -> None:
+def open_acknowledgements_link(
+    window: SwiftGuardWindow,
+    url: QUrl,
+) -> None:
     """
     Open the bundled license or an allowed external link.
 
@@ -571,7 +575,10 @@ def about_link_failed(window: SwiftGuardWindow) -> None:
     )
 
 
-def open_about_link(window: SwiftGuardWindow, url: str) -> None:
+def open_about_link(
+    window: SwiftGuardWindow,
+    url: str,
+) -> None:
     """
     Open an explicit project/support destination and surface failure.
 

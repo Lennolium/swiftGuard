@@ -84,7 +84,10 @@ WORKER_ERROR_TYPES = frozenset(
 
 
 @lru_cache(maxsize=16)
-def logo_png(ink: str = "#22272d", accent: str = "#236bb3") -> bytes:
+def logo_png(
+    ink: str = "#22272d",
+    accent: str = "#236bb3",
+) -> bytes:
     """
     Render a transparent wordmark for one email appearance.
 
@@ -127,7 +130,11 @@ def logo_png(ink: str = "#22272d", accent: str = "#236bb3") -> bytes:
     return encoded
 
 
-def _tint_logo(document: ElementTree.Element, ink: str, accent: str) -> None:
+def _tint_logo(
+    document: ElementTree.Element,
+    ink: str,
+    accent: str,
+) -> None:
     """
     Recolor the wordmark groups in their original order.
 
@@ -631,7 +638,10 @@ def worker_command() -> tuple[str, list[str]]:
 
 
 def _worker_outcome(
-    result: str, code: int, status: QProcess.ExitStatus, timed_out: bool
+    result: str,
+    code: int,
+    status: QProcess.ExitStatus,
+    timed_out: bool,
 ) -> tuple[str, str]:
     """
     Classify the worker reply and its diagnostic stage.
@@ -679,7 +689,10 @@ class MailService(QObject):
     job_completed = Signal(str, bool, str)
     busy_changed = Signal()
 
-    def __init__(self, parent: QObject) -> None:
+    def __init__(
+        self,
+        parent: QObject,
+    ) -> None:
         """
         Create one worker and an absolute thirty-second deadline.
 
@@ -802,7 +815,12 @@ class MailService(QObject):
         )
         self.start_next()
 
-    def _reject(self, kind: str, token: str, result: str) -> None:
+    def _reject(
+        self,
+        kind: str,
+        token: str,
+        result: str,
+    ) -> None:
         """
         Report a rejected job with its original category and token.
 
@@ -865,7 +883,10 @@ class MailService(QObject):
             self.process.closeWriteChannel()
             self.active = (kind, b"")
 
-    def process_error(self, error: QProcess.ProcessError) -> None:
+    def process_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Report startup failures without logging worker output.
 
@@ -896,7 +917,11 @@ class MailService(QObject):
         self.timed_out = True
         self.process.kill()
 
-    def finished(self, code: int, status: QProcess.ExitStatus) -> None:
+    def finished(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+    ) -> None:
         """
         Validate the result and advance the queue without retries.
 
@@ -932,7 +957,11 @@ class MailService(QObject):
             )
         self.complete(success, outcome)
 
-    def complete(self, success: bool, result: str) -> None:
+    def complete(
+        self,
+        success: bool,
+        result: str,
+    ) -> None:
         """
         Release a job and report a sanitized result on the GUI thread.
 

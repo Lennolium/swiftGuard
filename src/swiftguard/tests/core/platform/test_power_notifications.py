@@ -42,7 +42,9 @@ class IO:
         self.on_create = None
 
     def IOPSNotificationCreateRunLoopSource(
-        self, callback: Any, context: Any
+        self,
+        callback: Any,
+        context: Any,
     ) -> Any:
         """
         Create the mocked power notification source.
@@ -89,7 +91,12 @@ class CF:
 
         return self.runloop
 
-    def CFRunLoopAddSource(self, loop: Any, source: Any, mode: Any) -> None:
+    def CFRunLoopAddSource(
+        self,
+        loop: Any,
+        source: Any,
+        mode: Any,
+    ) -> None:
         """
         Record run-loop source installation.
 
@@ -105,7 +112,12 @@ class CF:
 
         self.added.append((loop, source, mode))
 
-    def CFRunLoopRemoveSource(self, loop: Any, source: Any, mode: Any) -> None:
+    def CFRunLoopRemoveSource(
+        self,
+        loop: Any,
+        source: Any,
+        mode: Any,
+    ) -> None:
         """
         Record run-loop source removal.
 
@@ -121,7 +133,10 @@ class CF:
 
         self.removed.append((loop, source, mode))
 
-    def CFRelease(self, source: Any) -> None:
+    def CFRelease(
+        self,
+        source: Any,
+    ) -> None:
         """
         Record native source release.
 

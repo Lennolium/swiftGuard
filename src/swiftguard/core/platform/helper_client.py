@@ -96,7 +96,10 @@ class UncertainOutcome(Exception):
     Report potentially executed work that must not be retried.
     """
 
-    def __init__(self, request_id: str) -> None:
+    def __init__(
+        self,
+        request_id: str,
+    ) -> None:
         """
         Preserve the correlation ID without exposing request contents.
 
@@ -136,7 +139,10 @@ def _peer_uid(connection: socket.socket) -> int:
     return uid.value
 
 
-def _check_path(path: Path, simulation: bool) -> None:
+def _check_path(
+    path: Path,
+    simulation: bool,
+) -> None:
     """
     Refuse replaceable sockets and non-root production ancestors.
 
@@ -200,7 +206,9 @@ def _invalid_constant(value: str) -> object:
 
 
 def _response_matches_request(
-    response: dict[str, object], identifier: str, command: str
+    response: dict[str, object],
+    identifier: str,
+    command: str,
 ) -> bool:
     """
     Verify exact envelope fields and correlation, rejecting bool IDs.
@@ -245,7 +253,9 @@ def _response_fields_are_typed(response: dict[str, object]) -> bool:
 
 
 def _execution_outcome_is_valid(
-    response: dict[str, object], command: str, simulation: bool
+    response: dict[str, object],
+    command: str,
+    simulation: bool,
 ) -> bool:
     """
     Enforce which commands may report submission or simulated execution.
@@ -275,7 +285,11 @@ def _execution_outcome_is_valid(
 
 
 def _validate_response(
-    raw: bytes, identifier: str, command: str, *, simulation: bool
+    raw: bytes,
+    identifier: str,
+    command: str,
+    *,
+    simulation: bool,
 ) -> HelperResponse:
     """
     Decode and validate a response against its authenticated request.
@@ -322,7 +336,10 @@ class HelperClient:
     """
 
     def __init__(
-        self, path: Path = SOCKET, *, simulation: bool = False
+        self,
+        path: Path = SOCKET,
+        *,
+        simulation: bool = False,
     ) -> None:
         """
         Prepare inert transport without touching the service.
@@ -345,7 +362,11 @@ class HelperClient:
         self._signer: SignedSession | None = None
         self._lock = asyncio.Lock()
 
-    async def connect(self, *, health_only: bool = False) -> HelperResponse:
+    async def connect(
+        self,
+        *,
+        health_only: bool = False,
+    ) -> HelperResponse:
         """
         Verify server identity and complete the initial LOGIN.
 
@@ -604,7 +625,10 @@ def _signing_nonce(raw: bytes) -> bytes:
 
 
 def _validate_request(
-    command: str, paths: list[str] | None, force: bool, health_only: bool
+    command: str,
+    paths: list[str] | None,
+    force: bool,
+    health_only: bool,
 ) -> None:
     """
     Validate command capabilities and bounded absolute target paths.

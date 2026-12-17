@@ -72,7 +72,9 @@ class BuildLauncherTests(unittest.TestCase):
         self.log = self.root / "commands.log"
 
     def launch(
-        self, *, fail_pip: bool = False
+        self,
+        *,
+        fail_pip: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         """
         Run the copied launcher with an inert command path.

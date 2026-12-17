@@ -298,7 +298,10 @@ class SwiftGuardWindow(Box):
         return self.shredding_selection.enabled
 
     @shred_enabled.setter
-    def shred_enabled(self, enabled: bool) -> None:
+    def shred_enabled(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Retain the existing window attribute without duplicating state.
 
@@ -322,7 +325,10 @@ class SwiftGuardWindow(Box):
         return self.shredding_selection.paths
 
     @shred_paths.setter
-    def shred_paths(self, paths: tuple[str, ...]) -> None:
+    def shred_paths(
+        self,
+        paths: tuple[str, ...],
+    ) -> None:
         """
         Retain direct window-state assignment for existing consumers.
 
@@ -346,7 +352,10 @@ class SwiftGuardWindow(Box):
         return self.shredding_selection.revision
 
     @shred_selection_revision.setter
-    def shred_selection_revision(self, revision: int) -> None:
+    def shred_selection_revision(
+        self,
+        revision: int,
+    ) -> None:
         """
         Forward the existing revision attribute to its sole owner.
 
@@ -370,7 +379,10 @@ class SwiftGuardWindow(Box):
         return self.shredding_selection.check_revision
 
     @shred_check_revision.setter
-    def shred_check_revision(self, revision: int | None) -> None:
+    def shred_check_revision(
+        self,
+        revision: int | None,
+    ) -> None:
         """
         Forward pending-check state without retaining a second copy.
 
@@ -631,7 +643,12 @@ class SwiftGuardWindow(Box):
 
         main.build_main_window(self)
 
-    def new_box(self, key: str, title: str, size: QSize) -> Box:
+    def new_box(
+        self,
+        key: str,
+        title: str,
+        size: QSize,
+    ) -> Box:
         """
         Create and register an auxiliary panel with standard width.
 
@@ -683,7 +700,10 @@ class SwiftGuardWindow(Box):
 
         devices.build_devices(self)
 
-    def refresh_devices(self, *_: object) -> None:
+    def refresh_devices(
+        self,
+        *_: object,
+    ) -> None:
         """
         Apply device search and connection filters and refresh
         approvals.
@@ -725,7 +745,10 @@ class SwiftGuardWindow(Box):
             webcam=self.rule_webcam.isChecked(),
         )
 
-    def rule_edited(self, *_: object) -> None:
+    def rule_edited(
+        self,
+        *_: object,
+    ) -> None:
         """
         Persist edited response settings and update dependent controls.
 
@@ -748,7 +771,10 @@ class SwiftGuardWindow(Box):
             return
         self._apply_rule_edit(values)
 
-    def _apply_rule_edit(self, values: RuleValues) -> None:
+    def _apply_rule_edit(
+        self,
+        values: RuleValues,
+    ) -> None:
         """
         Apply accepted response edits and refresh dependent controls.
 
@@ -860,7 +886,10 @@ class SwiftGuardWindow(Box):
 
         settings.build_settings(self)
 
-    def refresh_authentication_options(self, *_: object) -> None:
+    def refresh_authentication_options(
+        self,
+        *_: object,
+    ) -> None:
         """
         Enable Touch ID only when authentication and hardware allow it.
 
@@ -872,7 +901,10 @@ class SwiftGuardWindow(Box):
 
         settings.refresh_authentication_options(self, *_)
 
-    def set_touch_id_availability(self, available: bool | None) -> None:
+    def set_touch_id_availability(
+        self,
+        available: bool | None,
+    ) -> None:
         """
         Record Touch ID availability and refresh its related controls.
 
@@ -911,7 +943,10 @@ class SwiftGuardWindow(Box):
 
         settings.align_settings_content(self)
 
-    def smtp_security_changed(self, _: int) -> None:
+    def smtp_security_changed(
+        self,
+        _: int,
+    ) -> None:
         """
         Choose the conventional SMTP port for the selected encryption.
 
@@ -923,7 +958,10 @@ class SwiftGuardWindow(Box):
 
         settings.smtp_security_changed(self, _)
 
-    def refresh_email_configuration(self, *_: object) -> None:
+    def refresh_email_configuration(
+        self,
+        *_: object,
+    ) -> None:
         """
         Validate email fields and update readiness and security
         warnings.
@@ -936,7 +974,10 @@ class SwiftGuardWindow(Box):
 
         settings.refresh_email_configuration(self, *_)
 
-    def change_appearance(self, index: int) -> None:
+    def change_appearance(
+        self,
+        index: int,
+    ) -> None:
         """
         Store the selected appearance mode and apply its resolved theme.
 
@@ -948,7 +989,10 @@ class SwiftGuardWindow(Box):
 
         settings.change_appearance(self, index)
 
-    def system_appearance_changed(self, *_: object) -> None:
+    def system_appearance_changed(
+        self,
+        *_: object,
+    ) -> None:
         """
         Resolve live system changes for native and Classic appearances.
 
@@ -1077,7 +1121,10 @@ class SwiftGuardWindow(Box):
         self.notification_dismissible = dismissible
         self.refresh_notification()
 
-    def set_filevault_warning(self, state: str) -> None:
+    def set_filevault_warning(
+        self,
+        state: str,
+    ) -> None:
         """
         Prioritize disk-encryption warnings over optional notices.
 
@@ -1264,7 +1311,10 @@ class SwiftGuardWindow(Box):
         prompt.finished.connect(self._quit_confirmed)
         prompt.show()
 
-    def _quit_confirmed(self, result: int) -> None:
+    def _quit_confirmed(
+        self,
+        result: int,
+    ) -> None:
         """
         Consume asynchronous confirmation before native authorization.
 
@@ -1345,7 +1395,10 @@ class SwiftGuardWindow(Box):
             QTimer.singleShot(0, self.close)
 
     def authentication_state_changed(
-        self, active: bool, *, policy: bool = False
+        self,
+        active: bool,
+        *,
+        policy: bool = False,
     ) -> None:
         """
         Keep the panel cluster visible while macOS owns its prompt.
@@ -1579,7 +1632,11 @@ class SwiftGuardWindow(Box):
             box.surface.point_toward(None)
         self.event_list.viewport().update()
 
-    def change_theme(self, index: int, preserve_mode: bool = False) -> None:
+    def change_theme(
+        self,
+        index: int,
+        preserve_mode: bool = False,
+    ) -> None:
         """
         Apply a theme and synchronize developer and appearance
         selectors.
@@ -1667,7 +1724,10 @@ class SwiftGuardWindow(Box):
         self.refresh_email_configuration()
         settings.refresh_mail_status_color(self)
 
-    def toggle_box(self, key: str) -> None:
+    def toggle_box(
+        self,
+        key: str,
+    ) -> None:
         """
         Hide a visible panel or reveal a hidden panel by key.
 
@@ -1684,7 +1744,10 @@ class SwiftGuardWindow(Box):
             self.reveal_box(key)
         self.sync_open_buttons()
 
-    def reveal_box(self, key: str) -> None:
+    def reveal_box(
+        self,
+        key: str,
+    ) -> None:
         """
         Show one panel, hiding competing panels and arranging the
         cluster.
@@ -1733,7 +1796,10 @@ class SwiftGuardWindow(Box):
             self.event_list.doItemsLayout()
             self.event_list.scrollToTop()
 
-    def box_open(self, key: str) -> bool:
+    def box_open(
+        self,
+        key: str,
+    ) -> bool:
         """
         Report whether a panel is shown and not already fading out.
 
@@ -1835,7 +1901,11 @@ class SwiftGuardWindow(Box):
         widget.update()
         return True
 
-    def corner_icon_color(self, key: str, hovered: bool) -> str:
+    def corner_icon_color(
+        self,
+        key: str,
+        hovered: bool,
+    ) -> str:
         """
         Tint the settings or about icon by panel, hover and lock state.
 
@@ -1862,7 +1932,10 @@ class SwiftGuardWindow(Box):
             ).name()
         return theme.accent if hovered or self.box_open(key) else theme.muted
 
-    def update_notification_style(self, hovered: bool | None = None) -> None:
+    def update_notification_style(
+        self,
+        hovered: bool | None = None,
+    ) -> None:
         """
         Set the notice icon emphasis from panel visibility and hover
         state.
@@ -1931,7 +2004,10 @@ class SwiftGuardWindow(Box):
             self.tray.set_selected(self.isVisible())
         self.tray.setToolTip(f"swiftGuard · {self.status.text()}")
 
-    def arrange(self, opening: Collection[str] = ()) -> None:
+    def arrange(
+        self,
+        opening: Collection[str] = (),
+    ) -> None:
         """
         Position visible panels below the main window within the screen.
 
@@ -1988,7 +2064,10 @@ class SwiftGuardWindow(Box):
             self.positioning = False
         self.update_pointers()
 
-    def moveEvent(self, event: QMoveEvent) -> None:
+    def moveEvent(
+        self,
+        event: QMoveEvent,
+    ) -> None:
         """
         Rearrange auxiliary panels when the main window moves.
 
@@ -2001,7 +2080,10 @@ class SwiftGuardWindow(Box):
         super().moveEvent(event)
         self.arrange()
 
-    def changeEvent(self, event: QEvent) -> None:
+    def changeEvent(
+        self,
+        event: QEvent,
+    ) -> None:
         """
         Handle locale and minimize/restore changes for the window
         cluster.
@@ -2048,7 +2130,10 @@ class SwiftGuardWindow(Box):
 
         return history.matching_rows(self)
 
-    def load_more_events(self, value: int) -> None:
+    def load_more_events(
+        self,
+        value: int,
+    ) -> None:
         """
         Materialize another page when the user reaches the loaded
         history's end.
@@ -2061,7 +2146,10 @@ class SwiftGuardWindow(Box):
 
         history.load_more_events(self, value)
 
-    def refresh_events(self, *_: object) -> None:
+    def refresh_events(
+        self,
+        *_: object,
+    ) -> None:
         """
         Reconcile visible event rows, preserve scroll, and update
         selection.
@@ -2074,7 +2162,10 @@ class SwiftGuardWindow(Box):
 
         history.refresh_events(self, *_)
 
-    def select_row(self, row: int) -> None:
+    def select_row(
+        self,
+        row: int,
+    ) -> None:
         """
         Record a selected visible row and synchronize its timeline
         state.
@@ -2087,7 +2178,11 @@ class SwiftGuardWindow(Box):
 
         history.select_row(self, row)
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
         """
         Handle cluster dismissal, hover feedback, and event-list keys.
 
@@ -2223,7 +2318,10 @@ class SwiftGuardWindow(Box):
             QTimer.singleShot(0, self.resize_event_rows)
         return super().eventFilter(watched, event)
 
-    def select_timeline(self, index: int) -> None:
+    def select_timeline(
+        self,
+        index: int,
+    ) -> None:
         """
         Select a chronological event and reveal its row details.
 
@@ -2246,7 +2344,10 @@ class SwiftGuardWindow(Box):
 
         history.update_selection(self)
 
-    def position_event_action(self, *_: object) -> None:
+    def position_event_action(
+        self,
+        *_: object,
+    ) -> None:
         """
         Place the event's approval action over its visible expanded row.
 
@@ -2268,7 +2369,10 @@ class SwiftGuardWindow(Box):
 
         history.toggle_event_trust(self)
 
-    def event_details(self, event: Event) -> str:
+    def event_details(
+        self,
+        event: Event,
+    ) -> str:
         """
         Format localized detail text for an event-history row.
 
@@ -2281,7 +2385,10 @@ class SwiftGuardWindow(Box):
 
         return history.event_details(self, event)
 
-    def event_height(self, event: Event) -> int:
+    def event_height(
+        self,
+        event: Event,
+    ) -> int:
         """
         Calculate the list-row height needed for this event's details.
 
@@ -2304,7 +2411,10 @@ class SwiftGuardWindow(Box):
 
         history.resize_event_rows(self)
 
-    def show_detail(self, toggle: bool = False) -> None:
+    def show_detail(
+        self,
+        toggle: bool = False,
+    ) -> None:
         """
         Expand or collapse the selected event and show the history
         panel.
@@ -2592,7 +2702,10 @@ class SwiftGuardWindow(Box):
         )
         self.history_alert.present()
 
-    def configuration_failed(self, detail: str) -> None:
+    def configuration_failed(
+        self,
+        detail: str,
+    ) -> None:
         """
         Keep a persistent configuration error on the main window.
 
@@ -2662,7 +2775,11 @@ class SwiftGuardWindow(Box):
         self.fit_timer.start(0)
         self.load_rule()
 
-    def observation_problem_changed(self, sensor: str, detail: str) -> None:
+    def observation_problem_changed(
+        self,
+        sensor: str,
+        detail: str,
+    ) -> None:
         """
         Bind acquisition diagnostics without interpreting sensor state.
 
@@ -2679,7 +2796,10 @@ class SwiftGuardWindow(Box):
         elif sensor == "Bluetooth":
             self.bluetooth_observation_note.setToolTip(detail)
 
-    def showEvent(self, event: QShowEvent) -> None:
+    def showEvent(
+        self,
+        event: QShowEvent,
+    ) -> None:
         """
         Resynchronize the countdown without restarting its clock.
 
@@ -2695,7 +2815,10 @@ class SwiftGuardWindow(Box):
         ):
             self.refresh_status()
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Suspend only visual animation while protection remains active.
 
@@ -2737,7 +2860,10 @@ class SwiftGuardWindow(Box):
             self, existing, accepted, rejected, reason
         )
 
-    def closeEvent(self, event: QCloseEvent) -> None:
+    def closeEvent(
+        self,
+        event: QCloseEvent,
+    ) -> None:
         """
         Stop timers and observers, hide panels, and optionally quit Qt.
 
@@ -2760,7 +2886,10 @@ class SwiftGuardWindow(Box):
                 raise RuntimeError("Qt application is unavailable")
             app.quit()
 
-    def shutdown_resources(self, save_preferences: bool = True) -> None:
+    def shutdown_resources(
+        self,
+        save_preferences: bool = True,
+    ) -> None:
         """
         Release owned resources once, including on OS termination.
 

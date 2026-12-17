@@ -43,7 +43,10 @@ class Client:
         self.fail_at = None
         self.on_start = None
 
-    def setDelegate_(self, delegate: Any) -> None:
+    def setDelegate_(
+        self,
+        delegate: Any,
+    ) -> None:
         """
         Set the mocked CoreWLAN delegate.
 
@@ -56,7 +59,9 @@ class Client:
         self.delegate = delegate
 
     def startMonitoringEventWithType_error_(
-        self, event: Any, error: Any
+        self,
+        event: Any,
+        error: Any,
     ) -> Any:
         """
         Register a mocked Wi-Fi event.
@@ -78,7 +83,9 @@ class Client:
         return True, None
 
     def stopMonitoringEventWithType_error_(
-        self, event: Any, error: Any
+        self,
+        event: Any,
+        error: Any,
     ) -> Any:
         """
         Unregister a mocked Wi-Fi event.

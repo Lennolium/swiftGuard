@@ -100,7 +100,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         open_connection = asyncio.open_unix_connection
 
         async def open_fixture(
-            path: Path | str, *, limit: int
+            path: Path | str,
+            *,
+            limit: int,
         ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
             """
             Use the shorter equivalent socket path for this fixture.

@@ -82,7 +82,9 @@ if TYPE_CHECKING:
 
 
 def vertical(
-    parent: QWidget, margin: int = 0, spacing: int = 10
+    parent: QWidget,
+    margin: int = 0,
+    spacing: int = 10,
 ) -> QVBoxLayout:
     """
     Create a vertical layout on a parent widget with uniform margins.
@@ -205,7 +207,10 @@ class Surface(QFrame):
     Translucent rounded panel background with an optional pointer tail.
     """
 
-    def __init__(self, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Create a surface that follows its controller's active theme.
 
@@ -224,7 +229,10 @@ class Surface(QFrame):
         self.pointer_position: int = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the rounded panel, shadows, and optional decorative glow.
 
@@ -348,7 +356,10 @@ class Surface(QFrame):
         triangle.closeSubpath()
         return path.united(triangle)
 
-    def point_toward(self, target: QPoint | None) -> None:
+    def point_toward(
+        self,
+        target: QPoint | None,
+    ) -> None:
         """
         Aim the surface pointer toward a global point, or hide it.
 
@@ -382,7 +393,11 @@ class DragTitle(QLabel):
     Title label that supports dragging non-primary floating panels.
     """
 
-    def __init__(self, title: str, box: Box | QDialog) -> None:
+    def __init__(
+        self,
+        title: str,
+        box: Box | QDialog,
+    ) -> None:
         """
         Initialize the localized title and its draggable-window binding.
 
@@ -411,7 +426,10 @@ class DragTitle(QLabel):
                 self, "toolTip", QT_TRANSLATE_NOOP("swiftGuard", "Move window")
             )
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:
+    def mousePressEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Remember the pointer offset when a movable panel is pressed.
 
@@ -425,7 +443,10 @@ class DragTitle(QLabel):
             self.offset = event.globalPosition().toPoint() - self.box.pos()
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+    def mouseMoveEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Move the floating panel while keeping it inside the screen area.
 
@@ -450,7 +471,10 @@ class DragTitle(QLabel):
             )
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+    def mouseReleaseEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Clear the drag offset when the pointer is released.
 
@@ -464,7 +488,10 @@ class DragTitle(QLabel):
         super().mouseReleaseEvent(event)
 
 
-def clamp_rect(rect: QRect, area: QRect) -> QRect:
+def clamp_rect(
+    rect: QRect,
+    area: QRect,
+) -> QRect:
     """
     Fit a rectangle within an area, shrinking it if necessary.
 
@@ -495,7 +522,11 @@ class Box(QWidget):
     """
 
     def __init__(
-        self, controller: SwiftGuardWindow, key: str, title: str, size: QSize
+        self,
+        controller: SwiftGuardWindow,
+        key: str,
+        title: str,
+        size: QSize,
     ) -> None:
         """
         Build a panel window, its themed surface, header, and escape
@@ -548,7 +579,10 @@ class Box(QWidget):
             controller.dismiss_cluster if key == "main_window" else self.close,
         )
 
-    def showEvent(self, event: QShowEvent) -> None:
+    def showEvent(
+        self,
+        event: QShowEvent,
+    ) -> None:
         """
         Reveal a panel softly unless protection needs urgent attention.
 
@@ -565,7 +599,10 @@ class Box(QWidget):
         )
         super().showEvent(event)
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Retire a reveal before hiding, without delaying dismissal.
 
@@ -581,7 +618,10 @@ class Box(QWidget):
             # Runs after macOS reactivates the main window.
             QTimer.singleShot(0, self.controller.sync_open_buttons)
 
-    def moveEvent(self, event: QMoveEvent) -> None:
+    def moveEvent(
+        self,
+        event: QMoveEvent,
+    ) -> None:
         """
         Refresh pointer positions after this auxiliary panel moves.
 
@@ -599,7 +639,10 @@ class Box(QWidget):
         ):
             self.controller.update_pointers()
 
-    def resizeEvent(self, event: QResizeEvent) -> None:
+    def resizeEvent(
+        self,
+        event: QResizeEvent,
+    ) -> None:
         """
         Reposition panel pointers after a resize.
 
@@ -613,7 +656,10 @@ class Box(QWidget):
         if self.controller.boxes and hasattr(self.controller, "event_list"):
             self.controller.update_pointers()
 
-    def closeEvent(self, event: QCloseEvent) -> None:
+    def closeEvent(
+        self,
+        event: QCloseEvent,
+    ) -> None:
         """
         Hide auxiliary panels, but permit the primary window to close.
 
@@ -637,7 +683,10 @@ class QuitDialog(QDialog):
     Modal confirmation dialog warning that quitting stops protection.
     """
 
-    def __init__(self, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Construct and center the themed quit confirmation dialog.
 

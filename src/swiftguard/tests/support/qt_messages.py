@@ -43,7 +43,9 @@ def message_handler(previous: Handler | None) -> Handler:
     """
 
     def handle(
-        kind: QtMsgType, context: QMessageLogContext, message: str
+        kind: QtMsgType,
+        context: QMessageLogContext,
+        message: str,
     ) -> None:
         """
         Forward unrelated warnings and every critical or fatal message.

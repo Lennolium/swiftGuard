@@ -295,7 +295,11 @@ class LocationTests(unittest.TestCase):
         client = MagicMock()
         client.sharedWiFiClient().interfaces.return_value = [interface]
 
-        def load(name: str, scope: dict, **_: object) -> None:
+        def load(
+            name: str,
+            scope: dict,
+            **_: object,
+        ) -> None:
             """
             Substitute a native framework without reading real hardware.
 

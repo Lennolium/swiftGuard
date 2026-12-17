@@ -122,7 +122,10 @@ class FeedbackButton(QPushButton):
     buttons.
     """
 
-    def __init__(self, text: str = "") -> None:
+    def __init__(
+        self,
+        text: str = "",
+    ) -> None:
         """
         Create a button with a single-shot, 180-millisecond feedback
         reset.
@@ -178,7 +181,10 @@ class ElidedButton(FeedbackButton):
     layout width, and show the full label as a tooltip.
     """
 
-    def __init__(self, text: str = "") -> None:
+    def __init__(
+        self,
+        text: str = "",
+    ) -> None:
         """
         Let the layout shrink the button below its full label width.
 
@@ -241,7 +247,10 @@ class ElidedButton(FeedbackButton):
         )
         return QSize(min(hint.width(), max(0, width)), hint.height())
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the styled button with the elided label.
 
@@ -256,7 +265,10 @@ class ElidedButton(FeedbackButton):
             QStyle.ControlElement.CE_PushButton, self._option()
         )
 
-    def event(self, event: QEvent) -> bool:
+    def event(
+        self,
+        event: QEvent,
+    ) -> bool:
         """
         Show the full label when it is elided and no tooltip is bound.
 
@@ -286,7 +298,11 @@ class DesignComboBox(QComboBox):
     SOURCE_ROLE = Qt.ItemDataRole.UserRole + 1
 
     # This translation-only API omits Qt's icon overload.
-    def addItem(self, text: str, userData: object = None) -> None:  # type: ignore[override]
+    def addItem(  # type: ignore[override]
+        self,
+        text: str,
+        userData: object = None,
+    ) -> None:
         """
         Append translated text while retaining its source and stable
         user data.
@@ -303,7 +319,10 @@ class DesignComboBox(QComboBox):
         super().addItem(display(text), text if userData is None else userData)
         self.setItemData(self.count() - 1, text, self.SOURCE_ROLE)
 
-    def addItems(self, texts: Iterable[str]) -> None:
+    def addItems(
+        self,
+        texts: Iterable[str],
+    ) -> None:
         """
         Append canonical labels through the translation-aware
         single-item path.
@@ -333,7 +352,10 @@ class DesignComboBox(QComboBox):
                 )
         self.update()
 
-    def __init__(self, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Configure keyboard focus, popup scrolling, and custom popup
         event handling.
@@ -364,7 +386,11 @@ class DesignComboBox(QComboBox):
         self.popup_open = False
         self.view().window().installEventFilter(self)
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
         """
         Paint and round the popup window, delegating unrelated events to
         Qt.
@@ -399,7 +425,10 @@ class DesignComboBox(QComboBox):
             watched.setMask(QRegion(path.toFillPolygon().toPolygon()))
         return super().eventFilter(watched, event)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the themed field, elided label, and popup-direction
         chevron.
@@ -489,7 +518,10 @@ class DesignComboBox(QComboBox):
         self.popup_open = False
         self.update()
 
-    def wheelEvent(self, event: QWheelEvent) -> None:
+    def wheelEvent(
+        self,
+        event: QWheelEvent,
+    ) -> None:
         """
         Allow wheel selection only while the popup is open.
 
@@ -534,7 +566,10 @@ class EventList(QListWidget):
             lambda value: self.verticalScrollBar().setValue(round(value))
         )
 
-    def wheelEvent(self, event: QWheelEvent) -> None:
+    def wheelEvent(
+        self,
+        event: QWheelEvent,
+    ) -> None:
         """
         Apply trackpad pixel deltas directly or animate ordinary wheel
         steps.
@@ -587,7 +622,10 @@ class EventList(QListWidget):
         :rtype: None
         """
 
-    def reveal_index(self, index: QModelIndex | QPersistentModelIndex) -> None:
+    def reveal_index(
+        self,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
         """
         Explicitly scroll just enough to make a model index visible.
 
@@ -599,7 +637,10 @@ class EventList(QListWidget):
 
         super().scrollTo(index, QAbstractItemView.ScrollHint.EnsureVisible)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(
+        self,
+        event: QKeyEvent,
+    ) -> None:
         """
         Let Qt navigate, then explicitly reveal rows for navigation
         keys.
@@ -631,7 +672,10 @@ class EventTimeline(QWidget):
 
     selected = Signal(int)
 
-    def __init__(self, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Create an empty timeline with accessible hints and edge-drag
         stepping.
@@ -693,7 +737,11 @@ class EventTimeline(QWidget):
             self.start, min(len(self.events), self.start + self.capacity())
         )
 
-    def set_events(self, events: list[Event], current: int) -> None:
+    def set_events(
+        self,
+        events: list[Event],
+        current: int,
+    ) -> None:
         """
         Replace history and selection, adjusting the window when not
         dragging.
@@ -728,7 +776,10 @@ class EventTimeline(QWidget):
             )
         self.update()
 
-    def point(self, index: int) -> QPointF:
+    def point(
+        self,
+        index: int,
+    ) -> QPointF:
         """
         Map an event index to its marker's horizontal position.
 
@@ -745,7 +796,10 @@ class EventTimeline(QWidget):
             13,
         )
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint visible markers, selection outlines, timestamps, and range
         text.
@@ -801,7 +855,10 @@ class EventTimeline(QWidget):
                 f"{indices[0] + 1}–{indices[-1] + 1} / {len(self.events)}",
             )
 
-    def endpoint_stamp(self, index: int) -> str:
+    def endpoint_stamp(
+        self,
+        index: int,
+    ) -> str:
         """
         Label a visible endpoint by date for multi-day history.
 
@@ -818,7 +875,10 @@ class EventTimeline(QWidget):
             QDateTime(time).date(), QLocale.FormatType.ShortFormat
         )
 
-    def select_at(self, x: float) -> None:
+    def select_at(
+        self,
+        x: float,
+    ) -> None:
         """
         Emit selection of the closest visible marker if it is not
         already current.
@@ -835,7 +895,10 @@ class EventTimeline(QWidget):
             if index != self.current:
                 self.selected.emit(index)
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:
+    def mousePressEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Start left-button dragging, select the nearest marker, and
         enable stepping.
@@ -854,7 +917,10 @@ class EventTimeline(QWidget):
             self.edge_timer.start()
             event.accept()
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+    def mouseMoveEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Track the drag position and select its nearest marker while
         dragging.
@@ -870,7 +936,10 @@ class EventTimeline(QWidget):
             self.select_at(self.drag_x)
             event.accept()
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+    def mouseReleaseEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         End timeline dragging and stop the edge-step timer.
 
@@ -913,7 +982,10 @@ class EventTimeline(QWidget):
             )
             self.selected.emit(index)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(
+        self,
+        event: QKeyEvent,
+    ) -> None:
         """
         Emit bounded left/right navigation or delegate other keys to Qt.
 
@@ -933,7 +1005,10 @@ class EventTimeline(QWidget):
         else:
             super().keyPressEvent(event)
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Cancel dragging and its timer when the timeline becomes hidden.
 
@@ -948,7 +1023,10 @@ class EventTimeline(QWidget):
         self.edge_timer.stop()
         super().hideEvent(event)
 
-    def resizeEvent(self, event: QResizeEvent) -> None:
+    def resizeEvent(
+        self,
+        event: QResizeEvent,
+    ) -> None:
         """
         Recalculate the visible history window after a size change.
 
@@ -976,7 +1054,9 @@ class TimeRing(QWidget):
     )
 
     def __init__(
-        self, controller: SwiftGuardWindow, editable: bool = True
+        self,
+        controller: SwiftGuardWindow,
+        editable: bool = True,
     ) -> None:
         """
         Configure ring geometry, accessible text, and a validated inline
@@ -1054,7 +1134,11 @@ class TimeRing(QWidget):
         self.input_error.hide()
         self.editor.textEdited.connect(self.clear_input_error)
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
         """
         Handle commit, invalid focus loss and cancellation explicitly.
 
@@ -1073,7 +1157,10 @@ class TimeRing(QWidget):
                 self.commit_editor(refocus=False)
         return super().eventFilter(watched, event)
 
-    def _handle_editor_key(self, event: QKeyEvent) -> bool:
+    def _handle_editor_key(
+        self,
+        event: QKeyEvent,
+    ) -> bool:
         """
         Reserve editor shortcuts and handle their actual key presses.
 
@@ -1127,7 +1214,11 @@ class TimeRing(QWidget):
         self.editor.setFocus()
         self.editor.selectAll()
 
-    def commit_editor(self, *, refocus: bool = True) -> None:
+    def commit_editor(
+        self,
+        *,
+        refocus: bool = True,
+    ) -> None:
         """
         Commit valid visible input or keep focus and explain the allowed
         range.
@@ -1155,7 +1246,10 @@ class TimeRing(QWidget):
                 self.editor.setFocus()
             self.update()
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(
+        self,
+        event: QKeyEvent,
+    ) -> None:
         """
         Edit the period using arrows, page steps and numeric entry.
 
@@ -1195,7 +1289,10 @@ class TimeRing(QWidget):
             return
         super().keyPressEvent(event)
 
-    def setValue(self, value: float) -> None:
+    def setValue(
+        self,
+        value: float,
+    ) -> None:
         """
         Round and clamp a period, emit changes, and refresh
         accessibility text.
@@ -1225,7 +1322,10 @@ class TimeRing(QWidget):
         self.update()
 
     def set_countdown(
-        self, seconds: float, total: float, completed: bool = False
+        self,
+        seconds: float,
+        total: float,
+        completed: bool = False,
     ) -> None:
         """
         Update remaining time, bounded arc fraction, and countdown
@@ -1266,7 +1366,10 @@ class TimeRing(QWidget):
             )
         self.update()
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the period or countdown arc, numeric label, and
         state-specific colors.
@@ -1292,7 +1395,10 @@ class TimeRing(QWidget):
         if self.editable:
             paint_focus(p, self, theme.accent, radius=self.width() / 2)
 
-    def _ring_color(self, accent: str) -> str:
+    def _ring_color(
+        self,
+        accent: str,
+    ) -> str:
         """
         Choose the countdown, expiry or editable period color.
 
@@ -1308,7 +1414,11 @@ class TimeRing(QWidget):
         return accent
 
     def _paint_track(
-        self, p: QPainter, rect: QRectF, color: str, fraction: float
+        self,
+        p: QPainter,
+        rect: QRectF,
+        color: str,
+        fraction: float,
     ) -> None:
         """
         Draw the background track, progress arc and editable handle.
@@ -1373,7 +1483,11 @@ class TimeRing(QWidget):
             p.setPen(QPen(QColor(color), 3))
             p.drawEllipse(point, 6, 6)
 
-    def _paint_label(self, p: QPainter, color: str) -> None:
+    def _paint_label(
+        self,
+        p: QPainter,
+        color: str,
+    ) -> None:
         """
         Draw the current value and its editable unit label.
 
@@ -1411,7 +1525,10 @@ class TimeRing(QWidget):
                 else translate("swiftGuard", "Seconds"),
             )
 
-    def angle_at(self, point: QPointF) -> float:
+    def angle_at(
+        self,
+        point: QPointF,
+    ) -> float:
         """
         Measure the angle from the ring center to a widget-local point.
 
@@ -1425,7 +1542,10 @@ class TimeRing(QWidget):
             point.y() - self.height() / 2, point.x() - self.width() / 2
         )
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:
+    def mousePressEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Open center text editing or begin a drag within the editable
         ring band.
@@ -1454,7 +1574,10 @@ class TimeRing(QWidget):
             self.drag_value = float(self.value)
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+    def mouseMoveEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Accumulate wrapped angular drag deltas into a bounded period
         value.
@@ -1485,7 +1608,10 @@ class TimeRing(QWidget):
             self.setValue(self.drag_value)
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+    def mouseReleaseEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Clear angular drag tracking and forward the release to Qt.
 
@@ -1505,7 +1631,11 @@ class CheckOption(QCheckBox):
     palette.
     """
 
-    def __init__(self, text: str, controller: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        text: str,
+        controller: SwiftGuardWindow,
+    ) -> None:
         """
         Bind the label and configure pointer and keyboard interaction.
 
@@ -1523,7 +1653,10 @@ class CheckOption(QCheckBox):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the themed box, optional check mark, and label with
         disabled opacity.
@@ -1581,7 +1714,10 @@ class OutsideClickObserver:
     input.
     """
 
-    def __init__(self, callback: Callable[[], object]) -> None:
+    def __init__(
+        self,
+        callback: Callable[[], object],
+    ) -> None:
         """
         Register a global mouse-down callback when macOS and AppKit are
         available.
@@ -1645,7 +1781,10 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
     Expose custom timeline and ring values through Qt accessibility.
     """
 
-    def __init__(self, widget: TimeRing | EventTimeline) -> None:
+    def __init__(
+        self,
+        widget: TimeRing | EventTimeline,
+    ) -> None:
         """
         Bind an accessible interface to its existing visual control.
 
@@ -1664,7 +1803,8 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
         QAccessibleValueInterface.__init__(self)
 
     def interface_cast(  # type: ignore[override]  # PySide stubs use int.
-        self, kind: QAccessible.InterfaceType
+        self,
+        kind: QAccessible.InterfaceType,
     ) -> object:
         """
         Expose the Qt value interface alongside standard widget actions.
@@ -1740,7 +1880,10 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
 
         return 1
 
-    def setCurrentValue(self, value: object) -> None:
+    def setCurrentValue(
+        self,
+        value: object,
+    ) -> None:
         """
         Forward accessible edits through the existing UI action paths.
 
@@ -1765,7 +1908,10 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
             self._select_timeline_value(widget, value)
 
     @staticmethod
-    def _select_timeline_value(widget: EventTimeline, value: float) -> None:
+    def _select_timeline_value(
+        widget: EventTimeline,
+        value: float,
+    ) -> None:
         """
         Translate a one-based accessible value into timeline selection.
 
@@ -1782,7 +1928,10 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
             return
         widget.selected.emit(max(0, min(len(widget.events) - 1, position - 1)))
 
-    def text(self, kind: QAccessible.Text) -> str:
+    def text(
+        self,
+        kind: QAccessible.Text,
+    ) -> str:
         """
         Return the numeric value or standard translated widget text.
 
@@ -1798,7 +1947,8 @@ class AccessibleControl(QAccessibleWidget, QAccessibleValueInterface):
 
 
 def accessible_control_factory(
-    classname: str, obj: QObject
+    classname: str,
+    obj: QObject,
 ) -> QAccessibleWidget | None:
     """
     Create interfaces only for swiftGuard's custom value controls.

@@ -56,7 +56,10 @@ class IncidentPropertyTests(unittest.TestCase):
         defuse=st.booleans(),
     )
     def test_delayed_ticks_and_defusal(
-        self, grace: int, steps: list[int], defuse: bool
+        self,
+        grace: int,
+        steps: list[int],
+        defuse: bool,
     ) -> None:
         """
         Keep one-shot expiry and terminal defusal across schedules.

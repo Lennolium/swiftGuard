@@ -175,7 +175,10 @@ def argument_parser() -> argparse.ArgumentParser:
 
 
 def preflight_notice(
-    app: QApplication, message: str, *, critical: bool = True
+    app: QApplication,
+    message: str,
+    *,
+    critical: bool = True,
 ) -> None:
     """
     Translate pre-window startup failures using the system language.
@@ -200,7 +203,9 @@ def preflight_notice(
 
 
 def run_application(
-    app: QApplication, args: argparse.Namespace, data_directory: Path
+    app: QApplication,
+    args: argparse.Namespace,
+    data_directory: Path,
 ) -> int:
     """
     Hold process hooks and owned resources for one locked app session.
@@ -394,7 +399,10 @@ def start_monitoring(
     return lifecycle.exit_code or result
 
 
-def show_filevault_status(controller: SwiftGuardWindow, state: str) -> None:
+def show_filevault_status(
+    controller: SwiftGuardWindow,
+    state: str,
+) -> None:
     """
     Keep disk-encryption warnings visible without disabling monitoring.
 
@@ -429,7 +437,10 @@ def show_filevault_status(controller: SwiftGuardWindow, state: str) -> None:
     controller.set_filevault_warning(state)
 
 
-def capture_cluster(controller: SwiftGuardWindow, target: Path | str) -> None:
+def capture_cluster(
+    controller: SwiftGuardWindow,
+    target: Path | str,
+) -> None:
     """
     Capture the main window and visible user-facing panels to an image.
 

@@ -45,7 +45,8 @@ WiFiInterface.__module__ = "core.protection.monitor"
 
 
 def _add_wifi_interface(
-    interface: object, found: dict[str, WiFiInterface]
+    interface: object,
+    found: dict[str, WiFiInterface],
 ) -> None:
     """
     Validate and add one physical interface to the inventory.

@@ -26,7 +26,10 @@ from scripts import build_common
 from scripts.archive_notices import _notice_file
 
 
-def _copy_rust_notices(helper: Path, destination: Path) -> None:
+def _copy_rust_notices(
+    helper: Path,
+    destination: Path,
+) -> None:
     """
     Collect notices from the helper's locked macOS Cargo graph.
 
@@ -63,7 +66,10 @@ def _copy_rust_notices(helper: Path, destination: Path) -> None:
         _copy_crate_notices(package, destination)
 
 
-def _copy_crate_notices(package: dict[str, Any], destination: Path) -> None:
+def _copy_crate_notices(
+    package: dict[str, Any],
+    destination: Path,
+) -> None:
     """
     Copy the verified notice files for one registry crate.
 

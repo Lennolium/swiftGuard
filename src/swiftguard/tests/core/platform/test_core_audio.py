@@ -66,7 +66,11 @@ class CoreAudioTests(unittest.TestCase):
         :rtype: None
         """
 
-        def uint(device: int, selector: str, scope: str = "glob") -> int:
+        def uint(
+            device: int,
+            selector: str,
+            scope: str = "glob",
+        ) -> int:
             """
             Uint.
 
@@ -85,7 +89,9 @@ class CoreAudioTests(unittest.TestCase):
             raise AssertionError((device, selector, scope))
 
         def array(
-            device: int, selector: str, scope: str = "glob"
+            device: int,
+            selector: str,
+            scope: str = "glob",
         ) -> list[int]:
             """
             Array.

@@ -68,7 +68,10 @@ class AudioWorker(QObject):
         atexit.register(self._finish_at_exit)
 
     def start(
-        self, volume: int | None, available: tuple[str, ...], default: str
+        self,
+        volume: int | None,
+        available: tuple[str, ...],
+        default: str,
     ) -> int:
         """
         Queue setup for a new countdown and return its generation.
@@ -119,7 +122,10 @@ class AudioWorker(QObject):
         if self._thread.is_alive():
             LOGGER.warning("Countdown audio cleanup did not finish")
 
-    def _current(self, generation: int) -> bool:
+    def _current(
+        self,
+        generation: int,
+    ) -> bool:
         """
         Check whether a request remains active.
 
@@ -201,7 +207,10 @@ class RoutedSoundPlayer(QObject):
     Play on the chosen output without changing the default device.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare lazy playback and its bounded tone timer.
 
@@ -222,7 +231,10 @@ class RoutedSoundPlayer(QObject):
         self._deadline.setInterval(700)
         self._deadline.timeout.connect(self._stop_playback)
 
-    def begin(self, volume: int | None) -> None:
+    def begin(
+        self,
+        volume: int | None,
+    ) -> None:
         """
         Start asynchronous output selection for a countdown.
 
@@ -307,7 +319,11 @@ class RoutedSoundPlayer(QObject):
             if self._worker is not None:
                 self._worker.close()
 
-    def _ready(self, generation: int, uid: str) -> None:
+    def _ready(
+        self,
+        generation: int,
+        uid: str,
+    ) -> None:
         """
         Apply the selected output only to the current countdown.
 
@@ -342,7 +358,11 @@ class RoutedSoundPlayer(QObject):
         if self._player is not None:
             self._player.stop()
 
-    def _error(self, error: QMediaPlayer.Error, _message: str) -> None:
+    def _error(
+        self,
+        error: QMediaPlayer.Error,
+        _message: str,
+    ) -> None:
         """
         Log playback failure and request restoration.
 

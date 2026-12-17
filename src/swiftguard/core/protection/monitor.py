@@ -79,7 +79,10 @@ class ProfilerMonitor(QObject):
     updated = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare an idle monitor without querying devices.
 
@@ -116,7 +119,10 @@ class ProfilerMonitor(QObject):
         self._types: ProfilerTypes | None = None
         self._selected_type: str | None = None
 
-    def configure_types(self, candidates: tuple[str, ...]) -> None:
+    def configure_types(
+        self,
+        candidates: tuple[str, ...],
+    ) -> None:
         """
         Configure asynchronous profiler type discovery.
 
@@ -128,7 +134,10 @@ class ProfilerMonitor(QObject):
         self._types.selected.connect(self._type_selected)
         self._types.failed.connect(self.report_error)
 
-    def _type_selected(self, selected: str) -> None:
+    def _type_selected(
+        self,
+        selected: str,
+    ) -> None:
         """
         Start the snapshot after successful discovery.
 
@@ -181,7 +190,10 @@ class ProfilerMonitor(QObject):
         self.process.start()
         self.deadline.start()
 
-    def report_error(self, message: str) -> None:
+    def report_error(
+        self,
+        message: str,
+    ) -> None:
         """
         Log and expose failure without publishing empty inventory.
 
@@ -197,7 +209,10 @@ class ProfilerMonitor(QObject):
         LOGGER.error(f"{self.sensor} observation failed: {message}")
         self.failed.emit(message)
 
-    def process_error(self, error: QProcess.ProcessError) -> None:
+    def process_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Surface a launch or process error to the controller.
 
@@ -227,7 +242,9 @@ class ProfilerMonitor(QObject):
         self.process.kill()
 
     def completed(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
+        self,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
     ) -> None:
         """
         Publish a validated snapshot on the Qt main thread.
@@ -266,7 +283,10 @@ class ProfilerMonitor(QObject):
             return
         self.updated.emit(devices)
 
-    def parse_snapshot(self, payload: bytes) -> object:
+    def parse_snapshot(
+        self,
+        payload: bytes,
+    ) -> object:
         """
         Decode a successful acquisition using this adapter's parser.
 
@@ -307,7 +327,10 @@ class USBMonitor(ProfilerMonitor):
     degraded = Signal()
     _native_failed = Signal(int)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare event-driven observation and bounded polling fallback.
 
@@ -408,7 +431,10 @@ class USBMonitor(ProfilerMonitor):
         self.degraded.emit()
         self.acquire()
 
-    def report_error(self, message: str) -> None:
+    def report_error(
+        self,
+        message: str,
+    ) -> None:
         """
         Retry failed USB observations at the fallback cadence.
 
@@ -419,7 +445,10 @@ class USBMonitor(ProfilerMonitor):
         self.poll.setInterval(2000)
         super().report_error(message)
 
-    def _notification_failed(self, generation: int) -> None:
+    def _notification_failed(
+        self,
+        generation: int,
+    ) -> None:
         """
         Report an event-processing failure before reverting to polling.
 
@@ -475,7 +504,10 @@ class USBMonitor(ProfilerMonitor):
                 return
         self.acquire()
 
-    def _device_changed(self, event: USBRegistryEvent) -> None:
+    def _device_changed(
+        self,
+        event: USBRegistryEvent,
+    ) -> None:
         """
         Preserve events that arrive while a profiler scan is running.
 
@@ -530,7 +562,10 @@ class USBMonitor(ProfilerMonitor):
         if self.rejected:
             self.deadline.stop()
 
-    def process_error(self, error: QProcess.ProcessError) -> None:
+    def process_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Account for events when a profiler process cannot be started.
 
@@ -550,7 +585,10 @@ class USBMonitor(ProfilerMonitor):
             self._inflight_events.clear()
             self.uncertain.emit()
 
-    def parse_snapshot(self, payload: bytes) -> tuple[Device, ...]:
+    def parse_snapshot(
+        self,
+        payload: bytes,
+    ) -> tuple[Device, ...]:
         """
         Retain a validated snapshot for event reconciliation.
 
@@ -729,7 +767,9 @@ class USBMonitor(ProfilerMonitor):
         return unresolved
 
     def completed(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
+        self,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
     ) -> None:
         """
         Reconcile events and repeat interrupted snapshots.
@@ -857,7 +897,10 @@ class EventProfilerMonitor(ProfilerMonitor):
         self._events.start()
         super().start()
 
-    def _event_changed(self, args: tuple[object, ...]) -> None:
+    def _event_changed(
+        self,
+        args: tuple[object, ...],
+    ) -> None:
         """
         Request an acquisition after a sensor transition.
 
@@ -874,7 +917,10 @@ class EventProfilerMonitor(ProfilerMonitor):
         else:
             self.acquire()
 
-    def report_error(self, message: str) -> None:
+    def report_error(
+        self,
+        message: str,
+    ) -> None:
         """
         Retry a failed acquisition at the original polling cadence.
 
@@ -887,7 +933,10 @@ class EventProfilerMonitor(ProfilerMonitor):
         self.poll.setInterval(5000)
         super().report_error(message)
 
-    def _read_succeeded(self, snapshot: object) -> None:
+    def _read_succeeded(
+        self,
+        snapshot: object,
+    ) -> None:
         """
         Restore reconciliation cadence after a validated read.
 
@@ -901,7 +950,9 @@ class EventProfilerMonitor(ProfilerMonitor):
             self.poll.setInterval(120_000)
 
     def completed(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
+        self,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
     ) -> None:
         """
         Repeat once if an event arrived during acquisition.
@@ -937,7 +988,10 @@ class BluetoothMonitor(EventProfilerMonitor):
     Reuse bounded asynchronous acquisition for Bluetooth inventory.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Configure Bluetooth acquisition without privileged APIs.
 
@@ -953,7 +1007,10 @@ class BluetoothMonitor(EventProfilerMonitor):
             ["SPBluetoothDataType", "-xml", "-detailLevel", "full"]
         )
 
-    def parse_snapshot(self, payload: bytes) -> BluetoothSnapshot:
+    def parse_snapshot(
+        self,
+        payload: bytes,
+    ) -> BluetoothSnapshot:
         """
         Decode controller availability and paired device connections.
 
@@ -983,7 +1040,10 @@ class WiFiMonitor(QObject):
     failed = Signal(str)
     degraded = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare inert permission and bounded, nonoverlapping reads.
 
@@ -1056,7 +1116,10 @@ class WiFiMonitor(QObject):
         self.poll.stop()
         self.deadline.stop()
 
-    def _event_changed(self, args: tuple[object, ...]) -> None:
+    def _event_changed(
+        self,
+        args: tuple[object, ...],
+    ) -> None:
         """
         Refresh after an event, including while a read is in flight.
 
@@ -1073,7 +1136,11 @@ class WiFiMonitor(QObject):
         else:
             self.acquire()
 
-    def _permission_finished(self, granted: bool, detail: str) -> None:
+    def _permission_finished(
+        self,
+        granted: bool,
+        detail: str,
+    ) -> None:
         """
         Start native acquisition only after authorization succeeds.
 
@@ -1151,7 +1218,10 @@ class WiFiMonitor(QObject):
             )
 
     def _completed(
-        self, generation: int, snapshot: tuple[WiFiInterface, ...], error: str
+        self,
+        generation: int,
+        snapshot: tuple[WiFiInterface, ...],
+        error: str,
     ) -> None:
         """
         Publish fresh authorized data, not results from stopped sources.
@@ -1211,7 +1281,10 @@ class WiFiMonitor(QObject):
             )
         )
 
-    def _fail(self, detail: str) -> None:
+    def _fail(
+        self,
+        detail: str,
+    ) -> None:
         """
         Report unavailable observation rather than a fabricated change.
 
@@ -1231,7 +1304,10 @@ class PowerMonitor(EventProfilerMonitor):
     Observe power through lightweight pmset rather than full profiling.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Configure a read-only power query.
 
@@ -1245,7 +1321,10 @@ class PowerMonitor(EventProfilerMonitor):
         self.process.setProgram("/usr/bin/pmset")
         self.process.setArguments(["-g", "batt"])
 
-    def parse_snapshot(self, payload: bytes) -> PowerSnapshot:
+    def parse_snapshot(
+        self,
+        payload: bytes,
+    ) -> PowerSnapshot:
         """
         Decode source and battery information.
 

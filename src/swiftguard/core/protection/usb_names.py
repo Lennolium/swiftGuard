@@ -34,7 +34,10 @@ APPLE_MODELS: dict[str, dict[str, str]] = {
 
 
 def usb_display_name(
-    name: str, manufacturer: str, vendor: str, revision: str = ""
+    name: str,
+    manufacturer: str,
+    vendor: str,
+    revision: str = "",
 ) -> str:
     """
     Resolve Apple revisions and prefix a nonduplicate manufacturer.

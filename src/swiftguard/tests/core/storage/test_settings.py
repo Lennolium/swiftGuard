@@ -79,7 +79,11 @@ class MemoryPasswords:
         self.writes: list[tuple[str, str]] = []
         self.fail_at: int | None = None
 
-    def get_password(self, service: str, username: str) -> str | None:
+    def get_password(
+        self,
+        service: str,
+        username: str,
+    ) -> str | None:
         """
         Retrieve an existing fixture value.
 
@@ -93,7 +97,12 @@ class MemoryPasswords:
 
         return self.values.get((service, username))
 
-    def set_password(self, service: str, username: str, password: str) -> None:
+    def set_password(
+        self,
+        service: str,
+        username: str,
+        password: str,
+    ) -> None:
         """
         Record a fixture write without accessing the OS.
 
@@ -560,7 +569,10 @@ class ConfigurationStoreTests(unittest.TestCase):
         model.apply_usb_snapshot(())
         self.assertTrue(model.alarm)
 
-    def write_document(self, document: dict[str, object]) -> bytes:
+    def write_document(
+        self,
+        document: dict[str, object],
+    ) -> bytes:
         """
         Replace the fixture ciphertext and its integrity anchor.
 

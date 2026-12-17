@@ -197,7 +197,10 @@ def validate_manifest_digests(
     return digests
 
 
-def check_acl_entry(lib: ctypes.CDLL, entry: ctypes.c_void_p) -> None:
+def check_acl_entry(
+    lib: ctypes.CDLL,
+    entry: ctypes.c_void_p,
+) -> None:
     """
     Reject write-permitting or unverifiable ACL entries.
 
@@ -286,7 +289,9 @@ def trusted_fd(fd: int) -> os.stat_result:
 
 
 def open_path(
-    path: str | Path, protected: bool = False, directory: bool = False
+    path: str | Path,
+    protected: bool = False,
+    directory: bool = False,
 ) -> int:
     """
     Open every path component without following symbolic links.
@@ -326,7 +331,10 @@ def open_path(
         raise
 
 
-def check_path(path: str | Path, directory: bool = False) -> None:
+def check_path(
+    path: str | Path,
+    directory: bool = False,
+) -> None:
     """
     Validate a protected path and close its verified descriptor.
 
@@ -342,7 +350,10 @@ def check_path(path: str | Path, directory: bool = False) -> None:
     os.close(fd)
 
 
-def read_bounded(fd: int, limit: int) -> bytes:
+def read_bounded(
+    fd: int,
+    limit: int,
+) -> bytes:
     """
     Read an open file, rejecting content beyond the given limit.
 
@@ -362,7 +373,10 @@ def read_bounded(fd: int, limit: int) -> bytes:
 
 
 def copy_regular_file(
-    fd: int, metadata: os.stat_result, destination: Path, budget: list[int]
+    fd: int,
+    metadata: os.stat_result,
+    destination: Path,
+    budget: list[int],
 ) -> None:
     """
     Copy one regular artifact with bounded size and fixed permissions.
@@ -491,7 +505,11 @@ def sha256(path: str | Path) -> str:
         os.close(fd)
 
 
-def write_new(path: str | Path, data: bytes, mode: int) -> None:
+def write_new(
+    path: str | Path,
+    data: bytes,
+    mode: int,
+) -> None:
     """
     Create, sync and verify a protected file without following links.
 
@@ -564,7 +582,11 @@ def console_uid() -> int:
     return uid.value
 
 
-def validate_enrollment_record(record: object, kind: str, uid: int) -> None:
+def validate_enrollment_record(
+    record: object,
+    kind: str,
+    uid: int,
+) -> None:
     """
     Validate one decoded enrollment record.
 
@@ -615,7 +637,9 @@ def validate_enrollment_public_key(public_key: object) -> None:
 
 
 def enrollment_record_snapshot(
-    path: Path, kind: str, uid: int
+    path: Path,
+    kind: str,
+    uid: int,
 ) -> EnrollmentRecord:
     """
     Validate and snapshot one existing enrollment record.
@@ -832,7 +856,10 @@ def development_plist() -> bytes:
     )
 
 
-def install_development(source: str, approved_sha256: str) -> None:
+def install_development(
+    source: str,
+    approved_sha256: str,
+) -> None:
     """
     Install the approved development helper without reading a template.
 
@@ -944,7 +971,8 @@ def install_development(source: str, approved_sha256: str) -> None:
 
 
 def read_approved_manifest(
-    source: int, approved_manifest_sha256: str
+    source: int,
+    approved_manifest_sha256: str,
 ) -> Manifest:
     """
     Read and validate the approved release manifest.
@@ -995,7 +1023,9 @@ def check_install_targets() -> None:
 
 
 def stage_production_artifacts(
-    source: int, manifest: Manifest, stages: list[Path]
+    source: int,
+    manifest: Manifest,
+    stages: list[Path],
 ) -> tuple[Path, Path]:
     """
     Create staging directories and copy the approved artifacts.
@@ -1145,7 +1175,9 @@ def stop_production_service(service_lock: list[int | None]) -> None:
 
 
 def publish_production(
-    stages: list[Path], authorized_uid: int, service_lock: list[int | None]
+    stages: list[Path],
+    authorized_uid: int,
+    service_lock: list[int | None],
 ) -> None:
     """
     Publish staged artifacts without rollback and preserve state.
@@ -1188,17 +1220,17 @@ def publish_production(
         console_uid() != authorized_uid
         or all_enrollment_snapshot() != enrollment_before
     ):
-        fail(
-            "Console account or enrollment changed; "
-            "service remains stopped"
-        )
+        fail("Console account or enrollment changed; service remains stopped")
     authorize_enrollment(authorized_uid)
     if service_lock[0] is not None:
         os.close(service_lock[0])
         service_lock[0] = None
 
 
-def install(release: str | Path, approved_manifest_sha256: str) -> None:
+def install(
+    release: str | Path,
+    approved_manifest_sha256: str,
+) -> None:
     """
     Install approved artifacts while preserving service state.
 

@@ -25,7 +25,10 @@ class Clock:
     Supply controllable monotonic seconds for lifecycle tests.
     """
 
-    def __init__(self, now: float = 0.0) -> None:
+    def __init__(
+        self,
+        now: float = 0.0,
+    ) -> None:
         """
         Capture an initial timestamp without altering wall time.
 
@@ -49,7 +52,8 @@ class Clock:
 
 
 def advance_countdown(
-    owner: ProtectionModel | IncidentLifecycle, seconds: float = 1.0
+    owner: ProtectionModel | IncidentLifecycle,
+    seconds: float = 1.0,
 ) -> None:
     """
     Advance the lifecycle clock seam and deliver a delayed timer wakeup.

@@ -48,7 +48,11 @@ def install_simulation_devices(model: ProtectionModel) -> None:
             model.simulation_devices.add(name)
 
 
-def seed_demo_state(model: ProtectionModel, *, seed_history: bool) -> None:
+def seed_demo_state(
+    model: ProtectionModel,
+    *,
+    seed_history: bool,
+) -> None:
     """
     Install synthetic inventory and optionally seed history for a
     dev/test model.

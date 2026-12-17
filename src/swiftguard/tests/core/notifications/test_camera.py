@@ -112,7 +112,8 @@ class CameraTests(unittest.TestCase):
                 )
 
                 def check(
-                    service: CameraService, outcome: bool | None = result
+                    service: CameraService,
+                    outcome: bool | None = result,
                 ) -> None:
                     """
                     Deliver an inert synthetic permission result.

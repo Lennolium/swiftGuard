@@ -98,7 +98,10 @@ def _version(value: str) -> _Version:
         raise ValueError("invalid") from None
 
 
-def _newer(candidate: _Version, current: _Version) -> bool:
+def _newer(
+    candidate: _Version,
+    current: _Version,
+) -> bool:
     """
     Compare semantic versions, ignoring build metadata.
 
@@ -159,7 +162,10 @@ def _invalid_constant(value: str) -> object:
     raise ValueError("invalid")
 
 
-def parse_release(payload: bytes, current_version: str) -> Release | None:
+def parse_release(
+    payload: bytes,
+    current_version: str,
+) -> Release | None:
     """
     Validate a stable release and compare its tag to the installed app.
 
@@ -253,7 +259,10 @@ class UpdateService(QObject):
     failed = Signal(str)
     checking = Signal(bool)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Create the network manager and an absolute request deadline.
 
@@ -323,7 +332,10 @@ class UpdateService(QObject):
         if self._reply is not None:
             self._complete(self._reply, cancelled=True)
 
-    def _metadata(self, reply: QNetworkReply) -> None:
+    def _metadata(
+        self,
+        reply: QNetworkReply,
+    ) -> None:
         """
         Reject declared oversized responses before collecting the body.
 
@@ -341,7 +353,10 @@ class UpdateService(QObject):
         ):
             self._complete(reply, category="invalid")
 
-    def _read(self, reply: QNetworkReply) -> None:
+    def _read(
+        self,
+        reply: QNetworkReply,
+    ) -> None:
         """
         Collect at most one byte beyond the maximum response size.
 
@@ -358,7 +373,10 @@ class UpdateService(QObject):
         if len(self._body) > MAX_RESPONSE_BYTES:
             self._complete(reply, category="invalid")
 
-    def _status_category(self, reply: QNetworkReply) -> str | None:
+    def _status_category(
+        self,
+        reply: QNetworkReply,
+    ) -> str | None:
         """
         Translate HTTP status into a safe, fixed error category.
 
@@ -379,7 +397,10 @@ class UpdateService(QObject):
             return None
         return "api" if status is not None else "network"
 
-    def _finished(self, reply: QNetworkReply) -> None:
+    def _finished(
+        self,
+        reply: QNetworkReply,
+    ) -> None:
         """
         Validate one completed response and emit exactly one outcome.
 
@@ -409,7 +430,9 @@ class UpdateService(QObject):
         self._complete(reply, release=release)
 
     def _error(
-        self, reply: QNetworkReply, error: QNetworkReply.NetworkError
+        self,
+        reply: QNetworkReply,
+        error: QNetworkReply.NetworkError,
     ) -> None:
         """
         Translate transport errors without exposing remote messages.
@@ -432,7 +455,11 @@ class UpdateService(QObject):
             category = self._status_category(reply) or "network"
         self._complete(reply, category=category)
 
-    def _tls(self, reply: QNetworkReply, errors: list[QSslError]) -> None:
+    def _tls(
+        self,
+        reply: QNetworkReply,
+        errors: list[QSslError],
+    ) -> None:
         """
         Abort certificate failures without bypassing TLS verification.
 

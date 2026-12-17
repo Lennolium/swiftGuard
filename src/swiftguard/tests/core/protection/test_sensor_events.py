@@ -40,7 +40,9 @@ class FakeSource:
     """
 
     def __init__(
-        self, changed: Callable[..., None], failed: Callable[[], None]
+        self,
+        changed: Callable[..., None],
+        failed: Callable[[], None],
     ) -> None:
         """
         Prepare a fake subscription.
@@ -127,7 +129,8 @@ class SensorEventsTests(unittest.TestCase):
         self.delivered: list[tuple[object, ...]] = []
 
         def create(
-            changed: Callable[..., None], failed: Callable[[], None]
+            changed: Callable[..., None],
+            failed: Callable[[], None],
         ) -> FakeSource:
             """
             Create one source per generation.

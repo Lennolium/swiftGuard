@@ -207,7 +207,8 @@ class Preferences:
 
 
 def _add_release_defaults(
-    saved: dict[str, object], defaults: dict[str, object]
+    saved: dict[str, object],
+    defaults: dict[str, object],
 ) -> dict[str, object]:
     """
     Fill only fields introduced after the published schema-1 releases.
@@ -246,7 +247,8 @@ def _add_release_defaults(
 
 
 def _decode_sections(
-    new: dict[str, object], defaults: Preferences
+    new: dict[str, object],
+    defaults: Preferences,
 ) -> tuple[dict[str, object], dict[str, object], int, dict[str, object]]:
     """
     Validate schema, sensor, rule and SMTP section structure.

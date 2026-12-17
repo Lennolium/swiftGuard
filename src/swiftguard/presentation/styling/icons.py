@@ -38,7 +38,10 @@ class SvgIconEngine(QIconEngine):
     variations.
     """
 
-    def __init__(self, source: bytes) -> None:
+    def __init__(
+        self,
+        source: bytes,
+    ) -> None:
         """
         Create a renderer and reject invalid SVG content.
 
@@ -91,7 +94,10 @@ class SvgIconEngine(QIconEngine):
         self.renderer.render(painter, QRectF(rect))
 
     def pixmap(
-        self, size: QSize, mode: QIcon.Mode, state: QIcon.State
+        self,
+        size: QSize,
+        mode: QIcon.Mode,
+        state: QIcon.State,
     ) -> QPixmap:
         """
         Request a pixmap at unit pixel density.
@@ -110,7 +116,11 @@ class SvgIconEngine(QIconEngine):
         return self.scaledPixmap(size, mode, state, 1)
 
     def scaledPixmap(
-        self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
+        self,
+        size: QSize,
+        mode: QIcon.Mode,
+        state: QIcon.State,
+        scale: float,
     ) -> QPixmap:
         """
         Copy a cached rendering at the requested device pixel ratio.
@@ -134,7 +144,10 @@ class SvgIconEngine(QIconEngine):
 
 @lru_cache(maxsize=256)
 def rendered_icon(
-    source: bytes, width: int, height: int, scale: float
+    source: bytes,
+    width: int,
+    height: int,
+    scale: float,
 ) -> QPixmap:
     """
     Cache an SVG rendering on a transparent, density-aware pixmap.
@@ -166,7 +179,11 @@ def rendered_icon(
 
 
 @lru_cache(maxsize=256)
-def icon(name: str, color: str = INK, size: int = 22) -> QIcon:
+def icon(
+    name: str,
+    color: str = INK,
+    size: int = 22,
+) -> QIcon:
     """
     Load an embedded SVG and replace its current-color markers with a
     tint.
@@ -194,7 +211,10 @@ def icon(name: str, color: str = INK, size: int = 22) -> QIcon:
 
 
 def icon_pixmap(
-    name: str, color: str, size: int, device_ratio: float
+    name: str,
+    color: str,
+    size: int,
+    device_ratio: float,
 ) -> QPixmap:
     """
     Render a named icon as a square pixmap for a particular display

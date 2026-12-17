@@ -24,7 +24,10 @@ from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 
-def _copy_notices(archive: Path, destination: Path) -> None:
+def _copy_notices(
+    archive: Path,
+    destination: Path,
+) -> None:
     """
     Copy regular notice files and licenses referenced by Qt metadata.
 
@@ -86,7 +89,8 @@ def _attribution_references(
 
 
 def _attribution_paths(
-    source: tarfile.TarFile, member: tarfile.TarInfo
+    source: tarfile.TarFile,
+    member: tarfile.TarInfo,
 ) -> Iterator[str]:
     """
     Read license path fields from a verified attribution member.

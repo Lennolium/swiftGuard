@@ -1035,7 +1035,9 @@ class ProductionBuildTests(unittest.TestCase):
                     return ""
 
                 def spec(
-                    stage: Path, output: Path, metadata: ReleaseMetadata
+                    stage: Path,
+                    output: Path,
+                    metadata: ReleaseMetadata,
                 ) -> Path:
                     """
                     Record metadata without rendering or compiling.
@@ -1057,7 +1059,8 @@ class ProductionBuildTests(unittest.TestCase):
                     return path
 
                 def bundle_info(
-                    bundle: Path, metadata: ReleaseMetadata
+                    bundle: Path,
+                    metadata: ReleaseMetadata,
                 ) -> None:
                     """
                     Supply the executable name for inert validation.
@@ -1282,7 +1285,10 @@ class ProductionBuildTests(unittest.TestCase):
             root = Path(directory) / "src/swiftguard"
             root.mkdir(parents=True)
 
-            def execute(command: list[str], cwd: Path) -> str:
+            def execute(
+                command: list[str],
+                cwd: Path,
+            ) -> str:
                 """
                 Supply deliberately mismatched fixture downloads.
 
@@ -1328,7 +1334,10 @@ class ProductionBuildTests(unittest.TestCase):
             commands: list[list[str]] = []
             checks = 0
 
-            def execute(command: list[str], cwd: Path) -> str:
+            def execute(
+                command: list[str],
+                cwd: Path,
+            ) -> str:
                 """
                 Emulate tools and venv creation without real installs.
 
@@ -2054,7 +2063,8 @@ class ProductionBuildTests(unittest.TestCase):
             executable.write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
 
             def sign_after_documents(
-                *_args: object, **_kwargs: object
+                *_args: object,
+                **_kwargs: object,
             ) -> None:
                 """
                 Require original documents to be present before signing.

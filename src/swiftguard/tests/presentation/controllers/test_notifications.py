@@ -108,7 +108,11 @@ class NotificationTests(unittest.TestCase):
         self.addCleanup(capture.stop)
         self.status = QSignalSpy(self.notifications.status_changed)
 
-    def expire(self, *, webcam: bool = True) -> None:
+    def expire(
+        self,
+        *,
+        webcam: bool = True,
+    ) -> None:
         """
         Trigger the same signal used by real countdown expiry.
 

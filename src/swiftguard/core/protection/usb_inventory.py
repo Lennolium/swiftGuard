@@ -36,7 +36,9 @@ class USBInventoryCounts:
 
 
 def usb_devices(
-    payload: bytes, *, counts: USBInventoryCounts | None = None
+    payload: bytes,
+    *,
+    counts: USBInventoryCounts | None = None,
 ) -> tuple[Device, ...]:
     """
     Extract external USB identities from a system_profiler XML snapshot.

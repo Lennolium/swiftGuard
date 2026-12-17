@@ -452,7 +452,10 @@ default:
             domain = f"dev.lennolium.swiftguard.test-{token}"
             neighbor = f"dev.lennolium.swiftguard.test-neighbor-{token}"
 
-            def invoke(action: str, target: str) -> None:
+            def invoke(
+                action: str,
+                target: str,
+            ) -> None:
                 """
                 Run the isolated preferences fixture operation.
 

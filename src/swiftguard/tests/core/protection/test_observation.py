@@ -293,7 +293,10 @@ class ObservationTests(unittest.TestCase):
         self.assertTrue(model.alarm)
 
     def apply_switch_snapshot(
-        self, sensor: str, device: Device, connected: bool
+        self,
+        sensor: str,
+        device: Device,
+        connected: bool,
     ) -> None:
         """
         Publish switch presence through the sensor's model entry point.

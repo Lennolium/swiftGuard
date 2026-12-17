@@ -98,7 +98,11 @@ class ReleaseNotesDocument(QTextDocument):
     Deny all resource loading from untrusted release notes.
     """
 
-    def loadResource(self, resource_type: int, name: QUrl | str) -> object:
+    def loadResource(
+        self,
+        resource_type: int,
+        name: QUrl | str,
+    ) -> object:
         """
         Prevent release notes from loading external or local resources.
 
@@ -119,7 +123,9 @@ class UpdateController(QObject):
     """
 
     def __init__(
-        self, window: SwiftGuardWindow, preferences: PreferenceWriter
+        self,
+        window: SwiftGuardWindow,
+        preferences: PreferenceWriter,
     ) -> None:
         """
         Wire controls without starting network activity.
@@ -154,7 +160,11 @@ class UpdateController(QObject):
         window.check_updates.toggled.connect(self.automatic_changed)
         window.check_updates.installEventFilter(self)
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
         """
         Keep the notice checkbox enabled state synchronized.
 
@@ -187,7 +197,10 @@ class UpdateController(QObject):
         self.running = True
         self.automatic_changed(self.window.check_updates.isChecked())
 
-    def automatic_changed(self, enabled: bool) -> None:
+    def automatic_changed(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Stop future background requests when automatic checks are off.
 
@@ -218,7 +231,11 @@ class UpdateController(QObject):
         if last == 0 or now < last or now - last >= WEEK:
             self.check(manual=False)
 
-    def check(self, *, manual: bool) -> None:
+    def check(
+        self,
+        *,
+        manual: bool,
+    ) -> None:
         """
         Record an attempt before submitting a network request.
 
@@ -236,7 +253,10 @@ class UpdateController(QObject):
         LOGGER.info(f"GitHub release check requested: manual={manual}")
         self.service.check()
 
-    def checking(self, active: bool) -> None:
+    def checking(
+        self,
+        active: bool,
+    ) -> None:
         """
         Reflect network activity without changing protection controls.
 
@@ -259,7 +279,10 @@ class UpdateController(QObject):
                 ),
             )
 
-    def completed(self, release: Release | None) -> None:
+    def completed(
+        self,
+        release: Release | None,
+    ) -> None:
         """
         Show release metadata in a nonmodal window.
 
@@ -444,7 +467,11 @@ class UpdateController(QObject):
         self.position_notice(dialog)
         self.window.update_notification_style()
 
-    def position_notice(self, dialog: QDialog, attempts: int = 0) -> None:
+    def position_notice(
+        self,
+        dialog: QDialog,
+        attempts: int = 0,
+    ) -> None:
         """
         Anchor the notice to the tray while the main window is hidden.
 
@@ -481,7 +508,10 @@ class UpdateController(QObject):
                 "Cannot position update notice: tray geometry unavailable"
             )
 
-    def open_notes_link(self, url: QUrl) -> None:
+    def open_notes_link(
+        self,
+        url: QUrl,
+    ) -> None:
         """
         Open only HTTPS links, never local or executable URLs.
 
@@ -514,7 +544,10 @@ class UpdateController(QObject):
                 )
             )
 
-    def show_link_error(self, message: str) -> None:
+    def show_link_error(
+        self,
+        message: str,
+    ) -> None:
         """
         Show link failures in the notice as well as the application log.
 
@@ -530,7 +563,10 @@ class UpdateController(QObject):
                 bind(label, "text", message)
                 label.show()
 
-    def failed(self, reason: str) -> None:
+    def failed(
+        self,
+        reason: str,
+    ) -> None:
         """
         Surface network failures without disrupting monitoring.
 

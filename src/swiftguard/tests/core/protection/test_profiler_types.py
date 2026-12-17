@@ -42,7 +42,11 @@ class ProfilerTypesTests(unittest.TestCase):
         self.selected = QSignalSpy(self.types.selected)
         self.failed = QSignalSpy(self.types.failed)
 
-    def finish(self, payload: bytes, code: int = 0) -> None:
+    def finish(
+        self,
+        payload: bytes,
+        code: int = 0,
+    ) -> None:
         """
         Deliver a synthetic profiler result.
 

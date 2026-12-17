@@ -375,7 +375,10 @@ class IntegrityAlert(QDialog):
             QThreadPool.globalInstance().start(self.sleep_task)
 
     @Slot(str)
-    def sleep_finished(self, result: str) -> None:
+    def sleep_finished(
+        self,
+        result: str,
+    ) -> None:
         """
         Show submission evidence without claiming confirmed sleep.
 
@@ -415,7 +418,10 @@ class IntegrityAlert(QDialog):
             messages.get(result, messages["unconfirmed"]),
         )
 
-    def done(self, result: int) -> None:
+    def done(
+        self,
+        result: int,
+    ) -> None:
         """
         Retain the startup loop until its bounded request finishes.
 

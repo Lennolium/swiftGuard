@@ -94,7 +94,10 @@ async def acquire_slot(slot: BoundedSemaphore) -> bool:
             return True
 
 
-async def authenticate_server(connection: socket.socket, digest: str) -> None:
+async def authenticate_server(
+    connection: socket.socket,
+    digest: str,
+) -> None:
     """
     Offload validation with one native operation and no unbounded queue.
 
@@ -307,7 +310,10 @@ def _runtime_status(token: bytes) -> None:
         raise IdentityError("Helper hardened runtime is invalid")
 
 
-def _validate_signature(token: bytes, digest: str) -> None:
+def _validate_signature(
+    token: bytes,
+    digest: str,
+) -> None:
     """
     Own an autorelease pool on the non-Cocoa authentication worker.
 
@@ -325,7 +331,10 @@ def _validate_signature(token: bytes, digest: str) -> None:
         _validate_native_signature(token, digest)
 
 
-def _validate_native_signature(token: bytes, digest: str) -> None:
+def _validate_native_signature(
+    token: bytes,
+    digest: str,
+) -> None:
     """
     Bind dynamic and on-disk signature validation to the actual peer.
 
@@ -404,7 +413,10 @@ def _validate_native_signature(token: bytes, digest: str) -> None:
         raise IdentityError("Helper installed signature does not match pin")
 
 
-def verify_server(connection: socket.socket, digest: str) -> None:
+def verify_server(
+    connection: socket.socket,
+    digest: str,
+) -> None:
     """
     Authenticate before LOGIN; always retire the owned socket duplicate.
 

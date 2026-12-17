@@ -45,7 +45,9 @@ if TYPE_CHECKING:
 
 
 def sensor_observation_note(
-    window: SwiftGuardWindow, *, include_waiting: bool = True
+    window: SwiftGuardWindow,
+    *,
+    include_waiting: bool = True,
 ) -> str:
     """
     Name failed and still-starting sensors without claiming readiness.
@@ -369,7 +371,10 @@ def refresh_status(window: SwiftGuardWindow) -> None:
     window.update_status_item()
 
 
-def _render_defuse_glow(window: SwiftGuardWindow, alarm: bool) -> None:
+def _render_defuse_glow(
+    window: SwiftGuardWindow,
+    alarm: bool,
+) -> None:
     """
     Surround the countdown's defuse button with a soft orange glow.
 
@@ -395,7 +400,10 @@ def _render_defuse_glow(window: SwiftGuardWindow, alarm: bool) -> None:
         window.pause.setGraphicsEffect(glow)
 
 
-def _render_navigation_lock(window: SwiftGuardWindow, alarm: bool) -> None:
+def _render_navigation_lock(
+    window: SwiftGuardWindow,
+    alarm: bool,
+) -> None:
     """
     Dim and disable panel tiles and the settings and about icons while
     a countdown runs.
@@ -444,7 +452,9 @@ def _render_navigation_lock(window: SwiftGuardWindow, alarm: bool) -> None:
 
 
 def _render_countdown_state(
-    window: SwiftGuardWindow, alarm: bool, critical: bool
+    window: SwiftGuardWindow,
+    alarm: bool,
+    critical: bool,
 ) -> None:
     """
     Keep incident visibility independent of cosmetic animations.
@@ -481,7 +491,10 @@ def _render_countdown_state(
 
 
 def _render_incident(
-    window: SwiftGuardWindow, alarm: bool, critical: bool, defused: bool
+    window: SwiftGuardWindow,
+    alarm: bool,
+    critical: bool,
+    defused: bool,
 ) -> None:
     """
     Render the incident message and acknowledgement controls.
@@ -522,7 +535,9 @@ def _render_incident(
 
 
 def _render_incident_message(
-    window: SwiftGuardWindow, alarm: bool, critical: bool
+    window: SwiftGuardWindow,
+    alarm: bool,
+    critical: bool,
 ) -> None:
     """
     Show the trigger, expired response or defused outcome.

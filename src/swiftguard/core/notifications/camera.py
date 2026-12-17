@@ -49,7 +49,10 @@ class CameraService(QObject):
 
     permission_changed = Signal(bool)
 
-    def __init__(self, parent: QObject) -> None:
+    def __init__(
+        self,
+        parent: QObject,
+    ) -> None:
         """
         Prepare timers without activating or enumerating a camera.
 
@@ -114,7 +117,10 @@ class CameraService(QObject):
             QCameraPermission(), self, self.permission_result
         )
 
-    def permission_result(self, permission: QPermission) -> None:
+    def permission_result(
+        self,
+        permission: QPermission,
+    ) -> None:
         """
         Report consent without resetting denied OS permissions.
 
@@ -131,7 +137,8 @@ class CameraService(QObject):
             )
 
     def take_photo(
-        self, callback: Callable[[bytes | None, str], None]
+        self,
+        callback: Callable[[bytes | None, str], None],
     ) -> None:
         """
         Warm up the built-in or default camera with bounded latency.
@@ -187,7 +194,10 @@ class CameraService(QObject):
         self.deadline.start()
         self.camera.start()
 
-    def ready(self, ready: bool) -> None:
+    def ready(
+        self,
+        ready: bool,
+    ) -> None:
         """
         Allow exposure warm-up once the image capture reports ready.
 
@@ -222,7 +232,11 @@ class CameraService(QObject):
             if self.capture_id < 0:
                 self.finish(None, "capture")
 
-    def captured(self, identifier: int, image: QImage) -> None:
+    def captured(
+        self,
+        identifier: int,
+        image: QImage,
+    ) -> None:
         """
         Encode a bounded JPEG and release camera resources immediately.
 
@@ -258,7 +272,11 @@ class CameraService(QObject):
         else:
             self.finish(bytes(encoded.data()), "captured")
 
-    def finish(self, photo: bytes | None, result: str) -> None:
+    def finish(
+        self,
+        photo: bytes | None,
+        result: str,
+    ) -> None:
         """
         Stop capture and deliver one result without retaining JPEG data.
 

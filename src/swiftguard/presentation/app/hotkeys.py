@@ -92,7 +92,11 @@ class GlobalHotkeys(QObject):
                 self._register_initial(action, shortcut)
         self.changed.emit()
 
-    def _register_initial(self, action: Action, shortcut: str) -> None:
+    def _register_initial(
+        self,
+        action: Action,
+        shortcut: str,
+    ) -> None:
         """
         Register a stored selection without changing persistence.
 
@@ -121,7 +125,11 @@ class GlobalHotkeys(QObject):
         self._handles[action] = handle
         self._registered[action] = shortcut
 
-    def _activate(self, action: Action, shortcut: str) -> None:
+    def _activate(
+        self,
+        action: Action,
+        shortcut: str,
+    ) -> None:
         """
         Reject callbacks from stale or uncommitted registrations.
 
@@ -139,7 +147,11 @@ class GlobalHotkeys(QObject):
             else:
                 self._callbacks[action]()
 
-    def select(self, action: Action, shortcut: str) -> bool:
+    def select(
+        self,
+        action: Action,
+        shortcut: str,
+    ) -> bool:
         """
         Register, verify persistence, and retire the old choice.
 
@@ -186,7 +198,11 @@ class GlobalHotkeys(QObject):
                 return False
         return self._commit_registration(action, shortcut, new_handle)
 
-    def _selection_unchanged(self, action: Action, shortcut: str) -> bool:
+    def _selection_unchanged(
+        self,
+        action: Action,
+        shortcut: str,
+    ) -> bool:
         """
         Compare the candidate with the registered and persisted choice.
 
@@ -213,7 +229,10 @@ class GlobalHotkeys(QObject):
         )
 
     def _commit_registration(
-        self, action: Action, shortcut: str, new_handle: object | None
+        self,
+        action: Action,
+        shortcut: str,
+        new_handle: object | None,
     ) -> bool:
         """
         Persist a registered choice before retiring its predecessor.

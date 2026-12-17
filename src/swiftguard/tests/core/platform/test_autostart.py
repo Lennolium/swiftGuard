@@ -48,7 +48,10 @@ class FakeProcess(QProcess):
     Preserve real Qt lifecycle semantics without starting any process.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Initialize inert process state.
 
@@ -63,7 +66,11 @@ class FakeProcess(QProcess):
         self.commands: list[tuple[str, list[str]]] = []
         self.kills = 0
 
-    def start(self, *args: object, **kwargs: object) -> None:
+    def start(
+        self,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
         """
         Record exactly one command without running launchctl.
 
@@ -183,7 +190,10 @@ class AutostartTests(unittest.TestCase):
         self.service.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-    def _save(self, payload: dict[str, object] | None = None) -> bytes:
+    def _save(
+        self,
+        payload: dict[str, object] | None = None,
+    ) -> bytes:
         """
         Persist a private fixture using the expected owned schema.
 
@@ -448,7 +458,11 @@ class AutostartTests(unittest.TestCase):
         old.chmod(0o600)
         unlink = autostart.os.unlink
 
-        def fail_old(path: str, *, dir_fd: int) -> None:
+        def fail_old(
+            path: str,
+            *,
+            dir_fd: int,
+        ) -> None:
             """
             Inject only the legacy plist removal failure.
 

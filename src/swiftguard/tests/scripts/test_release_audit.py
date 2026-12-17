@@ -258,7 +258,10 @@ class ReleaseAuditTests(unittest.TestCase):
                 )
             )
 
-            def report(version: str, runtime: str = "3.15.2") -> None:
+            def report(
+                version: str,
+                runtime: str = "3.15.2",
+            ) -> None:
                 """
                 Write a Nuitka report fixture beside the bundle.
 
@@ -282,7 +285,9 @@ class ReleaseAuditTests(unittest.TestCase):
                 )
 
             def execute(
-                command: list[str], cwd: Path, **kwargs: object
+                command: list[str],
+                cwd: Path,
+                **kwargs: object,
             ) -> str:
                 """
                 Emit a Trivy or Syft inventory at its destination.
@@ -829,7 +834,9 @@ class ReleaseAuditTests(unittest.TestCase):
             constraint = "a" * 64
 
             def execute(
-                command: list[str], cwd: Path, **kwargs: object
+                command: list[str],
+                cwd: Path,
+                **kwargs: object,
             ) -> str:
                 """
                 Return controlled native inspection evidence.

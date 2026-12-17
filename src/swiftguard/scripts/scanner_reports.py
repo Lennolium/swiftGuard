@@ -118,7 +118,8 @@ def finding_array(value: object) -> list[dict[str, object]]:
 
 
 def json_findings(
-    text: str, field: str | None = None
+    text: str,
+    field: str | None = None,
 ) -> list[dict[str, object]]:
     """
     Reject scanner errors instead of implying a successful clean scan.

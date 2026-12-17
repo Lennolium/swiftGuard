@@ -22,7 +22,10 @@ from typing import NoReturn
 from pathspec import GitIgnoreSpec
 
 
-def stage_scan_sources(repository: Path, destination: Path) -> None:
+def stage_scan_sources(
+    repository: Path,
+    destination: Path,
+) -> None:
     """
     Copy scan inputs while honoring root and nested gitignore files.
 
@@ -82,7 +85,8 @@ def stage_scan_sources(repository: Path, destination: Path) -> None:
 
 
 def _load_ignore(
-    directory: Path, specifications: list[tuple[Path, GitIgnoreSpec]]
+    directory: Path,
+    specifications: list[tuple[Path, GitIgnoreSpec]],
 ) -> None:
     """
     Append local ignore rules without accepting a redirected rule file.

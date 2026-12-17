@@ -489,7 +489,10 @@ class ProductionConnectTests(unittest.IsolatedAsyncioTestCase):
         owner_thread = get_ident()
         worker_threads: list[int] = []
 
-        def verify(connection: socket.socket, digest: str) -> None:
+        def verify(
+            connection: socket.socket,
+            digest: str,
+        ) -> None:
             """
             Record only the native worker's thread and call inputs.
 
@@ -554,7 +557,10 @@ class ProductionConnectTests(unittest.IsolatedAsyncioTestCase):
         active: list[int] = []
         overlapped: list[bool] = []
 
-        def verify(connection: Mock, digest: str) -> None:
+        def verify(
+            connection: Mock,
+            digest: str,
+        ) -> None:
             """
             Simulate a short native check and record any overlap.
 

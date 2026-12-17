@@ -30,7 +30,10 @@ NAMES = (
 )
 
 
-def generate(exports: Path, destination: Path) -> None:
+def generate(
+    exports: Path,
+    destination: Path,
+) -> None:
     """
     Preserve 2880px originals and derive aligned README canvases.
 

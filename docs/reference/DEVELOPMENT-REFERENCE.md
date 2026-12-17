@@ -628,6 +628,11 @@ by default; `ruff format` applies formatting. The formatter cannot safely wrap
 every string or comment, so remaining E501/W505 diagnostics need manual edits.
 Unsafe fixes are not enabled. Importable modules keep the project's shebang
 convention without being required to have executable file permissions.
+Function definitions with more than one parameter put each parameter on a
+separate line, including `self` or `cls`. Definitions with one parameter may
+remain on one line. Add a trailing comma after the final parameter so Ruff
+preserves the multiline layout. This applies to maintained Python files in
+both the app and helper; generated files are excluded.
 
 ```bash
 .venv-python315/bin/python -B -m ruff check --no-fix core presentation development scripts tests main.py ui.py resources/__init__.py

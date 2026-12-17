@@ -23,7 +23,10 @@ ROOT = Path(__file__).resolve().parents[4]
 CI = ROOT / ".github/workflows/ci.yml"
 
 
-def _evaluate(node: ast.AST, context: dict[str, bool | str]) -> bool | str:
+def _evaluate(
+    node: ast.AST,
+    context: dict[str, bool | str],
+) -> bool | str:
     """
     Evaluate the supported boolean subset of a CI condition.
 
@@ -56,7 +59,10 @@ def _evaluate(node: ast.AST, context: dict[str, bool | str]) -> bool | str:
             raise ValueError(f"Unsupported CI condition: {ast.dump(node)}")
 
 
-def _condition(expression: str, context: dict[str, bool | str]) -> bool:
+def _condition(
+    expression: str,
+    context: dict[str, bool | str],
+) -> bool:
     """
     Evaluate an extracted GitHub Actions boolean condition.
 

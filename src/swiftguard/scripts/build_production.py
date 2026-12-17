@@ -107,7 +107,10 @@ def run(
 
 
 def progress(
-    architecture: str, message: str, *, complete: bool = False
+    architecture: str,
+    message: str,
+    *,
+    complete: bool = False,
 ) -> None:
     """
     Print a build milestone before starting work on it.
@@ -128,7 +131,11 @@ def progress(
     print(f"\n{line}", flush=True)
 
 
-def stage_sources(root: Path, stage: Path, helper_cdhash: str) -> None:
+def stage_sources(
+    root: Path,
+    stage: Path,
+    helper_cdhash: str,
+) -> None:
     """
     Copy only application sources and explicitly compiled resources.
 
@@ -182,7 +189,9 @@ def stage_sources(root: Path, stage: Path, helper_cdhash: str) -> None:
 
 
 def deployment_spec(
-    stage: Path, output: Path, metadata: ReleaseMetadata | None = None
+    stage: Path,
+    output: Path,
+    metadata: ReleaseMetadata | None = None,
 ) -> Path:
     """
     Write an explicit standalone, isolated pyside6-deploy configuration.
@@ -287,7 +296,11 @@ def code_hash(path: Path) -> str:
     return matches[0].lower()
 
 
-def sign(path: Path, *, app: bool = False) -> None:
+def sign(
+    path: Path,
+    *,
+    app: bool = False,
+) -> None:
     """
     Sign using the dedicated identity and required runtime flags.
 
@@ -332,7 +345,8 @@ def sign(path: Path, *, app: bool = False) -> None:
 
 
 def prepare_bundle(
-    bundle: Path, metadata: ReleaseMetadata | None = None
+    bundle: Path,
+    metadata: ReleaseMetadata | None = None,
 ) -> None:
     """
     Finalize privacy metadata and sign every code object inside out.
@@ -464,7 +478,9 @@ def prepare_bundle(
 
 
 def executable_info(
-    identifier: str, name: str, metadata: ReleaseMetadata
+    identifier: str,
+    name: str,
+    metadata: ReleaseMetadata,
 ) -> dict[str, str]:
     """
     Describe a native executable for its embedded Info.plist section.
@@ -551,7 +567,9 @@ def embedded_info(binary: Path) -> dict[str, object]:
 
 
 def build_maintenance(
-    bundle: Path, work: Path, metadata: ReleaseMetadata | None = None
+    bundle: Path,
+    work: Path,
+    metadata: ReleaseMetadata | None = None,
 ) -> None:
     """
     Compile the fixed-operation native tool before bundle signing.
@@ -612,7 +630,10 @@ def build_maintenance(
     run([str(target), "--check"], work)
 
 
-def release_checksums(package: Path, key: str) -> None:
+def release_checksums(
+    package: Path,
+    key: str,
+) -> None:
     """
     Sign PKG and source checksums, then verify the signature.
 
@@ -780,7 +801,11 @@ def prepare_local_intel_rust() -> None:
         raise RuntimeError("Project-local Intel Rust standard library missing")
 
 
-def check_build_requirements(python: Path, *, intel: bool = False) -> None:
+def check_build_requirements(
+    python: Path,
+    *,
+    intel: bool = False,
+) -> None:
     """
     Verify installed build requirements offline without modifying them.
 
@@ -1022,7 +1047,10 @@ def prepare_intel_environment(python: Path) -> None:
     _prepare_intel_rust_target()
 
 
-def check_signing_prerequisites(machine: str, gpg_key: str) -> str:
+def check_signing_prerequisites(
+    machine: str,
+    gpg_key: str,
+) -> str:
     """
     Verify the dedicated code-signing identity and release GPG key.
 
@@ -1048,7 +1076,10 @@ def check_signing_prerequisites(machine: str, gpg_key: str) -> str:
 
 
 def build_signed_helper(
-    machine: str, helper_root: Path, output: Path, target: str | None
+    machine: str,
+    helper_root: Path,
+    output: Path,
+    target: str | None,
 ) -> tuple[Path, str]:
     """
     Compile, sign and verify the helper before staging the app.
@@ -1088,7 +1119,9 @@ def build_signed_helper(
 
 
 def run_release_tests(
-    machine: str, helper_root: Path, target: str | None
+    machine: str,
+    helper_root: Path,
+    target: str | None,
 ) -> None:
     """
     Run the helper and isolated app suites and produce coverage reports.
@@ -1225,7 +1258,8 @@ def prepare_analysis_environment(machine: str) -> Path:
 
 
 def run_secret_analysis(
-    machine: str, counts: dict[str, int] | None = None
+    machine: str,
+    counts: dict[str, int] | None = None,
 ) -> None:
     """
     Scan the repository snapshot and available Git history for secrets.
@@ -1288,7 +1322,9 @@ def run_secret_analysis(
 
 
 def run_release_analysis(
-    machine: str, helper_root: Path, counts: dict[str, int] | None = None
+    machine: str,
+    helper_root: Path,
+    counts: dict[str, int] | None = None,
 ) -> None:
     """
     Run advisory checks before release assembly.
@@ -1532,7 +1568,9 @@ def trivy_scan(
 
 
 def run_dependency_analysis(
-    machine: str, helper_root: Path, counts: dict[str, int] | None = None
+    machine: str,
+    helper_root: Path,
+    counts: dict[str, int] | None = None,
 ) -> None:
     """
     Scan Python and Rust dependencies for vulnerabilities.
@@ -1642,7 +1680,8 @@ def parse_arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 
 
 def _validate_cli_arguments(
-    parser: argparse.ArgumentParser, args: argparse.Namespace
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
 ) -> None:
     """
     Validate release numbering after applying verbosity.
@@ -1729,7 +1768,10 @@ def _prepare_build(
         prepare_intel_environment(args.intel_python)
 
 
-def _validate_architecture(machine: str, args: argparse.Namespace) -> bool:
+def _validate_architecture(
+    machine: str,
+    args: argparse.Namespace,
+) -> bool:
     """
     Enforce supported host and architecture selections.
 
@@ -1768,7 +1810,10 @@ def _require_helper_checkout(helper_root: Path) -> None:
 
 
 def _intel_subprocess_command(
-    args: argparse.Namespace, key: str, *, after_arm_build: bool
+    args: argparse.Namespace,
+    key: str,
+    *,
+    after_arm_build: bool,
 ) -> list[str]:
     """
     Assemble the unchanged command used to run a build under Rosetta.
@@ -1807,7 +1852,8 @@ def _intel_subprocess_command(
 
 
 def _append_initial_intel_options(
-    command: list[str], args: argparse.Namespace
+    command: list[str],
+    args: argparse.Namespace,
 ) -> None:
     """
     Append options used when Intel is the only requested build.
@@ -1833,7 +1879,8 @@ def _append_initial_intel_options(
 
 
 def _append_followup_intel_options(
-    command: list[str], args: argparse.Namespace
+    command: list[str],
+    args: argparse.Namespace,
 ) -> None:
     """
     Append options used for Intel after the ARM build has completed.
@@ -1855,7 +1902,10 @@ def _append_followup_intel_options(
 
 
 def _run_intel_build(
-    args: argparse.Namespace, key: str, *, after_arm_build: bool
+    args: argparse.Namespace,
+    key: str,
+    *,
+    after_arm_build: bool,
 ) -> None:
     """
     Launch the Intel build without changing its output handling.
@@ -1880,7 +1930,8 @@ def _run_intel_build(
 
 
 def _prepare_release(
-    machine: str, args: argparse.Namespace
+    machine: str,
+    args: argparse.Namespace,
 ) -> tuple[ReleaseMetadata, Path, Path]:
     """
     Resolve release numbering and create output and work directories.

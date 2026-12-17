@@ -71,7 +71,9 @@ class PreferencesController(QObject):
     CRITICAL_ACCESS_SECONDS = 120
 
     def __init__(
-        self, window: SwiftGuardWindow, writer: PreferenceWriter
+        self,
+        window: SwiftGuardWindow,
+        writer: PreferenceWriter,
     ) -> None:
         """
         Restore controls and submit only the fields edited by the user.
@@ -189,7 +191,11 @@ class PreferencesController(QObject):
         window.session.hotkeys.changed.connect(self.refresh_hotkeys)
         self.refresh_hotkeys()
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
         """
         Request access before editing a protected SMTP text field.
 
@@ -220,7 +226,9 @@ class PreferencesController(QObject):
         return super().eventFilter(watched, event)
 
     def _handle_locked_smtp_event(
-        self, field: QLineEdit, event: QEvent
+        self,
+        field: QLineEdit,
+        event: QEvent,
     ) -> bool:
         """
         Handle editing attempts without changing a locked field.
@@ -249,7 +257,9 @@ class PreferencesController(QObject):
         return editing_event or middle_click
 
     def _smtp_context_menu(
-        self, field: QLineEdit, event: QContextMenuEvent
+        self,
+        field: QLineEdit,
+        event: QContextMenuEvent,
     ) -> None:
         """
         Offer read-only actions and an explicit authorization action.
@@ -340,7 +350,11 @@ class PreferencesController(QObject):
         for field in smtp_text_fields(self.window).values():
             field.setReadOnly(locked)
 
-    def restore(self, *, appearance: bool = True) -> None:
+    def restore(
+        self,
+        *,
+        appearance: bool = True,
+    ) -> None:
         """
         Restore verified settings without generating edits or prompts.
 
@@ -395,7 +409,10 @@ class PreferencesController(QObject):
         finally:
             self.loading = False
 
-    def smtp_changed(self, *_: object) -> None:
+    def smtp_changed(
+        self,
+        *_: object,
+    ) -> None:
         """
         Authorize SMTP edits without exposing their contents.
 
@@ -433,7 +450,10 @@ class PreferencesController(QObject):
             lambda: self._restore_smtp(self.writer.preferences.smtp),
         )
 
-    def _restore_smtp(self, values: dict[str, str]) -> None:
+    def _restore_smtp(
+        self,
+        values: dict[str, str],
+    ) -> None:
         """
         Restore SMTP controls without emitting edits.
 
@@ -493,7 +513,10 @@ class PreferencesController(QObject):
                 else:
                     field.setCursorPosition(cursor)
 
-    def countdown_volume_changed(self, _index: int) -> None:
+    def countdown_volume_changed(
+        self,
+        _index: int,
+    ) -> None:
         """
         Store the selected volume for the next countdown.
 
@@ -518,7 +541,10 @@ class PreferencesController(QObject):
             self.restore,
         )
 
-    def countdown_sound_changed(self, enabled: bool) -> None:
+    def countdown_sound_changed(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Authenticate countdown audio edits and restore pending controls.
 
@@ -569,7 +595,9 @@ class PreferencesController(QObject):
         )
 
     def request_critical_change(
-        self, apply: Callable[[], None], restore: Callable[[], None]
+        self,
+        apply: Callable[[], None],
+        restore: Callable[[], None],
     ) -> None:
         """
         Authorize edits within a short, non-renewing settings session.
@@ -674,7 +702,11 @@ class PreferencesController(QObject):
             self.critical_changes_allowed()
         self._sync_smtp_access()
 
-    def revoke_critical_access(self, *, cancel_pending: bool = False) -> None:
+    def revoke_critical_access(
+        self,
+        *,
+        cancel_pending: bool = False,
+    ) -> None:
         """
         Lock the selection panel and optionally retire its challenge.
 
@@ -727,7 +759,11 @@ class PreferencesController(QObject):
 
         self._critical_focus_timer.start()
 
-    def hotkey_changed(self, action: Action, shortcut: str) -> None:
+    def hotkey_changed(
+        self,
+        action: Action,
+        shortcut: str,
+    ) -> None:
         """
         Apply one shortcut and restore its selection on failure.
 
@@ -745,7 +781,9 @@ class PreferencesController(QObject):
         self.refresh_hotkeys()
 
     def hotkey_recording(
-        self, control: ShortcutRecorder, active: bool
+        self,
+        control: ShortcutRecorder,
+        active: bool,
     ) -> None:
         """
         Route existing native shortcuts into capture, never protection.
@@ -762,7 +800,10 @@ class PreferencesController(QObject):
             control.accept_shortcut if active else None
         )
 
-    def clear_hotkey(self, action: Action) -> None:
+    def clear_hotkey(
+        self,
+        action: Action,
+    ) -> None:
         """
         Remove a saved shortcut through verified persistence.
 
@@ -814,7 +855,10 @@ class PreferencesController(QObject):
                 source = ""
             bind(status, "text", source)
 
-    def authentication_changed(self, *_: object) -> None:
+    def authentication_changed(
+        self,
+        *_: object,
+    ) -> None:
         """
         Guard opt-outs and apply accepted authentication control edits.
 
@@ -884,7 +928,8 @@ class PreferencesController(QObject):
         self._apply_authentication_controls()
 
     def _set_authentication_controls(
-        self, values: tuple[bool, bool, bool, bool]
+        self,
+        values: tuple[bool, bool, bool, bool],
     ) -> None:
         """
         Restore authentication controls without accepting pending edits.
@@ -908,7 +953,11 @@ class PreferencesController(QObject):
             with QSignalBlocker(control):
                 control.setChecked(checked)
 
-    def _authentication_completed(self, token: int, success: bool) -> None:
+    def _authentication_completed(
+        self,
+        token: int,
+        success: bool,
+    ) -> None:
         """
         Revalidate the prior policy before applying an authorized edit.
 
@@ -1037,7 +1086,10 @@ class PreferencesController(QObject):
         if window.allow_touch_id.isEnabled():
             self.writer.edit(touch_id=window.allow_touch_id.isChecked())
 
-    def appearance_changed(self, index: int) -> None:
+    def appearance_changed(
+        self,
+        index: int,
+    ) -> None:
         """
         Persist selected appearance modes, never OS-resolved palettes.
 

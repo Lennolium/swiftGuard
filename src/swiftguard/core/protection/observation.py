@@ -157,7 +157,11 @@ class ObservationController(QObject):
             "Power": self.power,
         }
 
-    def _sensor_changed(self, sensor: str, enabled: bool) -> None:
+    def _sensor_changed(
+        self,
+        sensor: str,
+        enabled: bool,
+    ) -> None:
         """
         Restart acquisition and require reconciliation on reactivation.
 
@@ -204,7 +208,10 @@ class ObservationController(QObject):
                 monitor.stop()
                 self._sensor_changed(sensor, True)
 
-    def _accepts(self, sensor: str) -> bool:
+    def _accepts(
+        self,
+        sensor: str,
+    ) -> bool:
         """
         Ignore late signals from stopped or disabled acquisition.
 
@@ -218,7 +225,10 @@ class ObservationController(QObject):
             self._started and not self._closed and self._model.sensors[sensor]
         )
 
-    def _usb_received(self, snapshot: tuple[Device, ...]) -> None:
+    def _usb_received(
+        self,
+        snapshot: tuple[Device, ...],
+    ) -> None:
         """
         Publish USB inventory and clear its previous acquisition error.
 
@@ -280,7 +290,10 @@ class ObservationController(QObject):
             self._usb_fallback = True
             self._show_usb_fallback()
 
-    def _bluetooth_received(self, snapshot: BluetoothSnapshot) -> None:
+    def _bluetooth_received(
+        self,
+        snapshot: BluetoothSnapshot,
+    ) -> None:
         """
         Publish Bluetooth inventory and explicit controller-off status.
 
@@ -297,7 +310,10 @@ class ObservationController(QObject):
             else:
                 self.problem_changed.emit("Bluetooth", "")
 
-    def _wifi_received(self, snapshot: tuple[WiFiInterface, ...]) -> None:
+    def _wifi_received(
+        self,
+        snapshot: tuple[WiFiInterface, ...],
+    ) -> None:
         """
         Publish physical WLAN radio and connection state.
 
@@ -312,7 +328,10 @@ class ObservationController(QObject):
             if "Wi-Fi" in self._event_fallbacks:
                 self._show_event_fallback("Wi-Fi")
 
-    def _power_received(self, snapshot: PowerSnapshot) -> None:
+    def _power_received(
+        self,
+        snapshot: PowerSnapshot,
+    ) -> None:
         """
         Publish validated power-source and battery state.
 
@@ -327,7 +346,10 @@ class ObservationController(QObject):
             if "Power" in self._event_fallbacks:
                 self._show_event_fallback("Power")
 
-    def _show_event_fallback(self, sensor: str) -> None:
+    def _show_event_fallback(
+        self,
+        sensor: str,
+    ) -> None:
         """
         Show fallback without replacing the latest sensor reading.
 
@@ -348,7 +370,10 @@ class ObservationController(QObject):
         self._model.changed.emit()
         self.problem_changed.emit(sensor, message)
 
-    def _event_degraded(self, sensor: str) -> None:
+    def _event_degraded(
+        self,
+        sensor: str,
+    ) -> None:
         """
         Surface a transition to the original polling cadence.
 
@@ -362,7 +387,11 @@ class ObservationController(QObject):
             self._event_fallbacks.add(sensor)
             self._show_event_fallback(sensor)
 
-    def _failed(self, sensor: str, detail: str) -> None:
+    def _failed(
+        self,
+        sensor: str,
+        detail: str,
+    ) -> None:
         """
         Retain inventory and expose independent acquisition errors.
 

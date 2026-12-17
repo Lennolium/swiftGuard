@@ -194,7 +194,10 @@ ALARM_GLOW = "#e2703f"
 TONE_GLOWS = {"alarm": ALARM_GLOW, "critical": "#dc4f4f"}
 
 
-def tone_accent(theme: Theme, tone: str) -> str:
+def tone_accent(
+    theme: Theme,
+    tone: str,
+) -> str:
     """
     Choose the readable incident color for wordmark accents.
 
@@ -224,7 +227,11 @@ def normalize_appearance(mode: str) -> str:
     return "classic" if mode in ("classic_light", "classic_dark") else mode
 
 
-def resolve_theme(mode: str, *, dark: bool) -> str:
+def resolve_theme(
+    mode: str,
+    *,
+    dark: bool,
+) -> str:
     """
     Resolve an adaptive appearance without changing fixed palettes.
 

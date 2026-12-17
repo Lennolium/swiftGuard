@@ -33,7 +33,10 @@ from scripts.scanner_reports import (
 from tests import PROJECT_ROOT
 
 
-def fixture(name: str, paths: list[str]) -> JSONObject:
+def fixture(
+    name: str,
+    paths: list[str],
+) -> JSONObject:
     """
     Create a Codacy-shaped run with indexed artifact references.
 

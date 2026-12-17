@@ -80,7 +80,10 @@ class FakeClient:
     Answer the subset of the protocol that stress rounds use.
     """
 
-    def __init__(self, helper: FakeHelper) -> None:
+    def __init__(
+        self,
+        helper: FakeHelper,
+    ) -> None:
         """
         Bind to shared fake helper state.
 
@@ -93,7 +96,11 @@ class FakeClient:
         self.helper = helper
         self.connected = False
 
-    async def connect(self, *, health_only: bool = False) -> HelperResponse:
+    async def connect(
+        self,
+        *,
+        health_only: bool = False,
+    ) -> HelperResponse:
         """
         Accept logins up to the helper's socket limit.
 
@@ -172,7 +179,8 @@ class FakeClient:
 
     @staticmethod
     def _reply(
-        data: dict[str, object], outcome: str = "completed"
+        data: dict[str, object],
+        outcome: str = "completed",
     ) -> HelperResponse:
         """
         Build a successful reply.
@@ -210,7 +218,9 @@ class HelperStressTests(unittest.TestCase):
         self.helper = FakeHelper()
 
     def run_rounds(
-        self, rounds: int, cancelled: Event | None = None
+        self,
+        rounds: int,
+        cancelled: Event | None = None,
     ) -> StressReport:
         """
         Run without pauses against the fake helper.
@@ -267,7 +277,9 @@ class HelperStressTests(unittest.TestCase):
         original_connect = FakeClient.connect
 
         async def yielding_connect(
-            client: FakeClient, *, health_only: bool = False
+            client: FakeClient,
+            *,
+            health_only: bool = False,
         ) -> HelperResponse:
             """
             Allow concurrent fixture connections to overlap.
@@ -355,7 +367,9 @@ class HelperStressTests(unittest.TestCase):
         normal_connects = 0
 
         async def stop_during_probe(
-            client: FakeClient, *, health_only: bool = False
+            client: FakeClient,
+            *,
+            health_only: bool = False,
         ) -> HelperResponse:
             """
             Request cancellation while the response probe is connecting.

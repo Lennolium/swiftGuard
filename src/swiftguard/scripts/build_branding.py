@@ -34,7 +34,10 @@ ICON_SIZES = {
 }
 
 
-def render_png(source: Path, size: int) -> bytes:
+def render_png(
+    source: Path,
+    size: int,
+) -> bytes:
     """
     Render a transparent icon with standard macOS outer spacing.
 
@@ -69,7 +72,10 @@ def render_png(source: Path, size: int) -> bytes:
     return bytes(buffer.data().data())
 
 
-def build_icons(output: Path, source: Path = SOURCE) -> Path:
+def build_icons(
+    output: Path,
+    source: Path = SOURCE,
+) -> Path:
     """
     Generate a PNG preview and a multi-resolution macOS ICNS container.
 
