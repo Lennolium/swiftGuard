@@ -232,6 +232,9 @@ Nutzung an:
 5. **Ereignisse:** Sieh erkannte Änderungen und gemeldete Ergebnisse von
    Reaktionen ein.
 
+Schritt-für-Schritt-Anleitungen und Hilfe bei Problemen findest du im
+[swiftGuard-Wiki](https://github.com/Lennolium/swiftGuard/wiki) auf Englisch.
+
 Im Hintergrund läuft ein separater privilegierter Helper, der Reaktionen wie
 Herunterfahren und das Schreddern von Dateien und Ordnern ausführt. Details
 stehen in der [Laufzeitreferenz](docs/reference/RUNTIME-REFERENCE.md).

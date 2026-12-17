@@ -214,6 +214,9 @@ Open swiftGuard from the menu bar and tailor monitoring to your setup:
    to approve a device or network change without triggering a response.
 5. **Events:** Review detected changes and reported response outcomes.
 
+For step-by-step guides and troubleshooting, visit the
+[swiftGuard wiki](https://github.com/Lennolium/swiftGuard/wiki).
+
 A separate privileged helper runs in the background and carries out responses
 such as shutdown and file and folder shredding. See the
 [RUNTIME-REFERENCE](docs/reference/RUNTIME-REFERENCE.md) for details.
