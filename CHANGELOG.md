@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.0.2] - 2026-12-17
+
+This patch improves device monitoring and fixes problems with uninstalling
+swiftGuard. It also makes the app easier to navigate and adds a user wiki.
+
+### Device monitoring
+
+- Keep USB device identities stable when macOS changes a temporary device
+  number, reducing spurious changes during hub initialization.
+- Monitor USB host devices reported as non-removable, including affected hub
+  controllers. Thanks to [@snw7](https://github.com/snw7) for this fix.
+- Group identical entries in the device list and align the connected-device
+  count with the displayed groups. Disconnected remembered entries can now
+  be cleared without removing approved devices or dead-man switches.
+
+USB identifiers can be spoofed, and devices without serial numbers may not be
+distinguishable. Unmatched or ambiguous changes still follow the configured
+incident policy.
+
+### Uninstall and interface
+
+- Fix the optional removal of user data and Keychain items during uninstall.
+  Missing login services no longer produce misleading warnings; other errors
+  are still reported. Thanks to [@Moritz921](https://github.com/Moritz921) for
+  reporting the issue.
+- Show dates in event details and use dates in the event list and timeline
+  when appropriate.
+- Resize the Responses panel as options are expanded or collapsed, and refine
+  navigation and device views.
+- Improve the update dialog with formatted release notes and an automatic
+  update-check setting. Checks remain optional; updates are not installed
+  automatically.
+- Add a [user wiki](https://github.com/Lennolium/swiftGuard/wiki) with setup
+  guides, screenshots and troubleshooting.
+
+### Upgrading and security
+
+You do not need to uninstall swiftGuard first: verify and run the matching PKG
+to replace the existing app and helper. Settings, key registrations and the
+request journal are preserved. Follow the
+[installation guide](https://github.com/Lennolium/swiftGuard/blob/v1.0.2/INSTALL.md)
+for download verification and update instructions.
+
+Packages contain self-signed app and helper binaries; they are not Apple
+Developer ID signed or notarized. Release downloads include GPG-signed
+checksums. swiftGuard is a detection and response aid, not a guarantee; keep
+FileVault enabled and maintain backups.
+
+[Full changelog](https://github.com/Lennolium/swiftGuard/compare/v1.0.1...v1.0.2)
+
 ## [1.0.1] - 2026-12-16
 
 **We strongly recommend that everyone using macOS 26 or newer upgrade.**
