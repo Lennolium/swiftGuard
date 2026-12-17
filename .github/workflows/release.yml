@@ -80,10 +80,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           python3 -c 'import json, os; assert json.load(open("src/swiftguard/release-metadata.json"))["version"] == os.environ["VERSION"]'
           grep -Fq "## [$VERSION] - " CHANGELOG.md
-      - name: Set up Python 3.15
+      - name: Set up Python 3.15.2
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: "3.15.2"
           allow-prereleases: true
       - name: Prepare verified prebuilt release tools
         shell: bash

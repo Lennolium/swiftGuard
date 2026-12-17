@@ -166,6 +166,10 @@ class DependencyRequirementsTests(unittest.TestCase):
         )
         self.assertIn("PySide6==6.12.1", lines)
         self.assertIn("apsw-sqlite3mc==3.54.1.0", lines)
+        workflow = (
+            PROJECT_ROOT.parents[1] / ".github/workflows/release.yml"
+        ).read_text()
+        self.assertIn('python-version: "3.15.2"', workflow)
 
     def test_release_gpg_reuse_requires_current_version(self) -> None:
         """
