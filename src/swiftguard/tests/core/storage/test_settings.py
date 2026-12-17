@@ -871,6 +871,13 @@ class ConfigurationStoreTests(unittest.TestCase):
         self.assertNotIn(b"old-secret", self.path.read_bytes())
 
     def test_published_v1_settings_survive_load_edit_and_restart(self) -> None:
+        """
+        Preserve published settings and device policies across upgrades.
+
+        :return: None.
+        :rtype: None
+        """
+
         # The v1.0.0 and v1.0.1 encoders have the same schema.
         extension: dict[str, object] = {
             "version": 1,
@@ -1012,6 +1019,13 @@ class ConfigurationStoreTests(unittest.TestCase):
         self.assertFalse(reopened.is_approved(revoked[0]))
 
     def test_unsupported_future_schema_is_not_overwritten(self) -> None:
+        """
+        Reject a newer schema without overwriting encrypted settings.
+
+        :return: None.
+        :rtype: None
+        """
+
         self.store().initialize()
         extension = encode_preferences(Preferences())
         extension["version"] = 2
@@ -1025,6 +1039,13 @@ class ConfigurationStoreTests(unittest.TestCase):
     def test_release_defaults_only_fill_new_fields_without_mutation(
         self,
     ) -> None:
+        """
+        Fill new fields without changing saved or default inputs.
+
+        :return: None.
+        :rtype: None
+        """
+
         defaults = encode_preferences(Preferences())
         defaults["future_option"] = {"enabled": False}
         for section in ("sensors", "rule", "smtp", "shred"):
@@ -1058,6 +1079,13 @@ class ConfigurationStoreTests(unittest.TestCase):
     def test_release_defaults_never_repair_invalid_published_fields(
         self,
     ) -> None:
+        """
+        Reject invalid existing fields when new defaults are available.
+
+        :return: None.
+        :rtype: None
+        """
+
         defaults = encode_preferences(Preferences())
         default_sensors = defaults["sensors"]
         assert isinstance(default_sensors, dict)
@@ -1077,6 +1105,13 @@ class ConfigurationStoreTests(unittest.TestCase):
                     decode_preferences({"Redesign": saved})
 
     def test_new_smtp_field_defaults_on_encrypted_upgrade(self) -> None:
+        """
+        Preserve approvals and validate SMTP fields after an upgrade.
+
+        :return: None.
+        :rtype: None
+        """
+
         store = self.store()
         device = usb_devices(snapshot())[0]
         store.update(approval=(device, True))

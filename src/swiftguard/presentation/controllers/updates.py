@@ -99,6 +99,17 @@ class ReleaseNotesDocument(QTextDocument):
     """
 
     def loadResource(self, resource_type: int, name: QUrl | str) -> object:
+        """
+        Prevent release notes from loading external or local resources.
+
+        :param resource_type: Qt resource category.
+        :type resource_type: int
+        :param name: Requested resource URL.
+        :type name: QUrl | str
+        :return: None for every resource.
+        :rtype: object
+        """
+
         return None
 
 
@@ -144,6 +155,17 @@ class UpdateController(QObject):
         window.check_updates.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """
+        Keep the notice checkbox enabled state synchronized.
+
+        :param watched: Object receiving the event.
+        :type watched: QObject
+        :param event: Qt event to inspect.
+        :type event: QEvent
+        :return: Whether the base event filter handled the event.
+        :rtype: bool
+        """
+
         if (
             watched is self.window.check_updates
             and event.type() == QEvent.Type.EnabledChange
@@ -398,14 +420,14 @@ class UpdateController(QObject):
         self.window.check_updates.toggled.connect(automatic.setChecked)
         body.addWidget(automatic)
         buttons = horizontal()
-        buttons.addWidget(
-            action(QT_TRANSLATE_NOOP("swiftGuard", "Later"), dialog.accept)
+        later = action(QT_TRANSLATE_NOOP("swiftGuard", "Later"), dialog.accept)
+        later.setObjectName("updateLater")
+        buttons.addWidget(later)
+        download = action(
+            QT_TRANSLATE_NOOP("swiftGuard", "Download"), self.open_release
         )
-        buttons.addWidget(
-            action(
-                QT_TRANSLATE_NOOP("swiftGuard", "Download"), self.open_release
-            )
-        )
+        download.setObjectName("updateDownload")
+        buttons.addWidget(download)
         body.addLayout(buttons)
         for label in dialog.findChildren(QLabel):
             label.setStyleSheet(
@@ -425,6 +447,13 @@ class UpdateController(QObject):
     def position_notice(self, dialog: QDialog, attempts: int = 0) -> None:
         """
         Anchor the notice to the tray while the main window is hidden.
+
+        :param dialog: Update notice to position.
+        :type dialog: QDialog
+        :param attempts: Number of geometry retries already attempted.
+        :type attempts: int
+        :return: None.
+        :rtype: None
         """
 
         if not dialog.isVisible():
@@ -455,6 +484,11 @@ class UpdateController(QObject):
     def open_notes_link(self, url: QUrl) -> None:
         """
         Open only HTTPS links, never local or executable URLs.
+
+        :param url: Release notes link selected by the user.
+        :type url: QUrl
+        :return: None.
+        :rtype: None
         """
 
         if (
@@ -483,6 +517,11 @@ class UpdateController(QObject):
     def show_link_error(self, message: str) -> None:
         """
         Show link failures in the notice as well as the application log.
+
+        :param message: Translatable error message.
+        :type message: str
+        :return: None.
+        :rtype: None
         """
 
         if self.dialog is not None:

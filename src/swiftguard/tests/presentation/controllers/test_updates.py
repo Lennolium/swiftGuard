@@ -307,6 +307,13 @@ class UpdateInterfaceTests(unittest.TestCase):
             window.deleteLater()
 
     def test_release_markdown_is_inert_and_only_https_links_open(self) -> None:
+        """
+        Render notes without loading or opening unsafe resources.
+
+        :return: None.
+        :rtype: None
+        """
+
         window = SwiftGuardWindow(monitoring=False)
         try:
             window.updates.completed(
@@ -359,6 +366,13 @@ class UpdateInterfaceTests(unittest.TestCase):
             window.deleteLater()
 
     def test_notice_checkbox_syncs_persists_and_respects_failure(self) -> None:
+        """
+        Synchronize update settings and disable them on storage failure.
+
+        :return: None.
+        :rtype: None
+        """
+
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "settings.enc"
             passwords = MemoryPasswords()
@@ -396,6 +410,13 @@ class UpdateInterfaceTests(unittest.TestCase):
                 window.deleteLater()
 
     def test_notice_opens_at_start_and_displays_app_icon(self) -> None:
+        """
+        Show the icon and the beginning of the notes on each opening.
+
+        :return: None.
+        :rtype: None
+        """
+
         window = SwiftGuardWindow(monitoring=False)
         try:
             notes_text = (
@@ -439,6 +460,13 @@ class UpdateInterfaceTests(unittest.TestCase):
             window.deleteLater()
 
     def test_notice_is_positioned_from_tray_with_hidden_parent(self) -> None:
+        """
+        Anchor the notice to the tray and align its action buttons.
+
+        :return: None.
+        :rtype: None
+        """
+
         window = SwiftGuardWindow(monitoring=False)
         try:
             window.hide()
@@ -466,16 +494,31 @@ class UpdateInterfaceTests(unittest.TestCase):
                     area,
                 )
                 self.assertEqual(dialog.pos(), expected.topLeft())
-                buttons = {
-                    button.text(): button
-                    for button in dialog.findChildren(QPushButton)
-                }
-                self.assertEqual(buttons["Later"].y(), buttons["Download"].y())
+                later = dialog.findChild(QPushButton, "updateLater")
+                download = dialog.findChild(QPushButton, "updateDownload")
+                assert later is not None
+                assert download is not None
+                self.assertEqual(later.y(), download.y())
+                for language, later_text in (
+                    ("de", "Später"),
+                    ("en", "Later"),
+                ):
+                    window.languages.set_language(language)
+                    self.assertEqual(later.text(), later_text)
+                    self.assertEqual(download.text(), "Download")
+                    self.assertEqual(later.y(), download.y())
         finally:
             window.close()
             window.deleteLater()
 
     def test_notice_retries_delayed_tray_geometry(self) -> None:
+        """
+        Retry positioning when tray geometry is initially unavailable.
+
+        :return: None.
+        :rtype: None
+        """
+
         window = SwiftGuardWindow(monitoring=False)
         try:
             screen = self.app.primaryScreen()

@@ -453,6 +453,17 @@ default:
             neighbor = f"dev.lennolium.swiftguard.test-neighbor-{token}"
 
             def invoke(action: str, target: str) -> None:
+                """
+                Run the isolated preferences fixture operation.
+
+                :param action: Fixture operation.
+                :type action: str
+                :param target: Fixture preferences domain.
+                :type target: str
+                :return: None.
+                :rtype: None
+                """
+
                 subprocess.run(
                     [str(binary), action, target],
                     check=True,

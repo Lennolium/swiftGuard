@@ -1338,6 +1338,13 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 )
 
     def test_acknowledgements_links_and_license_navigation(self) -> None:
+        """
+        Open approved links and the license, rejecting unsafe URLs.
+
+        :return: None.
+        :rtype: None
+        """
+
         s = self.controller
         s.reveal_box("acknowledgements")
         browser = s.acknowledgements_text
@@ -1379,6 +1386,13 @@ class SwiftGuardWindowTests(unittest.TestCase):
             self.assertIn("Could not open", s.notification_text)
 
     def test_licenses_button_resets_after_navigation_and_hiding(self) -> None:
+        """
+        Clear the license button state after navigation and hiding.
+
+        :return: None.
+        :rtype: None
+        """
+
         s = self.controller
         s.reveal_box("about")
         button = s.boxes["about"].findChild(
@@ -5647,12 +5661,32 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertIn(untrusted.name, s.device_rows)
 
     def test_device_tile_counts_connected_display_groups(self) -> None:
+        """
+        Count grouped connected devices consistently across the UI.
+
+        :return: None.
+        :rtype: None
+        """
+
         from core.protection.model import Device, DeviceIdentity
         from presentation.views.status import _render_navigation_lock
 
         s = self.controller
 
         def usb(name: str, serial: str, location: str) -> Device:
+            """
+            Create a connected USB fixture with a stable identity.
+
+            :param name: Display name.
+            :type name: str
+            :param serial: Device serial number.
+            :type serial: str
+            :param location: USB location.
+            :type location: str
+            :return: Connected USB fixture.
+            :rtype: Device
+            """
+
             return Device(
                 name,
                 "USB",

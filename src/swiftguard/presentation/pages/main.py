@@ -507,11 +507,33 @@ def build_about(window: SwiftGuardWindow) -> None:
 def open_acknowledgements(
     window: SwiftGuardWindow, button: QPushButton
 ) -> None:
+    """
+    Open acknowledgements without retaining button focus.
+
+    :param window: Owner of the acknowledgements view.
+    :type window: SwiftGuardWindow
+    :param button: Button opening the view.
+    :type button: QPushButton
+    :return: None.
+    :rtype: None
+    """
+
     button.clearFocus()
     window.reveal_box("acknowledgements")
 
 
 def open_acknowledgements_link(window: SwiftGuardWindow, url: QUrl) -> None:
+    """
+    Open the bundled license or an allowed external link.
+
+    :param window: Owner of the license view and notification.
+    :type window: SwiftGuardWindow
+    :param url: Selected acknowledgements link.
+    :type url: QUrl
+    :return: None.
+    :rtype: None
+    """
+
     if url.toString() == "LICENSE":
         window.reveal_box("license")
         return
@@ -530,6 +552,15 @@ def open_acknowledgements_link(window: SwiftGuardWindow, url: QUrl) -> None:
 
 
 def about_link_failed(window: SwiftGuardWindow) -> None:
+    """
+    Show a notification when an About link cannot be opened.
+
+    :param window: Owner of the notification.
+    :type window: SwiftGuardWindow
+    :return: None.
+    :rtype: None
+    """
+
     window.set_notification(
         QT_TRANSLATE_NOOP(
             "swiftGuard",

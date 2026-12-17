@@ -771,6 +771,13 @@ class USBHybridTests(unittest.TestCase):
     def test_legacy_numbered_policy_survives_profiler_renumbering(
         self,
     ) -> None:
+        """
+        Preserve legacy device policies after profiler renumbering.
+
+        :return: None.
+        :rtype: None
+        """
+
         for policy in ("approval", "dead_man_switch"):
             with (
                 self.subTest(policy=policy),

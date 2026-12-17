@@ -853,6 +853,13 @@ class USBMonitorTests(unittest.TestCase):
     def test_usb_profiler_device_number_is_not_an_instance_identity(
         self,
     ) -> None:
+        """
+        Ignore renumbering while detecting USB identity changes.
+
+        :return: None.
+        :rtype: None
+        """
+
         original = usb_devices(snapshot())[0]
         renumbered = usb_devices(
             snapshot().replace(b"0x00100000 / 1", b"0x00100000 / 7")
@@ -894,6 +901,13 @@ class USBMonitorTests(unittest.TestCase):
     def test_usb_duplicate_port_with_different_device_numbers_is_rejected(
         self,
     ) -> None:
+        """
+        Reject duplicate ports with different profiler numbers.
+
+        :return: None.
+        :rtype: None
+        """
+
         report = plistlib.loads(snapshot())
         nodes = report[0]["_items"][0]["_items"]
         nodes.append({**nodes[0], "location_id": "0x00100000 / 2"})

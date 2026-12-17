@@ -211,6 +211,13 @@ def _add_release_defaults(
 ) -> dict[str, object]:
     """
     Fill only fields introduced after the published schema-1 releases.
+
+    :param saved: Existing schema-1 settings.
+    :type saved: dict[str, object]
+    :param defaults: Encoded defaults for the current release.
+    :type defaults: dict[str, object]
+    :return: Settings with defaults for newly introduced fields.
+    :rtype: dict[str, object]
     """
 
     result = dict(saved)
