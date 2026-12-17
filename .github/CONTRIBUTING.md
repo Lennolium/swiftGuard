@@ -51,6 +51,22 @@ you ran, and update relevant documentation. For changes to monitoring,
 authentication, helper communication or destructive responses, explain the
 security implications and preserve simulation and fail-closed boundaries.
 
+## Commit attribution and AI assistance
+
+Do not list AI tools or providers as authors, co-authors, sign-offs or
+reviewers in commit messages. We reject such attribution to limit uncertainty
+about copyright, licensing and changes to attribution. Human contributors must
+remain credited.
+
+AI assistance may be disclosed in the pull request description. This policy
+does not ask contributors to conceal its use. Contributors remain responsible
+for their submissions and must have the rights required by the legal notice
+below.
+
+The commit attribution check reports affected commit IDs. Remove the AI
+attribution from those commit messages and push the corrected history. Do not
+remove human authors or co-authors.
+
 ## Legal notice
 
 When contributing to this project, you must agree that you have authored 100%
