@@ -130,7 +130,9 @@ On activation, USB and Bluetooth asynchronously query
 and otherwise uses `SPUSBDataType`; Bluetooth requires `SPBluetoothDataType`.
 Discovery failure is reported rather than treated as an empty inventory.
 USB host records require a vendor and product ID, but may omit location and
-serial. The host value `Not Provided` is treated as an absent serial. USB
+serial. Records with hardware type `Removable` or `Non-removable` (for example
+a controller built into an external hub) are monitored, `Built-in` records are
+excluded, and any other hardware type rejects the snapshot. The host value `Not Provided` is treated as an absent serial. USB
 approvals compare vendor ID, product ID and serial exactly: an absent serial
 does not match a present one. A serial-less approval cannot distinguish
 different devices reporting the same vendor and product IDs. Names, manufacturer
