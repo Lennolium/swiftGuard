@@ -82,6 +82,7 @@
 - **Unauffällig:** Läuft in der macOS-Menüleiste und hält Unterbrechungen gering.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/branding/readme/protection-flow-de-dark.svg">
   <img src="docs/branding/readme/protection-flow-de.svg" alt="Bei aktivem Schutz bewertet swiftGuard überwachte Änderungen anhand deiner Einstellungen. Eine auslösende Änderung startet einen Countdown; wird er nicht entschärft, wird die konfigurierte Reaktion angefordert.">
 </picture>
 
