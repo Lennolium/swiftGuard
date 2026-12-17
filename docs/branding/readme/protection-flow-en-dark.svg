@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="300" viewBox="0 0 1120 300" role="img" aria-labelledby="title desc">
+  <title id="title">How protection works</title>
+  <desc id="desc">While protection is active, swiftGuard observes enabled sensors and evaluates changes against the configured rules. A triggering change starts an incident and its countdown. If the countdown is defused in time, no expiry response is requested; otherwise the configured response is requested.</desc>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <rect x="4" y="9" width="195" height="32" rx="16" fill="#243c52"/>
+    <text x="101.5" y="31" text-anchor="middle" fill="#82c4fa" font-size="17" font-weight="700">PROTECTION ACTIVE</text>
+    <path d="M248 142h36m252 0h36m252 0h36" fill="none" stroke="#92a7b9" stroke-width="2"/>
+    <path d="M278 136l8 6-8 6M566 136l8 6-8 6M854 136l8 6-8 6" fill="none" stroke="#82c4fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="4" y="58" width="244" height="168" rx="14" fill="#222b35" stroke="#48586a" stroke-width="2"/>
+    <rect x="292" y="58" width="244" height="168" rx="14" fill="#222b35" stroke="#48586a" stroke-width="2"/>
+    <rect x="580" y="58" width="244" height="168" rx="14" fill="#222b35" stroke="#82c4fa" stroke-width="2"/>
+    <rect x="868" y="58" width="248" height="168" rx="14" fill="#236aa6"/>
+
+    <g fill="#82c4fa" font-size="17" font-weight="700">
+      <text x="24" y="92">01 · OBSERVE</text>
+      <text x="312" y="92">02 · EVALUATE</text>
+      <text x="600" y="92">03 · INCIDENT</text>
+    </g>
+    <text x="888" y="92" fill="#ffffff" font-size="17" font-weight="700">04 · RESPONSE</text>
+    <g fill="#f1f5fa" font-size="26" font-weight="700">
+      <text x="24" y="130">Change detected</text>
+      <text x="312" y="130">Rules apply</text>
+      <text x="600" y="130">Countdown</text>
+    </g>
+    <text x="888" y="130" fill="#ffffff" font-size="26" font-weight="700">Action requested</text>
+    <g fill="#c2ced9" font-size="19">
+      <text x="24" y="166">USB, Bluetooth,</text>
+      <text x="24" y="193">Wi-Fi or power.</text>
+      <text x="312" y="166">Enabled sensors and</text>
+      <text x="312" y="193">your settings decide.</text>
+      <text x="600" y="166">A triggering change</text>
+      <text x="600" y="193">starts the timer.</text>
+    </g>
+    <g fill="#ffffff" font-size="19">
+      <text x="888" y="166">At expiry, request the</text>
+      <text x="888" y="193">configured response.</text>
+    </g>
+    <path d="M702 226v34h74" fill="none" stroke="#82c4fa" stroke-width="2"/>
+    <rect x="776" y="242" width="340" height="38" rx="19" fill="#243c52"/>
+    <text x="946" y="267" text-anchor="middle" fill="#82c4fa" font-size="18" font-weight="600">Defused in time → no expiry response</text>
+  </g>
+</svg>

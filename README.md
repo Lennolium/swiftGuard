@@ -81,6 +81,7 @@
 - **Discreet:** Operates in the macOS system tray, minimizing interruptions.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/branding/readme/protection-flow-en-dark.svg">
   <img src="docs/branding/readme/protection-flow-en.svg" alt="With protection active, swiftGuard evaluates monitored changes against your settings. A triggering change starts a countdown; if not defused, the configured response is requested.">
 </picture>
 
