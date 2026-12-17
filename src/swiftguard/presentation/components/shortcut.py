@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -46,7 +46,11 @@ class ShortcutRemoveButton(FeedbackButton):
     Match the shredding selection's compact red removal cross.
     """
 
-    def __init__(self, controller: SwiftGuardWindow, title: str) -> None:
+    def __init__(
+        self,
+        controller: SwiftGuardWindow,
+        title: str,
+    ) -> None:
         """
         Create a keyboard-accessible removal control.
 
@@ -73,7 +77,10 @@ class ShortcutRemoveButton(FeedbackButton):
                 title=title,
             )
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Draw the themed red cross and its hover/focus outline.
 
@@ -108,7 +115,10 @@ class ShortcutRecorder(FeedbackButton):
     recordingChanged = Signal(bool)
     invalid = Signal(str)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+    ) -> None:
         """
         Initialize a themed keyboard-accessible capture button.
 
@@ -139,7 +149,10 @@ class ShortcutRecorder(FeedbackButton):
         )
         self.set_shortcut("")
 
-    def set_shortcut(self, shortcut: str) -> None:
+    def set_shortcut(
+        self,
+        shortcut: str,
+    ) -> None:
         """
         Display the saved choice without emitting an edit.
 
@@ -198,7 +211,10 @@ class ShortcutRecorder(FeedbackButton):
             self.recordingChanged.emit(False)
             self.set_shortcut(self.shortcut_value)
 
-    def accept_shortcut(self, shortcut: str) -> None:
+    def accept_shortcut(
+        self,
+        shortcut: str,
+    ) -> None:
         """
         Validate a captured or already registered chord before editing.
 
@@ -225,7 +241,10 @@ class ShortcutRecorder(FeedbackButton):
         self.cancel_recording()
         self.shortcutChanged.emit(shortcut)
 
-    def event(self, event: QEvent) -> bool:
+    def event(
+        self,
+        event: QEvent,
+    ) -> bool:
         """
         Keep application shortcuts from consuming captured keys.
 
@@ -240,7 +259,10 @@ class ShortcutRecorder(FeedbackButton):
             return True
         return super().event(event)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(
+        self,
+        event: QKeyEvent,
+    ) -> None:
         """
         Record supported physical keys using macOS modifier semantics.
 
@@ -321,7 +343,10 @@ class ShortcutRecorder(FeedbackButton):
             )
         return "+".join([*modifiers, label]) + f"@{code}"
 
-    def focusOutEvent(self, event: QFocusEvent) -> None:
+    def focusOutEvent(
+        self,
+        event: QFocusEvent,
+    ) -> None:
         """
         Cancel capture when focus leaves the recorder.
 

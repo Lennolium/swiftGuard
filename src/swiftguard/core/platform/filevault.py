@@ -12,9 +12,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -31,7 +31,10 @@ class FileVaultCheck(QObject):
 
     completed = Signal(str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare a read-only process and a bounded deadline timer.
 
@@ -74,7 +77,9 @@ class FileVaultCheck(QObject):
         self.process.start(self._startup.FILEVAULT_EXECUTABLE, ["isactive"])
 
     def finished(
-        self, exit_code: int, exit_status: QProcess.ExitStatus
+        self,
+        exit_code: int,
+        exit_status: QProcess.ExitStatus,
     ) -> None:
         """
         Validate exact fdesetup output and its documented exit status.
@@ -108,7 +113,10 @@ class FileVaultCheck(QObject):
         else:
             self._complete("unknown", "invalid process output or exit status")
 
-    def process_error(self, error: QProcess.ProcessError) -> None:
+    def process_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Report a sanitized unknown result when the helper process fails.
 

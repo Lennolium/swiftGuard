@@ -14,9 +14,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -322,7 +322,11 @@ class ProtectionModel(QObject):
             alert=True,
         )
 
-    def _persist_event(self, event: Event, index: int | None = None) -> None:
+    def _persist_event(
+        self,
+        event: Event,
+        index: int | None = None,
+    ) -> None:
         """
         Publish live history and queue storage independently.
 
@@ -367,7 +371,10 @@ class ProtectionModel(QObject):
             self.event_revision += 1
 
     @Slot(str)
-    def _history_failed(self, reason: str) -> None:
+    def _history_failed(
+        self,
+        reason: str,
+    ) -> None:
         """
         Latch visible history failure without stopping live protection.
 
@@ -389,7 +396,9 @@ class ProtectionModel(QObject):
 
     @Slot(int, object)
     def _history_committed(
-        self, identifier: int, removed: tuple[tuple[int, Event], ...]
+        self,
+        identifier: int,
+        removed: tuple[tuple[int, Event], ...],
     ) -> None:
         """
         Reconcile durable pruning without replacing live snapshots.
@@ -575,7 +584,10 @@ class ProtectionModel(QObject):
             return QT_TRANSLATE_NOOP("swiftGuard", "Loading sensor data")
         return QT_TRANSLATE_NOOP("swiftGuard", "Protection active")
 
-    def observation_state(self, sensor: str) -> str:
+    def observation_state(
+        self,
+        sensor: str,
+    ) -> str:
         """
         Distinguish initial acquisition from confirmed sensor failure.
 
@@ -613,7 +625,10 @@ class ProtectionModel(QObject):
             or enabled & self.observation_failures
         )
 
-    def enable_observation(self, sensor: str) -> None:
+    def enable_observation(
+        self,
+        sensor: str,
+    ) -> None:
         """
         Enable an available adapter without activating alarm responses.
 
@@ -634,7 +649,10 @@ class ProtectionModel(QObject):
             "swiftGuard", "Observation starting"
         )
 
-    def reset_observation(self, sensor: str) -> None:
+    def reset_observation(
+        self,
+        sensor: str,
+    ) -> None:
         """
         Require fresh identity reconciliation after protection resumes.
 
@@ -652,7 +670,10 @@ class ProtectionModel(QObject):
         elif sensor == "Power":
             self.power_state = None
 
-    def apply_wifi_snapshot(self, snapshot: tuple[WiFiInterface, ...]) -> None:
+    def apply_wifi_snapshot(
+        self,
+        snapshot: tuple[WiFiInterface, ...],
+    ) -> None:
         """
         Record radio/link changes and visible WLAN identities.
 
@@ -769,7 +790,10 @@ class ProtectionModel(QObject):
             )
         self.changed.emit()
 
-    def apply_power_snapshot(self, snapshot: PowerSnapshot) -> None:
+    def apply_power_snapshot(
+        self,
+        snapshot: PowerSnapshot,
+    ) -> None:
         """
         Display charge; record external power connection changes.
 
@@ -858,7 +882,10 @@ class ProtectionModel(QObject):
             "swiftGuard", "Bluetooth observation starting"
         )
 
-    def apply_usb_snapshot(self, snapshot: tuple[Device, ...]) -> None:
+    def apply_usb_snapshot(
+        self,
+        snapshot: tuple[Device, ...],
+    ) -> None:
         """
         Check startup USB identities, then record connection changes.
 
@@ -874,7 +901,10 @@ class ProtectionModel(QObject):
             raise ValueError("USB snapshot must contain connected devices")
         self.apply_observation("USB", snapshot)
 
-    def apply_bluetooth_snapshot(self, snapshot: BluetoothSnapshot) -> None:
+    def apply_bluetooth_snapshot(
+        self,
+        snapshot: BluetoothSnapshot,
+    ) -> None:
         """
         Check connected identities and subsequent radio transitions.
 
@@ -1046,7 +1076,10 @@ class ProtectionModel(QObject):
         self.observation_baselines.add(sensor)
         self.changed.emit()
 
-    def usb_observation_failed(self, detail: str) -> None:
+    def usb_observation_failed(
+        self,
+        detail: str,
+    ) -> None:
         """
         Keep the last inventory and expose a failed acquisition visibly.
 
@@ -1123,7 +1156,10 @@ class ProtectionModel(QObject):
         self.changed.emit()
         self.event_added.emit()
 
-    def set_armed(self, armed: bool) -> None:
+    def set_armed(
+        self,
+        armed: bool,
+    ) -> None:
         """
         Pause future monitoring without clearing a pending incident.
 
@@ -1176,7 +1212,8 @@ class ProtectionModel(QObject):
         )
 
     def _request_toggle(
-        self, operation: Literal["pause", "hotkey_pause", "toggle_protection"]
+        self,
+        operation: Literal["pause", "hotkey_pause", "toggle_protection"],
     ) -> None:
         """
         Bind a requested change to the original protection revision.
@@ -1208,7 +1245,10 @@ class ProtectionModel(QObject):
             self._apply_armed(not original[0])
 
     def _apply_armed(
-        self, armed: bool, *, complete_setup: bool = False
+        self,
+        armed: bool,
+        *,
+        complete_setup: bool = False,
     ) -> None:
         """
         Record a protection state after its authentication gate.
@@ -1250,7 +1290,11 @@ class ProtectionModel(QObject):
             QT_TRANSLATE_NOOP("swiftGuard", "Protection state changed"),
         )
 
-    def request_sensor_change(self, sensor: str, enabled: bool) -> None:
+    def request_sensor_change(
+        self,
+        sensor: str,
+        enabled: bool,
+    ) -> None:
         """
         Authenticate sensor deactivation; apply activation directly.
 
@@ -1300,7 +1344,11 @@ class ProtectionModel(QObject):
             ):
                 self.set_sensor(sensor, enabled)
 
-    def set_sensor(self, sensor: str, enabled: bool) -> None:
+    def set_sensor(
+        self,
+        sensor: str,
+        enabled: bool,
+    ) -> None:
         """
         Apply an authorized sensor state and record actual changes.
 
@@ -1344,7 +1392,11 @@ class ProtectionModel(QObject):
             sensor,
         )
 
-    def set_trusted(self, device: str, trusted: bool) -> None:
+    def set_trusted(
+        self,
+        device: str,
+        trusted: bool,
+    ) -> None:
         """
         Change approval for a known device and record any actual change.
 
@@ -1396,7 +1448,11 @@ class ProtectionModel(QObject):
             device=device,
         )
 
-    def set_dead_man_switch(self, device: str, enabled: bool) -> None:
+    def set_dead_man_switch(
+        self,
+        device: str,
+        enabled: bool,
+    ) -> None:
         """
         Persist a disconnect alarm instead of ordinary device approval.
 
@@ -1437,7 +1493,10 @@ class ProtectionModel(QObject):
             device=device,
         )
 
-    def save_rule(self, **values: Unpack[RuleChanges]) -> None:
+    def save_rule(
+        self,
+        **values: Unpack[RuleChanges],
+    ) -> None:
         """
         Replace changed rule fields and record individual or grouped
         settings.
@@ -1497,7 +1556,10 @@ class ProtectionModel(QObject):
             )
 
     def record_preference(
-        self, name: str, value: object, timestamp: datetime
+        self,
+        name: str,
+        value: object,
+        timestamp: datetime,
     ) -> None:
         """
         Record only approved non-sensitive preference changes.
@@ -1674,7 +1736,10 @@ class ProtectionModel(QObject):
         if index is None:
             self.event_added.emit()
 
-    def simulate(self, kind: SimulationKind) -> None:
+    def simulate(
+        self,
+        kind: SimulationKind,
+    ) -> None:
         """
         Run a synthetic sensor event only in explicit developer/test
         fixture mode.
@@ -1904,7 +1969,10 @@ class ProtectionModel(QObject):
 
         self.incidents.request("defuse")
 
-    def _authentication_required(self, access: bool = False) -> bool:
+    def _authentication_required(
+        self,
+        access: bool = False,
+    ) -> bool:
         """
         Read the verified encrypted preference at each entry point.
 
@@ -1981,7 +2049,9 @@ class ProtectionModel(QObject):
         self.changed.emit()
 
     def _record_incident_transition(
-        self, incident: Incident, transition: Transition
+        self,
+        incident: Incident,
+        transition: Transition,
     ) -> None:
         """
         Publish transitions and queue storage without gating responses.
@@ -2047,7 +2117,10 @@ class ProtectionModel(QObject):
             device=incident.event.device,
         )
 
-    def _notify_incident(self, request: ResponseRequest) -> None:
+    def _notify_incident(
+        self,
+        request: ResponseRequest,
+    ) -> None:
         """
         Dispatch local execution and mail without awaiting either.
 
@@ -2155,7 +2228,10 @@ class ProtectionModel(QObject):
             ),
         }[result.status]
 
-    def record_local_response(self, result: ResponseResult) -> None:
+    def record_local_response(
+        self,
+        result: ResponseResult,
+    ) -> None:
         """
         Publish execution evidence separately from countdown expiry.
 

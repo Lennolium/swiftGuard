@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -112,7 +112,10 @@ class ResponseCoordinator(QObject):
 
         return self._pending is not None
 
-    def begin(self, incident: Incident) -> None:
+    def begin(
+        self,
+        incident: Incident,
+    ) -> None:
         """
         Accept a new incident only after committed work finishes.
 
@@ -133,7 +136,10 @@ class ResponseCoordinator(QObject):
         self._current = incident
         self._accepted = False
 
-    def submit(self, request: ResponseRequest) -> None:
+    def submit(
+        self,
+        request: ResponseRequest,
+    ) -> None:
         """
         Publish and dispatch without waiting for storage.
 
@@ -172,7 +178,12 @@ class ResponseCoordinator(QObject):
             LOGGER.error("Local response adapter failed to start")
             self._finish("failed", "adapter_error")
 
-    def _deliver(self, serial: int, status: Status, reason: Reason) -> None:
+    def _deliver(
+        self,
+        serial: int,
+        status: Status,
+        reason: Reason,
+    ) -> None:
         """
         Ignore retired callbacks before touching the native QObject.
 
@@ -190,7 +201,12 @@ class ResponseCoordinator(QObject):
             self._completed.emit(serial, status, reason)
 
     @Slot(int, str, str)
-    def _receive(self, serial: int, status: str, reason: str) -> None:
+    def _receive(
+        self,
+        serial: int,
+        status: str,
+        reason: str,
+    ) -> None:
         """
         Consume a single valid reply on the coordinator's Qt thread.
 
@@ -213,7 +229,9 @@ class ResponseCoordinator(QObject):
 
     @staticmethod
     def _reply_result(
-        request: ResponseRequest, status: str, reason: str
+        request: ResponseRequest,
+        status: str,
+        reason: str,
     ) -> tuple[Status, Reason]:
         """
         Accept exact terminal evidence for the original execution mode.
@@ -265,7 +283,11 @@ class ResponseCoordinator(QObject):
         if self._pending is not None and self._pending.live_test:
             self._finish("unknown", "uncertain")
 
-    def _finish(self, status: Status, reason: Reason) -> None:
+    def _finish(
+        self,
+        status: Status,
+        reason: Reason,
+    ) -> None:
         """
         Invalidate callbacks before cancellation and publish once.
 

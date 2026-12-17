@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -59,7 +59,11 @@ class _BluetoothObserver(NSObject):
     Forward native device notifications to the active adapter.
     """
 
-    def connected_device_(self, notification: object, device: Any) -> None:
+    def connected_device_(
+        self,
+        notification: object,
+        device: Any,
+    ) -> None:
         """
         Handle a native Bluetooth connection.
 
@@ -75,7 +79,11 @@ class _BluetoothObserver(NSObject):
         if owner is not None:
             owner._connected(self, device)
 
-    def disconnected_device_(self, notification: Any, device: Any) -> None:
+    def disconnected_device_(
+        self,
+        notification: Any,
+        device: Any,
+    ) -> None:
         """
         Handle a native Bluetooth disconnection.
 
@@ -91,7 +99,10 @@ class _BluetoothObserver(NSObject):
         if owner is not None:
             owner._disconnected(self, notification, device)
 
-    def poweredOn_(self, notification: object) -> None:
+    def poweredOn_(
+        self,
+        notification: object,
+    ) -> None:
         """
         Capture a controller power-on notification.
 
@@ -105,7 +116,10 @@ class _BluetoothObserver(NSObject):
         if owner is not None:
             owner._power(self, "power_on")
 
-    def poweredOff_(self, notification: object) -> None:
+    def poweredOff_(
+        self,
+        notification: object,
+    ) -> None:
         """
         Capture a controller power-off notification.
 
@@ -254,7 +268,11 @@ class BluetoothNotifications:
             self.stop()
             raise
 
-    def _watch(self, device: Any, observer: Any) -> str:
+    def _watch(
+        self,
+        device: Any,
+        observer: Any,
+    ) -> str:
         """
         Register for a device's disconnect notification.
 
@@ -299,7 +317,11 @@ class BluetoothNotifications:
             token.unregister()
         return address
 
-    def _connected(self, observer: Any, device: Any) -> None:
+    def _connected(
+        self,
+        observer: Any,
+        device: Any,
+    ) -> None:
         """
         Capture and subscribe to a connected device.
 
@@ -328,7 +350,9 @@ class BluetoothNotifications:
                     self._delivery.fail()
 
     def _power(
-        self, observer: Any, direction: Literal["power_on", "power_off"]
+        self,
+        observer: Any,
+        direction: Literal["power_on", "power_off"],
     ) -> None:
         """
         Queue the controller transition without querying hardware.
@@ -350,7 +374,10 @@ class BluetoothNotifications:
                 self._delivery.fail()
 
     def _disconnected(
-        self, observer: Any, notification: Any, device: Any
+        self,
+        observer: Any,
+        notification: Any,
+        device: Any,
     ) -> None:
         """
         Capture a subscribed device's disconnect.

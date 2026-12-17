@@ -8,9 +8,9 @@ platform/test_audio_volume.py: Test reversible countdown controls.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -37,7 +37,10 @@ class FakeOutput:
         self.writes: list[tuple[Control, float]] = []
         self.fail: Control | None = None
 
-    def read(self, control: Control) -> float:
+    def read(
+        self,
+        control: Control,
+    ) -> float:
         """
         Read.
 
@@ -47,7 +50,11 @@ class FakeOutput:
 
         return self.values[control]
 
-    def write(self, control: Control, value: float) -> None:
+    def write(
+        self,
+        control: Control,
+        value: float,
+    ) -> None:
         """
         Write.
 
@@ -178,7 +185,10 @@ class VolumeOverrideTests(unittest.TestCase):
 
         original_write = self.output.write
 
-        def rounded(control: Control, value: float) -> None:
+        def rounded(
+            control: Control,
+            value: float,
+        ) -> None:
             """
             Rounded.
 

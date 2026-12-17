@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 from typing import TYPE_CHECKING
@@ -96,7 +96,10 @@ class _AnimatedIndicator(QLabel):
                 return
         self.update()
 
-    def showEvent(self, event: QShowEvent) -> None:
+    def showEvent(
+        self,
+        event: QShowEvent,
+    ) -> None:
         """
         Start motion when the indicator becomes visible.
 
@@ -109,7 +112,10 @@ class _AnimatedIndicator(QLabel):
         super().showEvent(event)
         self._sync_timer()
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Stop repaints when the indicator is hidden.
 
@@ -141,7 +147,12 @@ class HelperIndicator(_AnimatedIndicator):
         self._color = QColor("#b17c13")
         self._pulse = False
 
-    def set_status(self, color: str, *, pulse: bool) -> None:
+    def set_status(
+        self,
+        color: str,
+        *,
+        pulse: bool,
+    ) -> None:
         """
         Update the dot and its optional halo.
 
@@ -168,7 +179,10 @@ class HelperIndicator(_AnimatedIndicator):
 
         return self._pulse
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Draw the halo and solid status dot.
 
@@ -246,7 +260,12 @@ class ProtectionIndicator(_AnimatedIndicator):
         self._outgoing: QPixmap | None = None
 
     def set_status(
-        self, symbol: str, color: str, *, pulse: bool, animate: bool
+        self,
+        symbol: str,
+        color: str,
+        *,
+        pulse: bool,
+        animate: bool,
     ) -> None:
         """
         Publish the icon and update its optional animation.
@@ -334,7 +353,10 @@ class ProtectionIndicator(_AnimatedIndicator):
             self._drawing = False
             self._outgoing = None
 
-    def hideEvent(self, event: QHideEvent) -> None:
+    def hideEvent(
+        self,
+        event: QHideEvent,
+    ) -> None:
         """
         Finish the reveal when the indicator is hidden.
 
@@ -348,7 +370,10 @@ class ProtectionIndicator(_AnimatedIndicator):
         self._outgoing = None
         super().hideEvent(event)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint the optional shield contour and current status icon.
 
@@ -371,7 +396,10 @@ class ProtectionIndicator(_AnimatedIndicator):
             self._paint_pulse(painter)
         self._paint_icon(painter)
 
-    def _paint_pulse(self, painter: QPainter) -> None:
+    def _paint_pulse(
+        self,
+        painter: QPainter,
+    ) -> None:
         """
         Expand only the shield outline, then leave a quiet interval.
 
@@ -400,7 +428,10 @@ class ProtectionIndicator(_AnimatedIndicator):
         painter.drawPath(_paths("shield")[0])
         painter.restore()
 
-    def _paint_icon(self, painter: QPainter) -> None:
+    def _paint_icon(
+        self,
+        painter: QPainter,
+    ) -> None:
         """
         Fade the outgoing symbol before drawing the incoming symbol.
 

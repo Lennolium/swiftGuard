@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -91,7 +91,10 @@ class _LocationManager(Protocol):
 
         ...
 
-    def setDelegate_(self, delegate: _LocationDelegate) -> None:
+    def setDelegate_(
+        self,
+        delegate: _LocationDelegate,
+    ) -> None:
         """
         Set the authorization delegate.
 
@@ -204,7 +207,8 @@ def _native_types() -> tuple[_LocationManagerClass, _LocationDelegateClass]:
 
         @objc.typedSelector(b"v@:@")
         def locationManagerDidChangeAuthorization_(
-            self, manager: _LocationManager
+            self,
+            manager: _LocationManager,
         ) -> None:
             """
             Deliver authorization changes through a retained signal.
@@ -245,7 +249,10 @@ class LocationPermission(QObject):
     finished = Signal(bool, str)
     _reply = Signal(int)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Prepare a lazy permission request without native side effects.
 
@@ -329,7 +336,10 @@ class LocationPermission(QObject):
             self.pending = False
             self.finished.emit(False, LOCATION_NATIVE)
 
-    def _report_decision(self, status: Qt.PermissionStatus) -> None:
+    def _report_decision(
+        self,
+        status: Qt.PermissionStatus,
+    ) -> None:
         """
         Report an existing OS decision without requesting access.
 
@@ -350,7 +360,10 @@ class LocationPermission(QObject):
             granted, "" if granted else self._status_error or LOCATION_DENIED
         )
 
-    def _log_status(self, value: int) -> None:
+    def _log_status(
+        self,
+        value: int,
+    ) -> None:
         """
         Record only authorization transitions, never geographic data.
 
@@ -372,7 +385,10 @@ class LocationPermission(QObject):
         }.get(value, "unknown")
         LOGGER.info("Location authorization: state=%s", state)
 
-    def _completed(self, value: int) -> None:
+    def _completed(
+        self,
+        value: int,
+    ) -> None:
         """
         Forward the native result without retaining geographic data.
 

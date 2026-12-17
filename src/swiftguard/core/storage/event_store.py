@@ -16,9 +16,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 from collections.abc import Callable
@@ -165,7 +165,10 @@ class EventStore:
             raise
 
     def _prune(
-        self, now: datetime, *, report: bool = False
+        self,
+        now: datetime,
+        *,
+        report: bool = False,
     ) -> tuple[int, ...]:
         """
         Delete expired rows and rows outside the newest 5,000 in this
@@ -220,7 +223,9 @@ class EventStore:
         return tuple(removed)
 
     def load(
-        self, search: str = "", limit: int = MAX_EVENTS
+        self,
+        search: str = "",
+        limit: int = MAX_EVENTS,
     ) -> list[tuple[int, Event]]:
         """
         Read bounded canonical history, optionally searching without UI
@@ -250,7 +255,11 @@ class EventStore:
             result = self._read(search, limit)
         return result
 
-    def _read(self, search: str, limit: int) -> list[tuple[int, Event]]:
+    def _read(
+        self,
+        search: str,
+        limit: int,
+    ) -> list[tuple[int, Event]]:
         """
         Decode the newest matches one bounded payload at a time.
 

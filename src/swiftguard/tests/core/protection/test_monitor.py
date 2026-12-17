@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import pickle
@@ -849,6 +849,70 @@ class USBMonitorTests(unittest.TestCase):
             )
         finally:
             model.close()
+
+    def test_usb_profiler_device_number_is_not_an_instance_identity(
+        self,
+    ) -> None:
+        """
+        Ignore renumbering while detecting USB identity changes.
+
+        :return: None.
+        :rtype: None
+        """
+
+        original = usb_devices(snapshot())[0]
+        renumbered = usb_devices(
+            snapshot().replace(b"0x00100000 / 1", b"0x00100000 / 7")
+        )[0]
+        without_number = usb_devices(
+            snapshot().replace(b"0x00100000 / 1", b"0x00100000")
+        )[0]
+        moved = usb_devices(
+            snapshot().replace(b"0x00100000 / 1", b"0x00200000 / 1")
+        )[0]
+        other_serial = usb_devices(snapshot(serial="serial-2"))[0]
+        self.assertEqual(original.name, renumbered.name)
+        self.assertEqual(original.name, without_number.name)
+        self.assertNotEqual(original.name, moved.name)
+        self.assertNotEqual(original.name, other_serial.name)
+        assert renumbered.identity is not None
+        self.assertEqual(
+            dict(renumbered.identity.attributes)["location"],
+            "0x00100000 / 7",
+        )
+
+        model = ProtectionModel()
+        try:
+            model.armed = False
+            model.enable_usb_observation()
+            model.apply_usb_snapshot((original,))
+            before = len(model.events)
+            model.apply_usb_snapshot((renumbered,))
+            model.apply_usb_snapshot((without_number,))
+            self.assertEqual(len(model.events), before)
+            model.apply_usb_snapshot((moved,))
+            self.assertEqual(
+                {event.title for event in model.events[before:]},
+                {"Device connected", "Device disconnected"},
+            )
+        finally:
+            model.close()
+
+    def test_usb_duplicate_port_with_different_device_numbers_is_rejected(
+        self,
+    ) -> None:
+        """
+        Reject duplicate ports with different profiler numbers.
+
+        :return: None.
+        :rtype: None
+        """
+
+        report = plistlib.loads(snapshot())
+        nodes = report[0]["_items"][0]["_items"]
+        nodes.append({**nodes[0], "location_id": "0x00100000 / 2"})
+        with self.assertRaisesRegex(ValueError, "Duplicate USB identity"):
+            usb_devices(plistlib.dumps(report))
 
     def test_usb_host_nested_device_and_incomplete_identity(self) -> None:
         """

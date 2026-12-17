@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -32,7 +32,11 @@ from pathlib import Path
 IDENTIFIER = "dev.lennolium.swiftguard.development"
 
 
-def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
+def build_bundle(
+    root: Path,
+    executable: Path,
+    prefix: Path,
+) -> Path:
     """
     Copy only the interpreter and reuse this environment's libraries.
 
@@ -77,7 +81,11 @@ def build_bundle(root: Path, executable: Path, prefix: Path) -> Path:
     return target
 
 
-def _update_metadata(contents: Path, config: Path, digest: bytes) -> bool:
+def _update_metadata(
+    contents: Path,
+    config: Path,
+    digest: bytes,
+) -> bool:
     """
     Write changed development bundle metadata before signing.
 
@@ -158,7 +166,10 @@ def _update_metadata(contents: Path, config: Path, digest: bytes) -> bool:
     return changed
 
 
-def _update_environment_links(contents: Path, prefix: Path) -> bool:
+def _update_environment_links(
+    contents: Path,
+    prefix: Path,
+) -> bool:
     """
     Point the bundle at the development environment's libraries.
 
@@ -189,7 +200,10 @@ def _update_environment_links(contents: Path, prefix: Path) -> bool:
     return changed
 
 
-def _sign_or_verify(bundle: Path, changed: bool) -> None:
+def _sign_or_verify(
+    bundle: Path,
+    changed: bool,
+) -> None:
     """
     Sign a changed development bundle or verify an unchanged one.
 
@@ -220,7 +234,9 @@ def _sign_or_verify(bundle: Path, changed: bool) -> None:
 
 
 def run_child(
-    command: list[str], root: Path, environment: dict[str, str]
+    command: list[str],
+    root: Path,
+    environment: dict[str, str],
 ) -> int:
     """
     Wait for the app's interrupt shutdown without a traceback.
@@ -235,7 +251,10 @@ def run_child(
     :rtype: int
     """
 
-    def terminal_interrupt(signum: int, frame: object) -> None:
+    def terminal_interrupt(
+        signum: int,
+        frame: object,
+    ) -> None:
         """
         Let the foreground child handle the shared terminal SIGINT.
 

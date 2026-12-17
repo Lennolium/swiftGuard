@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ctypes
@@ -60,7 +60,9 @@ class PowerNotifications:
     """
 
     def __init__(
-        self, changed: Callable[[], None], failed: Callable[[], None]
+        self,
+        changed: Callable[[], None],
+        failed: Callable[[], None],
     ) -> None:
         """
         Prepare inert callbacks and native resource state.
@@ -119,7 +121,11 @@ class PowerNotifications:
             self.stop()
             raise
 
-    def _event(self, generation: object, _context: int) -> None:
+    def _event(
+        self,
+        generation: object,
+        _context: int,
+    ) -> None:
         """
         Queue a native notification.
 

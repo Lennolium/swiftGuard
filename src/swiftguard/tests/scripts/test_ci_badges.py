@@ -7,9 +7,9 @@ scripts/test_ci_badges.py: Verify CI badge snapshot generation.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import json
@@ -64,7 +64,10 @@ class CIBadgeTests(unittest.TestCase):
         self.counts = {key: 0 for keys in SCANS.values() for key in keys}
         self.scans.write_text(json.dumps(self.counts))
 
-    def refresh(self, run_id: str = "123") -> bool:
+    def refresh(
+        self,
+        run_id: str = "123",
+    ) -> bool:
         """
         Apply a snapshot to the fixture README.
 

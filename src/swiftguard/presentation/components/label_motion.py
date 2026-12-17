@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -36,7 +36,11 @@ class FadingSnapshot(QLabel):
     Fade a decorative snapshot over immediately updated live content.
     """
 
-    def __init__(self, parent: QWidget, image: QPixmap) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        image: QPixmap,
+    ) -> None:
         """
         Start a short transition owned by the destination widget.
 
@@ -95,7 +99,10 @@ def clear_snapshot(widget: QWidget) -> None:
         snapshot.finish()
 
 
-def _set_label_color(label: QLabel, color: QColor) -> None:
+def _set_label_color(
+    label: QLabel,
+    color: QColor,
+) -> None:
     """
     Apply a text color without changing shared font metadata.
 
@@ -118,7 +125,10 @@ def _set_label_color(label: QLabel, color: QColor) -> None:
 
 
 def transition_label_color(
-    label: QLabel, color: str, *, immediate: bool = False
+    label: QLabel,
+    color: str,
+    *,
+    immediate: bool = False,
 ) -> None:
     """
     Ease only the text color without blending old and new glyphs.
@@ -165,7 +175,11 @@ class TransitionLabel(QLabel):
     Crossfade visible text while updating accessibility immediately.
     """
 
-    def paintEvent(self, event: QPaintEvent, /) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+        /,
+    ) -> None:
         """
         Elide compact lines while retaining complete semantic text.
 
@@ -198,7 +212,11 @@ class TransitionLabel(QLabel):
                 QPalette.ColorRole.WindowText,
             )
 
-    def setText(self, text: str, /) -> None:
+    def setText(
+        self,
+        text: str,
+        /,
+    ) -> None:
         """
         Replace text once; bypass fades for urgent or hidden labels.
 

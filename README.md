@@ -14,11 +14,11 @@
   <p>Physical-security monitoring for macOS</p>
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Last updated"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="Main branch CI status"></a>
-  <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Coverage-92.4%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.4 percent"></a><!-- /ci:coverage -->
-  <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
+  <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Coverage-92.4%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.4 percent"></a><!-- /ci:coverage -->
+  <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.2-brightgreen?style=flat-square" alt="Source version 1.0.2"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-15%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 15 and later"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131.5%20MiB-yellow?style=flat-square" alt="App size: 131.5 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131.6%20MiB-yellow?style=flat-square" alt="App size: 131.6 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="GPL-3.0-only license"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -79,6 +79,8 @@
 - **Customizable:** Configure biometric authentication (TouchID), hotkeys and countdown sounds.
 - **Lightweight:** Designed to consume minimal system resources for optimal performance and battery life.
 - **Discreet:** Operates in the macOS system tray, minimizing interruptions.
+
+![With protection active, swiftGuard evaluates monitored changes against your settings. A triggering change starts a countdown; if not defused, the configured response is requested.](docs/branding/readme/protection-flow-en.svg)
 
 &nbsp;
 
@@ -280,20 +282,20 @@ creates a `.pkg` installer in the `dist/` directory.
 
 ## Security and code quality
 
-<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a> <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a> <!-- ci:coverage-quality --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Coverage-92.4%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.4 percent"></a><!-- /ci:coverage-quality --> <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard?utm_source=gh&amp;utm_medium=referral&amp;utm_content=&amp;utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/bf661c0886f84827a19e198e617f2206" alt="Codacy code quality grade"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI%20checks" alt="Main branch CI checks status"></a> <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/codeql.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CodeQL" alt="Main branch CodeQL workflow status"></a> <!-- ci:coverage-quality --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Coverage-92.4%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.4 percent"></a><!-- /ci:coverage-quality --> <a href="https://app.codacy.com/gh/Lennolium/swiftGuard/dashboard?utm_source=gh&amp;utm_medium=referral&amp;utm_content=&amp;utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/bf661c0886f84827a19e198e617f2206" alt="Codacy code quality grade"></a>
 
 <!-- markdownlint-disable MD033 -->
 <!-- ci:analysis -->
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Ruff%20sec-passing-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Semgrep-passing-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Gitleaks-passing-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Pysa-passing-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/PMD%20CPD-passing-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
-<a href="https://github.com/Lennolium/swiftGuard/actions/runs/50012212766"><img src="https://img.shields.io/badge/Trivy-passing-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Ruff%20sec-passing-brightgreen?style=flat-square" alt="Ruff sec: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Semgrep-passing-brightgreen?style=flat-square" alt="Semgrep: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Gitleaks-passing-brightgreen?style=flat-square" alt="Gitleaks: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Pysa-passing-brightgreen?style=flat-square" alt="Pysa: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/PMD%20CPD-passing-brightgreen?style=flat-square" alt="PMD CPD: 0 findings"></a>
+<a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Trivy-passing-brightgreen?style=flat-square" alt="Trivy: 0 findings"></a>
 <!-- /ci:analysis -->
 <!-- markdownlint-enable MD033 -->
 
-<!-- ci:date -->Coverage and findings are snapshots from CI on 2026-12-17. Coverage combines Python statements and Rust lines, weighted on ARM.<!-- /ci:date -->
+<!-- ci:date -->Coverage and findings are snapshots from CI on 2026-12-16. Coverage combines Python statements and Rust lines, weighted on ARM.<!-- /ci:date -->
 
 The [WHITEPAPER](WHITEPAPER.md) describes the threat model and design
 limits. Release builds run isolated Python and Rust tests with coverage,

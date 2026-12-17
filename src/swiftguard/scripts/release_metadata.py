@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ast
@@ -200,7 +200,10 @@ def _allocate_metadata(
     return metadata
 
 
-def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
+def _synchronize_headers(
+    root: Path,
+    metadata: ReleaseMetadata,
+) -> None:
     """
     Validate all first-party headers before writing their replacements.
 
@@ -227,7 +230,10 @@ def _synchronize_headers(root: Path, metadata: ReleaseMetadata) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def verify_metadata_headers(root: Path, metadata: ReleaseMetadata) -> None:
+def verify_metadata_headers(
+    root: Path,
+    metadata: ReleaseMetadata,
+) -> None:
     """
     Reject source headers inconsistent with the committed release.
 

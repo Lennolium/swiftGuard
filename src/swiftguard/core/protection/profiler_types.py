@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 from PySide6.QtCore import (
@@ -34,7 +34,11 @@ class ProfilerTypes(QObject):
     selected = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, candidates: tuple[str, ...], parent: QObject) -> None:
+    def __init__(
+        self,
+        candidates: tuple[str, ...],
+        parent: QObject,
+    ) -> None:
         """
         Configure one bounded discovery process.
 
@@ -90,7 +94,10 @@ class ProfilerTypes(QObject):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
 
-    def _error(self, error: QProcess.ProcessError) -> None:
+    def _error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Report a process error while discovery is active.
 
@@ -119,7 +126,11 @@ class ProfilerTypes(QObject):
             self.process.kill()
             self.failed.emit("Profiler type discovery timed out")
 
-    def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+    def _finished(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+    ) -> None:
         """
         Select the first supported exact data type.
 

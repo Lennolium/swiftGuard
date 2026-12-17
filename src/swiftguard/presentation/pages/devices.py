@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -198,7 +198,10 @@ def build_devices(window: SwiftGuardWindow) -> None:
     box.body.addWidget(window.devices_empty)
 
 
-def refresh_devices(window: SwiftGuardWindow, *_: object) -> None:
+def refresh_devices(
+    window: SwiftGuardWindow,
+    *_: object,
+) -> None:
     """
     Apply device search and connection filters and refresh approvals.
 
@@ -343,6 +346,21 @@ def device_representatives(window: SwiftGuardWindow) -> dict[str, Device]:
     return {device.name: device for device in groups.values()}
 
 
+def connected_device_count(window: SwiftGuardWindow) -> int:
+    """
+    Count connected presentation rows independently of search filters.
+
+    :param window: Controller with authoritative observed inventory.
+    :type window: SwiftGuardWindow
+    :return: Number of connected device representatives.
+    :rtype: int
+    """
+
+    return sum(
+        device.connected for device in device_representatives(window).values()
+    )
+
+
 def restore_remembered_devices(window: SwiftGuardWindow) -> None:
     """
     Restore reconnected or protected rows after display selection.
@@ -395,7 +413,8 @@ def display_identity(device: Device) -> DeviceIdentity | str:
 
 
 def _sync_inventory_controls(
-    window: SwiftGuardWindow, devices: dict[str, Device]
+    window: SwiftGuardWindow,
+    devices: dict[str, Device],
 ) -> None:
     """
     Remove obsolete rows and offer cleanup only for eligible devices.
@@ -427,7 +446,10 @@ def _sync_inventory_controls(
 
 
 def _refresh_device_row(
-    window: SwiftGuardWindow, name: str, device: Device, query: str
+    window: SwiftGuardWindow,
+    name: str,
+    device: Device,
+    query: str,
 ) -> tuple[bool, bool]:
     """
     Create, place and filter a device row without changing its policy.
@@ -470,7 +492,9 @@ def _refresh_device_row(
 
 
 def add_device_row(
-    window: SwiftGuardWindow, name: str, device: Device
+    window: SwiftGuardWindow,
+    name: str,
+    device: Device,
 ) -> None:
     """
     Create one themed row for initial or newly observed inventory.
@@ -562,7 +586,9 @@ def add_device_row(
 
 
 def _refresh_device_controls(
-    window: SwiftGuardWindow, name: str, device: Device
+    window: SwiftGuardWindow,
+    name: str,
+    device: Device,
 ) -> None:
     """
     Refresh one row's approval and dead-man controls.
@@ -616,7 +642,10 @@ def _refresh_device_controls(
 
 
 def _refresh_approval(
-    window: SwiftGuardWindow, name: str, device: Device, dead_man: bool
+    window: SwiftGuardWindow,
+    name: str,
+    device: Device,
+    dead_man: bool,
 ) -> None:
     """
     Reflect approval without emitting a policy-change signal.
@@ -672,7 +701,10 @@ def _refresh_approval(
     control.setToolTip(control.accessibleDescription())
 
 
-def animate_width(button: QPushButton, width: int) -> None:
+def animate_width(
+    button: QPushButton,
+    width: int,
+) -> None:
     """
     Animate width without restarting unchanged refreshes.
 

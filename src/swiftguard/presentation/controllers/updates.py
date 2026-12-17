@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -21,17 +21,47 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog, QFrame, QLabel, QPlainTextEdit
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+)
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QTextCharFormat,
+    QTextCursor,
+    QTextDocument,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFrame,
+    QLabel,
+    QTextBrowser,
+)
 
 from core.config import APPLICATION_VERSION
 from core.platform.updates import Release, UpdateService
 from core.storage.preference_writer import PreferenceWriter
-from presentation.components.widgets import action, caption, vertical
+from presentation.components.controls import CheckOption
+from presentation.components.widgets import (
+    action,
+    caption,
+    clamp_rect,
+    horizontal,
+    vertical,
+)
 from presentation.i18n import QT_TRANSLATE_NOOP, bind
 from presentation.styling.styles import style, stylesheet
 from presentation.styling.themes import THEMES
+from resources import PREFIX
 
 if TYPE_CHECKING:
     from presentation.window import SwiftGuardWindow
@@ -63,13 +93,39 @@ FAILURES = {
 }
 
 
+class ReleaseNotesDocument(QTextDocument):
+    """
+    Deny all resource loading from untrusted release notes.
+    """
+
+    def loadResource(
+        self,
+        resource_type: int,
+        name: QUrl | str,
+    ) -> object:
+        """
+        Prevent release notes from loading external or local resources.
+
+        :param resource_type: Qt resource category.
+        :type resource_type: int
+        :param name: Requested resource URL.
+        :type name: QUrl | str
+        :return: None for every resource.
+        :rtype: object
+        """
+
+        return None
+
+
 class UpdateController(QObject):
     """
     Keep release checks separate from protection and helper operations.
     """
 
     def __init__(
-        self, window: SwiftGuardWindow, preferences: PreferenceWriter
+        self,
+        window: SwiftGuardWindow,
+        preferences: PreferenceWriter,
     ) -> None:
         """
         Wire controls without starting network activity.
@@ -102,6 +158,33 @@ class UpdateController(QObject):
         self.dialog: QDialog | None = None
         self.notified_versions: set[str] = set()
         window.check_updates.toggled.connect(self.automatic_changed)
+        window.check_updates.installEventFilter(self)
+
+    def eventFilter(
+        self,
+        watched: QObject,
+        event: QEvent,
+    ) -> bool:
+        """
+        Keep the notice checkbox enabled state synchronized.
+
+        :param watched: Object receiving the event.
+        :type watched: QObject
+        :param event: Qt event to inspect.
+        :type event: QEvent
+        :return: Whether the base event filter handled the event.
+        :rtype: bool
+        """
+
+        if (
+            watched is self.window.check_updates
+            and event.type() == QEvent.Type.EnabledChange
+            and self.dialog is not None
+        ):
+            option = self.dialog.findChild(CheckOption, "automaticUpdates")
+            if option is not None:
+                option.setEnabled(self.window.check_updates.isEnabled())
+        return super().eventFilter(watched, event)
 
     def start(self) -> None:
         """
@@ -114,7 +197,10 @@ class UpdateController(QObject):
         self.running = True
         self.automatic_changed(self.window.check_updates.isChecked())
 
-    def automatic_changed(self, enabled: bool) -> None:
+    def automatic_changed(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Stop future background requests when automatic checks are off.
 
@@ -145,7 +231,11 @@ class UpdateController(QObject):
         if last == 0 or now < last or now - last >= WEEK:
             self.check(manual=False)
 
-    def check(self, *, manual: bool) -> None:
+    def check(
+        self,
+        *,
+        manual: bool,
+    ) -> None:
         """
         Record an attempt before submitting a network request.
 
@@ -163,7 +253,10 @@ class UpdateController(QObject):
         LOGGER.info(f"GitHub release check requested: manual={manual}")
         self.service.check()
 
-    def checking(self, active: bool) -> None:
+    def checking(
+        self,
+        active: bool,
+    ) -> None:
         """
         Reflect network activity without changing protection controls.
 
@@ -186,9 +279,12 @@ class UpdateController(QObject):
                 ),
             )
 
-    def completed(self, release: Release | None) -> None:
+    def completed(
+        self,
+        release: Release | None,
+    ) -> None:
         """
-        Show release metadata as plain text in a nonmodal window.
+        Show release metadata in a nonmodal window.
 
         :param release: A newer release, or no newer stable release.
         :type release: Release or None
@@ -268,11 +364,22 @@ class UpdateController(QObject):
         )
         vertical(dialog, 0).addWidget(surface)
         body = vertical(surface, 24, 14)
-        body.addWidget(
-            caption(
-                QT_TRANSLATE_NOOP("swiftGuard", "Update available"), 19, True
+        header = horizontal()
+        title = caption(
+            QT_TRANSLATE_NOOP("swiftGuard", "Update available"), 19, True
+        )
+        title.setObjectName("updateTitle")
+        header.addWidget(title, 1)
+        icon = QLabel()
+        icon.setObjectName("updateAppIcon")
+        icon.setFixedSize(28, 28)
+        icon.setPixmap(
+            QIcon(f"{PREFIX}/assets/branding/app-icon.svg").pixmap(
+                QSize(28, 28), dialog.devicePixelRatioF()
             )
         )
+        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        body.addLayout(header)
         body.addWidget(
             caption(f"{APPLICATION_VERSION} → {release.version}", 15, True)
         )
@@ -287,20 +394,64 @@ class UpdateController(QObject):
                 muted=True,
             )
         )
-        notes = QPlainTextEdit()
-        notes.setReadOnly(True)
-        notes.setPlainText(release.notes)
+        notes = QTextBrowser()
+        notes.setObjectName("releaseNotes")
+        notes.setOpenLinks(False)
+        notes.setOpenExternalLinks(False)
+        document = ReleaseNotesDocument(notes)
+        notes.setDocument(document)
+        document.setMarkdown(
+            release.notes,
+            QTextDocument.MarkdownFeature.MarkdownDialectGitHub
+            | QTextDocument.MarkdownFeature.MarkdownNoHTML,
+        )
+        link_format = QTextCharFormat()
+        link_format.setForeground(QColor(theme.accent))
+        links: list[tuple[int, int]] = []
+        block = document.begin()
+        while block.isValid():
+            fragments = block.begin()
+            while not fragments.atEnd():
+                fragment = fragments.fragment()
+                if fragment.isValid() and fragment.charFormat().isAnchor():
+                    links.append((fragment.position(), fragment.length()))
+                fragments += 1
+            block = block.next()
+        for position, length in links:
+            cursor = QTextCursor(document)
+            cursor.setPosition(position)
+            cursor.setPosition(
+                position + length, QTextCursor.MoveMode.KeepAnchor
+            )
+            cursor.mergeCharFormat(link_format)
+        notes.moveCursor(QTextCursor.MoveOperation.Start)
+        notes.anchorClicked.connect(self.open_notes_link)
         notes.setFixedHeight(170)
         body.addWidget(notes)
-        body.addWidget(
-            action(
-                QT_TRANSLATE_NOOP("swiftGuard", "Open GitHub release"),
-                self.open_release,
-            )
+        link_error = caption("", 11, muted=True)
+        link_error.setObjectName("linkError")
+        link_error.hide()
+        body.addWidget(link_error)
+        automatic = CheckOption(
+            QT_TRANSLATE_NOOP("swiftGuard", "Check for updates automatically"),
+            self.window,
         )
-        body.addWidget(
-            action(QT_TRANSLATE_NOOP("swiftGuard", "Later"), dialog.accept)
+        automatic.setObjectName("automaticUpdates")
+        automatic.setChecked(self.window.check_updates.isChecked())
+        automatic.setEnabled(self.window.check_updates.isEnabled())
+        automatic.toggled.connect(self.window.check_updates.setChecked)
+        self.window.check_updates.toggled.connect(automatic.setChecked)
+        body.addWidget(automatic)
+        buttons = horizontal()
+        later = action(QT_TRANSLATE_NOOP("swiftGuard", "Later"), dialog.accept)
+        later.setObjectName("updateLater")
+        buttons.addWidget(later)
+        download = action(
+            QT_TRANSLATE_NOOP("swiftGuard", "Download"), self.open_release
         )
+        download.setObjectName("updateDownload")
+        buttons.addWidget(download)
+        body.addLayout(buttons)
         for label in dialog.findChildren(QLabel):
             label.setStyleSheet(
                 style(
@@ -313,9 +464,109 @@ class UpdateController(QObject):
                 )
             )
         dialog.show()
+        self.position_notice(dialog)
         self.window.update_notification_style()
 
-    def failed(self, reason: str) -> None:
+    def position_notice(
+        self,
+        dialog: QDialog,
+        attempts: int = 0,
+    ) -> None:
+        """
+        Anchor the notice to the tray while the main window is hidden.
+
+        :param dialog: Update notice to position.
+        :type dialog: QDialog
+        :param attempts: Number of geometry retries already attempted.
+        :type attempts: int
+        :return: None.
+        :rtype: None
+        """
+
+        if not dialog.isVisible():
+            return
+        tray = self.window.tray
+        target = tray.geometry() if tray is not None else QRect()
+        if not target.isEmpty():
+            screen = QApplication.screenAt(target.center()) or dialog.screen()
+            if screen is None:
+                LOGGER.warning("Cannot position update notice: no screen")
+                return
+            area = screen.availableGeometry()
+            position = QPoint(
+                target.center().x() - dialog.width() // 2, area.top() + 2
+            )
+            dialog.move(
+                clamp_rect(QRect(position, dialog.size()), area).topLeft()
+            )
+        elif tray is not None and attempts < 12:
+            QTimer.singleShot(
+                80, dialog, lambda: self.position_notice(dialog, attempts + 1)
+            )
+        elif tray is not None:
+            LOGGER.warning(
+                "Cannot position update notice: tray geometry unavailable"
+            )
+
+    def open_notes_link(
+        self,
+        url: QUrl,
+    ) -> None:
+        """
+        Open only HTTPS links, never local or executable URLs.
+
+        :param url: Release notes link selected by the user.
+        :type url: QUrl
+        :return: None.
+        :rtype: None
+        """
+
+        if (
+            not url.isValid()
+            or url.isRelative()
+            or url.scheme().lower() != "https"
+            or not url.host()
+            or url.userInfo()
+            or url.port() not in (-1, 443)
+        ):
+            LOGGER.warning("Blocked unsafe release notes link")
+            self.show_link_error(
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard", "Only HTTPS links can be opened."
+                )
+            )
+            return
+        if not QDesktopServices.openUrl(url):
+            LOGGER.warning("Could not open release notes link")
+            self.show_link_error(
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard", "The link could not be opened."
+                )
+            )
+
+    def show_link_error(
+        self,
+        message: str,
+    ) -> None:
+        """
+        Show link failures in the notice as well as the application log.
+
+        :param message: Translatable error message.
+        :type message: str
+        :return: None.
+        :rtype: None
+        """
+
+        if self.dialog is not None:
+            label = self.dialog.findChild(QLabel, "linkError")
+            if label is not None:
+                bind(label, "text", message)
+                label.show()
+
+    def failed(
+        self,
+        reason: str,
+    ) -> None:
         """
         Surface network failures without disrupting monitoring.
 
@@ -343,6 +594,11 @@ class UpdateController(QObject):
             QUrl(self.release.url)
         ):
             LOGGER.warning("Could not open GitHub release in browser")
+            self.show_link_error(
+                QT_TRANSLATE_NOOP(
+                    "swiftGuard", "The release page could not be opened."
+                )
+            )
             bind(
                 self.window.update_status,
                 "text",

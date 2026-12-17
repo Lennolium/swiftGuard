@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 from collections.abc import Callable
@@ -27,7 +27,10 @@ else:
     from PySide6.QtCore import QT_TRANSLATE_NOOP
 
 
-def simulate(model: ProtectionModel, kind: SimulationKind) -> None:
+def simulate(
+    model: ProtectionModel,
+    kind: SimulationKind,
+) -> None:
     """
     Simulate a sensor event and apply fixture approvals and response
     rules.

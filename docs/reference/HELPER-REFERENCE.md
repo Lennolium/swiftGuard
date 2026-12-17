@@ -196,7 +196,9 @@ About provides **Show logs**, opening the actual app log directory in
 Finder rather than Console, and **Uninstall swiftGuard**. The nonblocking
 confirmation defaults to keeping personal data; the optional checkbox removes
 the current console user's settings, history, logs, caches and three owned
-Keychain items. Other users' data, exported backups and files selected for
+Keychain items, as well as the app's preferences plist. Helper diagnostics
+written to macOS system logging are managed by macOS and are not selectively
+removed. Other users' data, exported backups and files selected for
 shredding are not touched. Uninstallation removes swiftGuard's login startup
 and system LaunchDaemon. The protected
 app, Applications link, daemon, helper, trust and persistent helper state
@@ -240,6 +242,11 @@ continues, but helper-backed actions are unavailable until connection succeeds.
 Uninstall closes the app through its normal SIGTERM cleanup before removing
 data. Per-user cleanup runs as that user, not root. The independent native tool
 survives app exit and reports completion or partial failure in a macOS dialog.
+With data removal selected, it clears the current user's macOS preferences
+domain through Core Foundation before removing its preferences file.
+If the modern Keychain API reports an owner error, cleanup retries the exact
+configuration password or signing key using the classic Keychain API.
+It never changes access controls; any remaining error aborts removal.
 Cancelled administrator approval makes no changes. Maintenance is unavailable
 in source/preview sessions and uninstalled release bundles; install a newly
 built PKG to obtain the native tool. This intentionally user-invoked macOS

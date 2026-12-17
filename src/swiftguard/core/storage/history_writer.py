@@ -12,9 +12,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import atexit
@@ -104,7 +104,11 @@ class HistoryWriter(QObject):
             target=self._run, name="swiftGuard-history", daemon=True
         )
 
-    def start(self, *, unavailable: bool = False) -> None:
+    def start(
+        self,
+        *,
+        unavailable: bool = False,
+    ) -> None:
         """
         Start only after the owner has connected error notifications.
 
@@ -121,7 +125,10 @@ class HistoryWriter(QObject):
         atexit.register(self._finish_at_exit)
         self.worker_thread.start()
 
-    def submit(self, write: HistoryWrite) -> None:
+    def submit(
+        self,
+        write: HistoryWrite,
+    ) -> None:
         """
         Queue immediately or expose a latched failure without blocking.
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import argparse
@@ -31,7 +31,9 @@ from scripts.scanner_reports import (
 
 
 def _remap_location(
-    location: JSONObject, artifacts: list[JSONObject], offset: int
+    location: JSONObject,
+    artifacts: list[JSONObject],
+    offset: int,
 ) -> str:
     """
     Validate and remap one physical artifact reference.
@@ -64,7 +66,9 @@ def _remap_location(
 
 
 def _remap_result(
-    result: JSONObject, artifacts: list[JSONObject], offset: int
+    result: JSONObject,
+    artifacts: list[JSONObject],
+    offset: int,
 ) -> tuple[JSONObject, str]:
     """
     Preserve a finding while remapping its artifact references.
@@ -118,7 +122,10 @@ def _remap_result(
     return item, uris[0]
 
 
-def _validate_metadata(name: str, runs: list[JSONObject]) -> None:
+def _validate_metadata(
+    name: str,
+    runs: list[JSONObject],
+) -> None:
     """
     Reject incompatible scanner metadata before combining runs.
 
@@ -138,7 +145,9 @@ def _validate_metadata(name: str, runs: list[JSONObject]) -> None:
 
 
 def _merge_runs(
-    name: str, runs: list[JSONObject], slug: str
+    name: str,
+    runs: list[JSONObject],
+    slug: str,
 ) -> list[JSONObject]:
     """
     Combine one scanner's runs and partition its findings.

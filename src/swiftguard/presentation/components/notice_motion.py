@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -26,7 +26,10 @@ from presentation.components.label_motion import FadingSnapshot, clear_snapshot
 from presentation.components.window_motion import motion_enabled
 
 
-def reveal_notice(label: QLabel, visible: bool) -> None:
+def reveal_notice(
+    label: QLabel,
+    visible: bool,
+) -> None:
     """
     Publish inline visibility through its optional animated wrapper.
 
@@ -50,7 +53,11 @@ class InlineReveal(QWidget):
     Animate notice space without delaying label visibility or semantics.
     """
 
-    def __init__(self, label: QLabel, layout: QVBoxLayout) -> None:
+    def __init__(
+        self,
+        label: QLabel,
+        layout: QVBoxLayout,
+    ) -> None:
         """
         Add a retained notice wrapper to its existing page layout.
 
@@ -80,7 +87,10 @@ class InlineReveal(QWidget):
         label.hide()
         self.hide()
 
-    def set_expanded(self, visible: bool) -> None:
+    def set_expanded(
+        self,
+        visible: bool,
+    ) -> None:
         """
         Expand or collapse only after the actual notice state changes.
 
@@ -137,7 +147,11 @@ class InlineReveal(QWidget):
         self.animation.setEndValue(max(0, target))
         self.animation.start()
 
-    def _needs_transition(self, visible: bool, animate: bool) -> bool:
+    def _needs_transition(
+        self,
+        visible: bool,
+        animate: bool,
+    ) -> bool:
         """
         Settle a repeated static request or retarget an expanding one.
 

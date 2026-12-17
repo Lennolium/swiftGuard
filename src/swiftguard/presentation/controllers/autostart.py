@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -46,7 +46,10 @@ class AutostartController(QObject):
 
         self.service.stop()
 
-    def __init__(self, window: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Read login state without registering or launching anything.
 
@@ -83,7 +86,10 @@ class AutostartController(QObject):
             window.autostart.setEnabled(False)
             self.failed("unsafe")
 
-    def toggle(self, enabled: bool) -> None:
+    def toggle(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Disable editing while an asynchronous registration is pending.
 
@@ -104,7 +110,10 @@ class AutostartController(QObject):
         )
         self.service.set_enabled(enabled)
 
-    def changed(self, enabled: bool) -> None:
+    def changed(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Publish confirmed state only after the backend has succeeded.
 
@@ -138,7 +147,10 @@ class AutostartController(QObject):
             ),
         )
 
-    def failed(self, reason: str) -> None:
+    def failed(
+        self,
+        reason: str,
+    ) -> None:
         """
         Restore confirmed state and show actionable failure text.
 

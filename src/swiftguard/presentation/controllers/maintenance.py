@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -25,11 +25,12 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QCheckBox, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from core.config import application_log_directory
 from core.platform import _production_identity
 from core.platform.autostart import _retire
+from presentation.components.controls import CheckOption
 from presentation.i18n import QT_TRANSLATE_NOOP, bind
 
 if TYPE_CHECKING:
@@ -82,7 +83,10 @@ class MaintenanceController(QObject):
 
     changed = Signal()
 
-    def __init__(self, window: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Prepare inert controls; never prompt or execute on construction.
 
@@ -183,7 +187,11 @@ class MaintenanceController(QObject):
             ["print", "system/dev.lennolium.swiftguardhelper"],
         )
 
-    def receive_running(self, code: int, status: QProcess.ExitStatus) -> None:
+    def receive_running(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+    ) -> None:
         """
         Distinguish a running process, a stopped job and unknown status.
 
@@ -213,7 +221,10 @@ class MaintenanceController(QObject):
             LOGGER.warning("Cannot determine helper process state")
         self.changed.emit()
 
-    def running_error(self, error: QProcess.ProcessError) -> None:
+    def running_error(
+        self,
+        error: QProcess.ProcessError,
+    ) -> None:
         """
         Keep recovery controls usable when process state is unknown.
 
@@ -285,7 +296,10 @@ class MaintenanceController(QObject):
                 )
             )
 
-    def confirm(self, operation: MaintenanceOperation) -> None:
+    def confirm(
+        self,
+        operation: MaintenanceOperation,
+    ) -> None:
         """
         Ask explicitly before native administrator authorization.
 
@@ -344,17 +358,15 @@ class MaintenanceController(QObject):
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
         )
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        checkbox: QCheckBox | None = None
+        checkbox: CheckOption | None = None
         if operation is MaintenanceOperation.UNINSTALL:
-            checkbox = QCheckBox(dialog)
-            bind(
-                checkbox,
-                "text",
+            checkbox = CheckOption(
                 QT_TRANSLATE_NOOP(
                     "swiftGuard",
                     "Also delete my settings, history, logs "
                     "and Keychain items",
                 ),
+                self.window,
             )
             checkbox.setChecked(False)
             dialog.setCheckBox(checkbox)
@@ -380,7 +392,9 @@ class MaintenanceController(QObject):
         dialog.open()
 
     def start(
-        self, operation: MaintenanceOperation, remove_data: bool
+        self,
+        operation: MaintenanceOperation,
+        remove_data: bool,
     ) -> None:
         """
         Launch only a fixed installed tool with enumerated operations.
@@ -461,7 +475,10 @@ class MaintenanceController(QObject):
         self.window.session.helper.probe()
         self.check_running()
 
-    def notice(self, message: str) -> None:
+    def notice(
+        self,
+        message: str,
+    ) -> None:
         """
         Use the app's translated, visible notification channel.
 

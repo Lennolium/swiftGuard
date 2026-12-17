@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -103,7 +103,9 @@ class FullDiskAccessDialog(QDialog):
     """
 
     def __init__(
-        self, window: SwiftGuardWindow, state: str = "initial"
+        self,
+        window: SwiftGuardWindow,
+        state: str = "initial",
     ) -> None:
         """
         Build a retained, asynchronous, themed access guidance dialog.
@@ -315,7 +317,10 @@ class FullDiskAccessDialog(QDialog):
         if not window.session.helper.check_privacy_access(self.access_checked):
             self.access_checked("unavailable")
 
-    def access_checked(self, state: str) -> None:
+    def access_checked(
+        self,
+        state: str,
+    ) -> None:
         """
         Keep failed checks blocked without overlapping work.
 
@@ -360,7 +365,10 @@ class FullDiskAccessDialog(QDialog):
         else:
             self.probe_timer.start()
 
-    def retire(self, result: int) -> None:
+    def retire(
+        self,
+        result: int,
+    ) -> None:
         """
         Stop dialog timers and ignore any in-flight helper callback.
 
@@ -403,7 +411,8 @@ class FullDiskAccessDialog(QDialog):
 
 
 def request_picker(
-    window: SwiftGuardWindow, picker: Callable[[], None]
+    window: SwiftGuardWindow,
+    picker: Callable[[], None],
 ) -> None:
     """
     Check access before showing guidance or the requested native picker.
@@ -488,7 +497,9 @@ def request_picker(
 
 
 def show_access_guidance(
-    window: SwiftGuardWindow, picker: Callable[[], None], state: str
+    window: SwiftGuardWindow,
+    picker: Callable[[], None],
+    state: str,
 ) -> None:
     """
     Show initial or failed-test guidance, never an access certificate.
@@ -541,7 +552,12 @@ class EstimateService(QObject):
     completed = Signal(int, object)
     changed = Signal()
 
-    def __init__(self, parent: QObject, *, enabled: bool = True) -> None:
+    def __init__(
+        self,
+        parent: QObject,
+        *,
+        enabled: bool = True,
+    ) -> None:
         """
         Create an inert, coalescing metadata scanner.
 
@@ -569,7 +585,10 @@ class EstimateService(QObject):
         )
         self.destroyed.connect(self.closed.set)
 
-    def select(self, paths: tuple[str, ...]) -> None:
+    def select(
+        self,
+        paths: tuple[str, ...],
+    ) -> None:
         """
         Queue a fresh scan when the selected paths change.
 
@@ -653,7 +672,9 @@ class EstimateService(QObject):
         self.changed.emit()
 
     def _receive(
-        self, generation: int, result: dict[str, Estimate | None]
+        self,
+        generation: int,
+        result: dict[str, Estimate | None],
     ) -> None:
         """
         Discard stale results and start the pending selection.
@@ -869,7 +890,10 @@ class PathList(EventList):
     Reuse smooth event scrolling and restrict internal drag to the grip.
     """
 
-    def __init__(self, window: SwiftGuardWindow) -> None:
+    def __init__(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Configure internal moves and accessible keyboard removal.
 
@@ -923,7 +947,10 @@ class PathList(EventList):
 
         return QRect(rect.right() - 49, rect.center().y() - 14, 29, 29)
 
-    def viewportEvent(self, event: QEvent) -> bool:
+    def viewportEvent(
+        self,
+        event: QEvent,
+    ) -> bool:
         """
         Use Qt's delayed tooltip event for the removal hit region.
 
@@ -981,7 +1008,10 @@ class PathList(EventList):
             return True
         return super().viewportEvent(event)
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:
+    def mousePressEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Remove on a cross click or arm a handle-only drag.
 
@@ -1005,7 +1035,10 @@ class PathList(EventList):
             self.grip_pressed = self.grip_rect(rect).contains(point)
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+    def mouseMoveEvent(
+        self,
+        event: QMouseEvent,
+    ) -> None:
         """
         Expose grip and cross cursors without changing scrolling.
 
@@ -1028,7 +1061,10 @@ class PathList(EventList):
         self.viewport().update()
         super().mouseMoveEvent(event)
 
-    def startDrag(self, actions: Qt.DropAction) -> None:
+    def startDrag(
+        self,
+        actions: Qt.DropAction,
+    ) -> None:
         """
         Begin a move only from the grip in editable configuration.
 
@@ -1091,7 +1127,10 @@ class PathList(EventList):
         else:
             refresh_shredding(self.controller)
 
-    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+    def dragEnterEvent(
+        self,
+        event: QDragEnterEvent,
+    ) -> None:
         """
         Accept only this view's active grip-initiated native move.
 
@@ -1111,7 +1150,10 @@ class PathList(EventList):
         else:
             event.ignore()
 
-    def insertion_row(self, point: QPoint) -> int:
+    def insertion_row(
+        self,
+        point: QPoint,
+    ) -> int:
         """
         Locate the nearest row boundary for a drop position.
 
@@ -1126,7 +1168,10 @@ class PathList(EventList):
                 return row
         return self.count()
 
-    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+    def dragMoveEvent(
+        self,
+        event: QDragMoveEvent,
+    ) -> None:
         """
         Retain native autoscroll while painting our own gap indicator.
 
@@ -1151,7 +1196,10 @@ class PathList(EventList):
             event.accept()
         self.viewport().update()
 
-    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
+    def dragLeaveEvent(
+        self,
+        event: QDragLeaveEvent,
+    ) -> None:
         """
         Clear the custom indicator when a native drag leaves.
 
@@ -1165,7 +1213,10 @@ class PathList(EventList):
         super().dragLeaveEvent(event)
         self.viewport().update()
 
-    def indicator_rect(self, row: int) -> QRect:
+    def indicator_rect(
+        self,
+        row: int,
+    ) -> QRect:
         """
         Center a three-pixel insertion line in the inter-row gap.
 
@@ -1189,7 +1240,10 @@ class PathList(EventList):
             return QRect()
         return QRect(12, center - 1, self.viewport().width() - 32, 3)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
+    def paintEvent(
+        self,
+        event: QPaintEvent,
+    ) -> None:
         """
         Paint a rounded insertion line after the normal path rows.
 
@@ -1209,7 +1263,10 @@ class PathList(EventList):
             painter.drawRoundedRect(rect, 1.5, 1.5)
             painter.end()
 
-    def dropEvent(self, event: QDropEvent) -> None:
+    def dropEvent(
+        self,
+        event: QDropEvent,
+    ) -> None:
         """
         Move the original native model row without insert-copy cleanup.
 
@@ -1260,7 +1317,10 @@ class PathList(EventList):
                 paths=paths,
             )
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(
+        self,
+        event: QKeyEvent,
+    ) -> None:
         """
         Remove selected entries with Delete without touching files.
 
@@ -1380,7 +1440,10 @@ def build_shredding(window: SwiftGuardWindow) -> None:
 
 
 def edit_response(
-    window: SwiftGuardWindow, *, enabled: bool, force: bool | None = None
+    window: SwiftGuardWindow,
+    *,
+    enabled: bool,
+    force: bool | None = None,
 ) -> None:
     """
     Authenticate the response switches before committing their values.
@@ -1556,7 +1619,10 @@ def save_selection(
     return True
 
 
-def remove_completed(window: SwiftGuardWindow, result: ResponseResult) -> None:
+def remove_completed(
+    window: SwiftGuardWindow,
+    result: ResponseResult,
+) -> None:
     """
     Remove confirmed targets without scanning or dropping new entries.
 
@@ -1578,7 +1644,10 @@ def remove_completed(window: SwiftGuardWindow, result: ResponseResult) -> None:
         )
 
 
-def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
+def add_paths(
+    window: SwiftGuardWindow,
+    paths: list[str],
+) -> None:
     """
     Add explicit picker results without modifying selected files.
 
@@ -1630,7 +1699,10 @@ def add_paths(window: SwiftGuardWindow, paths: list[str]) -> None:
         )
 
 
-def picker_paths_valid(window: SwiftGuardWindow, paths: list[str]) -> bool:
+def picker_paths_valid(
+    window: SwiftGuardWindow,
+    paths: list[str],
+) -> bool:
     """
     Reject malformed picker results before contacting the helper.
 
@@ -1710,7 +1782,9 @@ def permissions_received(
 
 
 def show_permission_rejections(
-    window: SwiftGuardWindow, rejected: tuple[str, ...], reason: str
+    window: SwiftGuardWindow,
+    rejected: tuple[str, ...],
+    reason: str,
 ) -> None:
     """
     Present helper rejection categories without exposing raw errors.
@@ -1841,7 +1915,10 @@ def choose_folder(window: SwiftGuardWindow) -> None:
     add_paths(window, [path] if path else [])
 
 
-def remove_path(window: SwiftGuardWindow, path: str) -> None:
+def remove_path(
+    window: SwiftGuardWindow,
+    path: str,
+) -> None:
     """
     Remove one target from configuration, never the filesystem.
 

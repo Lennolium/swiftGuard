@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -54,7 +54,12 @@ class Function:
     Provide ctypes-style signatures for an inert fixture.
     """
 
-    def __init__(self, result: int, *, timebase: bool = False) -> None:
+    def __init__(
+        self,
+        result: int,
+        *,
+        timebase: bool = False,
+    ) -> None:
         """
         Store the native return value and optional timebase mutation.
 
@@ -69,7 +74,10 @@ class Function:
         self.result = result
         self.timebase = timebase
 
-    def __call__(self, *args: TimebaseReference) -> int:
+    def __call__(
+        self,
+        *args: TimebaseReference,
+    ) -> int:
         """
         Emulate a ctypes call without accessing the operating system.
 

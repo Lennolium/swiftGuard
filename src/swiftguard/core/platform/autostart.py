@@ -14,9 +14,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -40,7 +40,9 @@ _RETIRING: set[QProcess] = set()
 
 
 def launch_command(
-    executable: Path, arguments: list[str], project: Path
+    executable: Path,
+    arguments: list[str],
+    project: Path,
 ) -> list[str]:
     """
     Derive a command without resolving virtualenv interpreter links.
@@ -105,7 +107,9 @@ def _bundle_info(bundle: Path) -> object | None:
 
 
 def _is_production_bundle(
-    bundle: Path, executable: Path, info: object | None
+    bundle: Path,
+    executable: Path,
+    info: object | None,
 ) -> bool:
     """
     Match bundle metadata and executable location to the production app.
@@ -177,7 +181,9 @@ class AutostartService(QObject):
     failed = Signal(str)
 
     def __init__(
-        self, path: Path | None = None, parent: QObject | None = None
+        self,
+        path: Path | None = None,
+        parent: QObject | None = None,
     ) -> None:
         """
         Prepare an inert backend; construction never touches the plist.
@@ -248,7 +254,10 @@ class AutostartService(QObject):
             payload["AssociatedBundleIdentifiers"] = [LABEL]
         return payload
 
-    def _directory(self, create: bool = False) -> int:
+    def _directory(
+        self,
+        create: bool = False,
+    ) -> int:
         """
         Open the parent by descriptors, rejecting symlink components.
 
@@ -283,7 +292,12 @@ class AutostartService(QObject):
             os.close(descriptor)
             raise
 
-    def _read(self, directory: int, *, legacy: bool = False) -> bytes | None:
+    def _read(
+        self,
+        directory: int,
+        *,
+        legacy: bool = False,
+    ) -> bytes | None:
         """
         Read only a private, regular, owned and recognized plist.
 
@@ -323,7 +337,12 @@ class AutostartService(QObject):
         self._validate_plist(data, legacy=legacy)
         return data
 
-    def _validate_plist(self, data: bytes, *, legacy: bool) -> None:
+    def _validate_plist(
+        self,
+        data: bytes,
+        *,
+        legacy: bool,
+    ) -> None:
         """
         Validate the owned schema and its supported launch commands.
 
@@ -346,7 +365,11 @@ class AutostartService(QObject):
         self._validate_plist_command(payload, expected, legacy=legacy)
         self._validate_plist_values(payload, expected)
 
-    def _expected_plist(self, *, legacy: bool) -> dict[str, object]:
+    def _expected_plist(
+        self,
+        *,
+        legacy: bool,
+    ) -> dict[str, object]:
         """
         Build the exact current or migration schema for comparison.
 
@@ -401,7 +424,8 @@ class AutostartService(QObject):
 
     @staticmethod
     def _validate_plist_values(
-        payload: dict[str, object], expected: dict[str, object]
+        payload: dict[str, object],
+        expected: dict[str, object],
     ) -> None:
         """
         Require exact primitive types and values for every owned key.
@@ -462,7 +486,11 @@ class AutostartService(QObject):
             os.close(directory)
 
     def _write(
-        self, directory: int, data: bytes, *, legacy: bool = False
+        self,
+        directory: int,
+        data: bytes,
+        *,
+        legacy: bool = False,
     ) -> None:
         """
         Atomically replace the file with a fresh private inode.
@@ -502,7 +530,10 @@ class AutostartService(QObject):
             except FileNotFoundError:
                 pass
 
-    def set_enabled(self, enabled: bool) -> None:
+    def set_enabled(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Save for the next login, or boot out before deleting on disable.
 
@@ -593,7 +624,10 @@ class AutostartService(QObject):
             else "io"
         )
 
-    def _fail(self, category: str) -> None:
+    def _fail(
+        self,
+        category: str,
+    ) -> None:
         """
         Preserve the opt-in and publish only a sanitized failure.
 
@@ -610,7 +644,11 @@ class AutostartService(QObject):
         self._rollback_reason = None
         self.failed.emit(category)
 
-    def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+    def _finished(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+    ) -> None:
         """
         Commit successful exits, allowing bootout's absent-job code.
 
@@ -716,7 +754,10 @@ class AutostartService(QObject):
         self._rollback_reason = None
         self.changed.emit(enabled)
 
-    def _error(self, _error: QProcess.ProcessError) -> None:
+    def _error(
+        self,
+        _error: QProcess.ProcessError,
+    ) -> None:
         """
         Discard process diagnostics and contain asynchronous failures.
 

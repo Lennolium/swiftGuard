@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import faulthandler
@@ -113,7 +113,10 @@ class DiagnosticResult(unittest.TextTestResult):
             self._native = None
         super().stopTestRun()
 
-    def startTest(self, test: unittest.TestCase) -> None:
+    def startTest(
+        self,
+        test: unittest.TestCase,
+    ) -> None:
         """
         Print the test name before arming its diagnostic watchdog.
 
@@ -129,7 +132,10 @@ class DiagnosticResult(unittest.TextTestResult):
             self._native.stdin.write((test.id() + "\n").encode("utf-8"))
         faulthandler.dump_traceback_later(60, repeat=True, file=2)
 
-    def stopTest(self, test: unittest.TestCase) -> None:
+    def stopTest(
+        self,
+        test: unittest.TestCase,
+    ) -> None:
         """
         Cancel the watchdog after test cleanup.
 

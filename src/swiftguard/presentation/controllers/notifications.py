@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -62,7 +62,8 @@ _ALARM_LABELS = {
 
 
 def _alarm_photo(
-    photo: bytes | None, result: str
+    photo: bytes | None,
+    result: str,
 ) -> tuple[bytes | None, tuple[int, int], str]:
     """
     Prepare an optional image; mail does not depend on capture.
@@ -141,7 +142,11 @@ class Notifications(QObject):
         mail.job_completed.connect(self._alarm_finished)
         camera.permission_changed.connect(self._permission_changed)
 
-    def test(self, kind: str, fields: dict[str, str]) -> None:
+    def test(
+        self,
+        kind: str,
+        fields: dict[str, str],
+    ) -> None:
         """
         Submit an explicit SMTP test without photos or helper actions.
 
@@ -198,7 +203,10 @@ class Notifications(QObject):
             logo_accent=theme.accent,
         )
 
-    def _incident_started(self, incident: Incident) -> None:
+    def _incident_started(
+        self,
+        incident: Incident,
+    ) -> None:
         """
         Capture shredding enablement and count, never target paths.
 
@@ -214,7 +222,10 @@ class Notifications(QObject):
             len(self._preferences.preferences.shred_paths),
         )
 
-    def _shred_summary(self, incident_id: str) -> tuple[bool, int]:
+    def _shred_summary(
+        self,
+        incident_id: str,
+    ) -> tuple[bool, int]:
         """
         Describe the shredding selection without exposing paths.
 
@@ -229,7 +240,10 @@ class Notifications(QObject):
             return False, 0
         return snapshot[1], snapshot[2]
 
-    def _alarm_fields(self, incident_id: str) -> dict[str, str] | None:
+    def _alarm_fields(
+        self,
+        incident_id: str,
+    ) -> dict[str, str] | None:
         """
         Validate saved settings before any camera or mail work.
 
@@ -258,7 +272,10 @@ class Notifications(QObject):
         return None
 
     def _alarm_scenario(
-        self, event: Event, incident: Incident | None, simulation: bool
+        self,
+        event: Event,
+        incident: Incident | None,
+        simulation: bool,
     ) -> str:
         """
         Match simulated live actions to their original incident.
@@ -285,7 +302,11 @@ class Notifications(QObject):
             return "live_test"
         return "simulation" if simulation else "incident"
 
-    def notify(self, event: Event, simulation: bool) -> None:
+    def notify(
+        self,
+        event: Event,
+        simulation: bool,
+    ) -> None:
         """
         Snapshot verified settings and send one expired incident.
 
@@ -335,7 +356,10 @@ class Notifications(QObject):
         }
         submitted = False
 
-        def submit_photo(photo: bytes | None, result: str) -> None:
+        def submit_photo(
+            photo: bytes | None,
+            result: str,
+        ) -> None:
             """
             Finish once after capture, respecting shutdown and failures.
 
@@ -414,7 +438,10 @@ class Notifications(QObject):
             submit_photo(None, "disabled")
 
     def _alarm_finished(
-        self, identifier: str, success: bool, result: str
+        self,
+        identifier: str,
+        success: bool,
+        result: str,
     ) -> None:
         """
         Release only the incident whose SMTP job is finished.
@@ -449,7 +476,10 @@ class Notifications(QObject):
         finally:
             self._mail.stop()
 
-    def _permission_changed(self, granted: bool) -> None:
+    def _permission_changed(
+        self,
+        granted: bool,
+    ) -> None:
         """
         Report camera consent to the settings presentation.
 
@@ -472,7 +502,12 @@ class Notifications(QObject):
         )
         self.status_changed.emit("camera", message, granted)
 
-    def _completed(self, kind: str, success: bool, result: str) -> None:
+    def _completed(
+        self,
+        kind: str,
+        success: bool,
+        result: str,
+    ) -> None:
         """
         Record sanitized outcomes without promising final delivery.
 

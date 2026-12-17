@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ast
@@ -64,7 +64,10 @@ def metadata_sources(root: Path) -> list[Path]:
     return sources
 
 
-def replace_headers(original: str, replacements: dict[str, str]) -> str:
+def replace_headers(
+    original: str,
+    replacements: dict[str, str],
+) -> str:
     """
     Replace only single-line literal metadata assignments.
 
@@ -93,7 +96,9 @@ def replace_headers(original: str, replacements: dict[str, str]) -> str:
 
 
 def verify_header(
-    node: ast.stmt, expected: dict[str, str], path: Path
+    node: ast.stmt,
+    expected: dict[str, str],
+    path: Path,
 ) -> None:
     """
     Reject a first-party metadata assignment with an unexpected value.

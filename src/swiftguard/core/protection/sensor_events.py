@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -201,7 +201,11 @@ class SensorEvents(QObject):
         self._poll.setInterval(self._fallback_ms)
         self.degraded.emit()
 
-    def _on_changed(self, generation: int, args: tuple[object, ...]) -> None:
+    def _on_changed(
+        self,
+        generation: int,
+        args: tuple[object, ...],
+    ) -> None:
         """
         Ignore callbacks from retired sources.
 
@@ -220,7 +224,10 @@ class SensorEvents(QObject):
         ):
             self._deliver(args)
 
-    def _on_failed(self, generation: int) -> None:
+    def _on_failed(
+        self,
+        generation: int,
+    ) -> None:
         """
         Switch to fast polling after a subscription failure.
 

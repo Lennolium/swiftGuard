@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import argparse
@@ -32,7 +32,10 @@ SCANS = {
 RUN_URL = "https://github.com/Lennolium/swiftGuard/actions/runs/"
 
 
-def _integer(value: object, maximum: int) -> int:
+def _integer(
+    value: object,
+    maximum: int,
+) -> int:
     """
     Validate a bounded integer without accepting booleans.
 
@@ -51,7 +54,11 @@ def _integer(value: object, maximum: int) -> int:
     return value
 
 
-def _replace(text: str, name: str, content: str) -> str:
+def _replace(
+    text: str,
+    name: str,
+    content: str,
+) -> str:
     """
     Replace exactly one marked badge section.
 
@@ -87,7 +94,10 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def validate_badge_update(original: str, updated: str) -> None:
+def validate_badge_update(
+    original: str,
+    updated: str,
+) -> None:
     """
     Reject changes outside the four generated CI badge sections.
 
@@ -104,7 +114,10 @@ def validate_badge_update(original: str, updated: str) -> None:
         raise ValueError("Badge update changed content outside CI markers")
 
 
-def _coverage(python_report: Path, rust_report: Path) -> tuple[str, str]:
+def _coverage(
+    python_report: Path,
+    rust_report: Path,
+) -> tuple[str, str]:
     """
     Calculate weighted Python and Rust coverage.
 

@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -375,7 +375,10 @@ class IntegrityAlert(QDialog):
             QThreadPool.globalInstance().start(self.sleep_task)
 
     @Slot(str)
-    def sleep_finished(self, result: str) -> None:
+    def sleep_finished(
+        self,
+        result: str,
+    ) -> None:
         """
         Show submission evidence without claiming confirmed sleep.
 
@@ -415,7 +418,10 @@ class IntegrityAlert(QDialog):
             messages.get(result, messages["unconfirmed"]),
         )
 
-    def done(self, result: int) -> None:
+    def done(
+        self,
+        result: int,
+    ) -> None:
         """
         Retain the startup loop until its bounded request finishes.
 

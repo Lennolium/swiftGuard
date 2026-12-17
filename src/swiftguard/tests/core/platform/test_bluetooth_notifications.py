@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import threading
@@ -58,7 +58,9 @@ class Device:
     """
 
     def __init__(
-        self, address: Any = "AA-BB-CC-DD-EE-FF", connected: Any = True
+        self,
+        address: Any = "AA-BB-CC-DD-EE-FF",
+        connected: Any = True,
     ) -> None:
         """
         Initialize the instance.
@@ -99,7 +101,9 @@ class Device:
         return self.connected
 
     def registerForDisconnectNotification_selector_(
-        self, observer: Any, selector: Any
+        self,
+        observer: Any,
+        selector: Any,
     ) -> Any:
         """
         Register a mocked Bluetooth notification.
@@ -124,7 +128,10 @@ class DeviceClass:
     Deviceclass.
     """
 
-    def __init__(self, connected: Any = ()) -> None:
+    def __init__(
+        self,
+        connected: Any = (),
+    ) -> None:
         """
         Initialize the instance.
 
@@ -140,7 +147,9 @@ class DeviceClass:
         self.on_register = None
 
     def registerForConnectNotifications_selector_(
-        self, observer: Any, selector: Any
+        self,
+        observer: Any,
+        selector: Any,
     ) -> Any:
         """
         Register a mocked Bluetooth notification.
@@ -306,7 +315,10 @@ class BluetoothNotificationTests(unittest.TestCase):
         """
 
         def register(
-            observer: Any, selector: bytes, name: str, obj: Any
+            observer: Any,
+            selector: bytes,
+            name: str,
+            obj: Any,
         ) -> None:
             """
             Register and deliver a synthetic notification.
@@ -377,7 +389,10 @@ class BluetoothNotificationTests(unittest.TestCase):
         """
 
         def register(
-            observer: Any, selector: bytes, name: str, obj: Any
+            observer: Any,
+            selector: bytes,
+            name: str,
+            obj: Any,
         ) -> None:
             """
             Fail after installing the second synthetic registration.
@@ -617,7 +632,10 @@ class BluetoothNotificationTests(unittest.TestCase):
         self.adapter.start()
         entered, release = threading.Event(), threading.Event()
 
-        def registering(observer: Any, device: Any) -> None:
+        def registering(
+            observer: Any,
+            device: Any,
+        ) -> None:
             """
             Pause a mocked native registration.
 

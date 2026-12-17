@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import os
@@ -24,7 +24,10 @@ from scripts.release_metadata import VERSION_PATTERN, ReleaseMetadata
 
 
 def update_readme(
-    readme: Path, bundle: Path, metadata: ReleaseMetadata, architecture: str
+    readme: Path,
+    bundle: Path,
+    metadata: ReleaseMetadata,
+    architecture: str,
 ) -> None:
     """
     Update version and app size after a verified release build.
@@ -111,7 +114,10 @@ def _bundle_size(bundle: Path) -> int:
     )
 
 
-def _replace_readme(readme: Path, updated: str) -> None:
+def _replace_readme(
+    readme: Path,
+    updated: str,
+) -> None:
     """
     Atomically publish updated badges while preserving README modes.
 

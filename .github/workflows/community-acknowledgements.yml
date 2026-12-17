@@ -1,0 +1,100 @@
+name: Prepare community acknowledgements
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  discussions: read
+
+concurrency:
+  group: swiftguard-community-acknowledgements
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+          allow-prereleases: true
+      - name: Collect community members
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python src/swiftguard/scripts/community_acknowledgements.py \
+            --repository "$GITHUB_REPOSITORY" --file ACKNOWLEDGEMENTS.md
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet -- ACKNOWLEDGEMENTS.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install resource compiler
+        if: steps.changes.outputs.changed == 'true'
+        run: python -m pip install PySide6==6.12.1
+      - name: Regenerate embedded acknowledgements
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: src/swiftguard
+        run: python -m scripts.build_resources
+      - name: Create review pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BADGE_UPDATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::BADGE_UPDATE_TOKEN is required to create a pull request."
+            exit 1
+          fi
+          if [ -n "$(gh pr list --state open --limit 1000 --json headRefName --jq '.[] | select(.headRefName | startswith("automation/community-acknowledgements-")) | .headRefName')" ]; then
+            echo "::error::A community acknowledgements pull request is already open."
+            exit 1
+          fi
+          git fetch origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "::error::Main changed while the acknowledgements were prepared; rerun the workflow."
+            exit 1
+          fi
+          python - <<'PY'
+          import subprocess
+
+          expected = {
+              "ACKNOWLEDGEMENTS.md",
+              "src/swiftguard/resources/resources_rc.py",
+              "src/swiftguard/resources/translations/swiftguard_de.qm",
+              "src/swiftguard/resources/translations/swiftguard_en.qm",
+          }
+          changes = subprocess.check_output(
+              ["git", "diff", "--name-only", "-z", "HEAD", "--"]
+          ).decode().split("\0")
+          if set(filter(None, changes)) - expected:
+              raise ValueError("Unexpected files changed")
+          PY
+          branch="automation/community-acknowledgements-$GITHUB_RUN_ID"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ACKNOWLEDGEMENTS.md src/swiftguard/resources/resources_rc.py \
+            src/swiftguard/resources/translations/swiftguard_de.qm \
+            src/swiftguard/resources/translations/swiftguard_en.qm
+          git diff --cached --check
+          git commit -m "Update community acknowledgements"
+          git -c credential.helper= \
+            -c 'credential.helper=!gh auth git-credential' push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Update community acknowledgements" \
+            --body "Adds GitHub contributors and participants while preserving existing acknowledgements. Please review before merging and starting the release workflow."

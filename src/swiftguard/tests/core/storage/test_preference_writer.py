@@ -12,9 +12,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import tempfile
@@ -53,7 +53,11 @@ class MemoryPasswords:
         self.values: dict[tuple[str, str], str] = {}
         self.writes: list[tuple[str, str]] = []
 
-    def get_password(self, service: str, username: str) -> str | None:
+    def get_password(
+        self,
+        service: str,
+        username: str,
+    ) -> str | None:
         """
         Retrieve a fixture credential without OS access.
 
@@ -67,7 +71,12 @@ class MemoryPasswords:
 
         return self.values.get((service, username))
 
-    def set_password(self, service: str, username: str, password: str) -> None:
+    def set_password(
+        self,
+        service: str,
+        username: str,
+        password: str,
+    ) -> None:
         """
         Record a fixture credential write without OS access.
 
@@ -125,7 +134,10 @@ class PreferenceWriterTests(unittest.TestCase):
         self.writer = PreferenceWriter(self.store)
         self.addCleanup(self.writer.close, False)
 
-    def wait_for(self, condition: Callable[[], bool]) -> None:
+    def wait_for(
+        self,
+        condition: Callable[[], bool],
+    ) -> None:
         """
         Process Qt events until the condition is true.
 

@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import json
@@ -107,7 +107,10 @@ class EventStoreTests(unittest.TestCase):
         shutil.rmtree(self.directory)
 
     def model(
-        self, persistent: bool = True, *, seed_demo: bool = False
+        self,
+        persistent: bool = True,
+        *,
+        seed_demo: bool = False,
     ) -> ProtectionModel:
         """
         Create a tracked model with grouped settings and optional
@@ -133,7 +136,10 @@ class EventStoreTests(unittest.TestCase):
         self.models.append(model)
         return model
 
-    def flush(self, model: ProtectionModel) -> None:
+    def flush(
+        self,
+        model: ProtectionModel,
+    ) -> None:
         """
         Await test durability without adding waits to runtime code.
 
@@ -146,7 +152,10 @@ class EventStoreTests(unittest.TestCase):
         self.assertTrue(model.history_writer.idle.wait(10))
         self.app.processEvents()
 
-    def store(self, path: Path | None = None) -> EventStore:
+    def store(
+        self,
+        path: Path | None = None,
+    ) -> EventStore:
         """
         Create a tracked repository connection.
 
@@ -161,7 +170,10 @@ class EventStoreTests(unittest.TestCase):
         self.stores.append(store)
         return store
 
-    def event(self, title: str = "Canonical alarm") -> Event:
+    def event(
+        self,
+        title: str = "Canonical alarm",
+    ) -> Event:
         """
         Build a fully populated immutable event snapshot.
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import asyncio
@@ -86,7 +86,11 @@ class FixtureClient(HelperClient):
         self.permission_reply: tuple[str, str] | None = None
         self.permission_forces: list[bool] = []
 
-    async def connect(self, *, health_only: bool = False) -> HelperResponse:
+    async def connect(
+        self,
+        *,
+        health_only: bool = False,
+    ) -> HelperResponse:
         """
         Record authentication without reading sockets or Keychain.
 
@@ -110,7 +114,10 @@ class FixtureClient(HelperClient):
 
         self.closed = True
 
-    def reply(self, command: str) -> HelperResponse:
+    def reply(
+        self,
+        command: str,
+    ) -> HelperResponse:
         """
         Build explicit completed, submitted or capability evidence.
 
@@ -368,7 +375,9 @@ class HealthConnectionTests(unittest.IsolatedAsyncioTestCase):
         ):
 
             async def delayed_connect(
-                client: FixtureClient, *, health_only: bool = False
+                client: FixtureClient,
+                *,
+                health_only: bool = False,
             ) -> HelperResponse:
                 """
                 Advance the clock during connection setup.
@@ -610,7 +619,11 @@ class HelperTests(unittest.TestCase):
         )
         self.results: list[tuple[Status, Reason]] = []
 
-    def finished(self, status: Status, reason: Reason) -> None:
+    def finished(
+        self,
+        status: Status,
+        reason: Reason,
+    ) -> None:
         """
         Capture a delivered response.
 
@@ -775,7 +788,10 @@ class HelperTests(unittest.TestCase):
         entered = ThreadEvent()
         stopped: list[ThreadEvent] = []
 
-        async def stress(*args: object, **kwargs: object) -> StressReport:
+        async def stress(
+            *args: object,
+            **kwargs: object,
+        ) -> StressReport:
             """
             Wait for cancellation like a long self-test run.
 
@@ -1074,7 +1090,10 @@ class HelperTests(unittest.TestCase):
         original = self.client.reply
         for state in ("accessible", "denied", "unavailable", "bad"):
 
-            def reply(command: str, access: str = state) -> HelperResponse:
+            def reply(
+                command: str,
+                access: str = state,
+            ) -> HelperResponse:
                 """
                 Supply fixed access evidence without filesystem work.
 

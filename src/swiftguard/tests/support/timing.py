@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -25,7 +25,10 @@ class Clock:
     Supply controllable monotonic seconds for lifecycle tests.
     """
 
-    def __init__(self, now: float = 0.0) -> None:
+    def __init__(
+        self,
+        now: float = 0.0,
+    ) -> None:
         """
         Capture an initial timestamp without altering wall time.
 
@@ -49,7 +52,8 @@ class Clock:
 
 
 def advance_countdown(
-    owner: ProtectionModel | IncidentLifecycle, seconds: float = 1.0
+    owner: ProtectionModel | IncidentLifecycle,
+    seconds: float = 1.0,
 ) -> None:
     """
     Advance the lifecycle clock seam and deliver a delayed timer wakeup.

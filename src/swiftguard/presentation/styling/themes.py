@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -194,7 +194,10 @@ ALARM_GLOW = "#e2703f"
 TONE_GLOWS = {"alarm": ALARM_GLOW, "critical": "#dc4f4f"}
 
 
-def tone_accent(theme: Theme, tone: str) -> str:
+def tone_accent(
+    theme: Theme,
+    tone: str,
+) -> str:
     """
     Choose the readable incident color for wordmark accents.
 
@@ -224,7 +227,11 @@ def normalize_appearance(mode: str) -> str:
     return "classic" if mode in ("classic_light", "classic_dark") else mode
 
 
-def resolve_theme(mode: str, *, dark: bool) -> str:
+def resolve_theme(
+    mode: str,
+    *,
+    dark: bool,
+) -> str:
     """
     Resolve an adaptive appearance without changing fixed palettes.
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -36,7 +36,8 @@ class _WiFiDelegate(NSObject):
     """
 
     def powerStateDidChangeForWiFiInterfaceWithName_(
-        self, name: object
+        self,
+        name: object,
     ) -> None:
         """
         Handle a native Wi-Fi change callback.
@@ -49,7 +50,10 @@ class _WiFiDelegate(NSObject):
 
         self._notify(False)
 
-    def ssidDidChangeForWiFiInterfaceWithName_(self, name: object) -> None:
+    def ssidDidChangeForWiFiInterfaceWithName_(
+        self,
+        name: object,
+    ) -> None:
         """
         Handle a native Wi-Fi change callback.
 
@@ -61,7 +65,10 @@ class _WiFiDelegate(NSObject):
 
         self._notify(False)
 
-    def bssidDidChangeForWiFiInterfaceWithName_(self, name: object) -> None:
+    def bssidDidChangeForWiFiInterfaceWithName_(
+        self,
+        name: object,
+    ) -> None:
         """
         Handle a native Wi-Fi change callback.
 
@@ -73,7 +80,10 @@ class _WiFiDelegate(NSObject):
 
         self._notify(False)
 
-    def linkDidChangeForWiFiInterfaceWithName_(self, name: object) -> None:
+    def linkDidChangeForWiFiInterfaceWithName_(
+        self,
+        name: object,
+    ) -> None:
         """
         Handle a native Wi-Fi change callback.
 
@@ -85,7 +95,10 @@ class _WiFiDelegate(NSObject):
 
         self._notify(False)
 
-    def modeDidChangeForWiFiInterfaceWithName_(self, name: object) -> None:
+    def modeDidChangeForWiFiInterfaceWithName_(
+        self,
+        name: object,
+    ) -> None:
         """
         Handle a native Wi-Fi change callback.
 
@@ -118,7 +131,10 @@ class _WiFiDelegate(NSObject):
         self._notify(True)
 
     @objc.python_method
-    def _notify(self, failed: bool) -> None:
+    def _notify(
+        self,
+        failed: bool,
+    ) -> None:
         """
         Forward a delegate notification to its owner.
 
@@ -171,7 +187,9 @@ class WiFiNotifications:
     """
 
     def __init__(
-        self, changed: Callable[[], None], failed: Callable[[], None]
+        self,
+        changed: Callable[[], None],
+        failed: Callable[[], None],
     ) -> None:
         """
         Prepare inert callbacks and registration state.
@@ -222,7 +240,11 @@ class WiFiNotifications:
             self.stop()
             raise
 
-    def _event(self, delegate: Any, failed: bool) -> None:
+    def _event(
+        self,
+        delegate: Any,
+        failed: bool,
+    ) -> None:
         """
         Queue a native notification.
 

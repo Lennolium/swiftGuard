@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -49,7 +49,10 @@ def template(name: str) -> Template:
     return Template(read_text(f"{STYLES}/{name}.qss"))
 
 
-def style(name: str, **values: str | float) -> str:
+def style(
+    name: str,
+    **values: str | float,
+) -> str:
     """
     Substitute supplied values into a named stylesheet template.
 
@@ -65,7 +68,10 @@ def style(name: str, **values: str | float) -> str:
     return template(name).substitute(values)
 
 
-def stylesheet(theme: Theme, name: str | None = None) -> str:
+def stylesheet(
+    theme: Theme,
+    name: str | None = None,
+) -> str:
     """
     Build the application stylesheet from a theme's colors and dark-mode
     flag.

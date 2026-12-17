@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import math
@@ -112,7 +112,11 @@ class StressReport:
             and self.completed == self.rounds
         )
 
-    def fail(self, phase: str, category: str) -> None:
+    def fail(
+        self,
+        phase: str,
+        category: str,
+    ) -> None:
         """
         Count one failure without retaining paths or helper data.
 
@@ -139,7 +143,11 @@ class StressReport:
             f"{key}×{count}" for key, count in sorted(self.failures.items())
         )
 
-    def percentile(self, phase: str, fraction: float) -> float | None:
+    def percentile(
+        self,
+        phase: str,
+        fraction: float,
+    ) -> float | None:
         """
         Use nearest-rank percentiles for small samples.
 
@@ -191,7 +199,10 @@ class _RoundFailed(Exception):
     """
 
 
-def create_workspace(parent: Path, prefix: str) -> Path:
+def create_workspace(
+    parent: Path,
+    prefix: str,
+) -> Path:
     """
     Create a fresh private directory that only this run uses.
 
@@ -229,7 +240,11 @@ def remove_workspace(path: Path) -> int:
     return leftovers
 
 
-def _canary(workspace: Path, index: int, rng: Random) -> str:
+def _canary(
+    workspace: Path,
+    index: int,
+    rng: Random,
+) -> str:
     """
     Write one exclusive random file for the helper to delete.
 
@@ -254,7 +269,10 @@ def _canary(workspace: Path, index: int, rng: Random) -> str:
     return str(path)
 
 
-def _status(response: HelperResponse, simulation: bool) -> tuple[bool, bool]:
+def _status(
+    response: HelperResponse,
+    simulation: bool,
+) -> tuple[bool, bool]:
     """
     Validate readiness and decide whether canary work is safe.
 
@@ -289,7 +307,9 @@ def _status(response: HelperResponse, simulation: bool) -> tuple[bool, bool]:
 
 
 async def _timed(
-    report: StressReport, phase: str, operation: Awaitable[T]
+    report: StressReport,
+    phase: str,
+    operation: Awaitable[T],
 ) -> T:
     """
     Record successful latency and count failures by category.
@@ -337,7 +357,8 @@ async def _settled(operations: list[Awaitable[object]]) -> list[object]:
 
 
 async def _refused(
-    factory: Callable[[], HelperClient], report: StressReport
+    factory: Callable[[], HelperClient],
+    report: StressReport,
 ) -> None:
     """
     Require the helper to close a client beyond its socket limit.
@@ -407,7 +428,8 @@ async def _burst(
 
 
 async def _response_readiness(
-    factory: Callable[[], HelperClient], simulation: bool
+    factory: Callable[[], HelperClient],
+    simulation: bool,
 ) -> None:
     """
     Verify action-style connection and status without taking action.
@@ -580,7 +602,10 @@ async def _round(
         client.close()
 
 
-async def _pause(seconds: float, cancelled: Event) -> None:
+async def _pause(
+    seconds: float,
+    cancelled: Event,
+) -> None:
     """
     Wait between rounds while reacting to cancellation quickly.
 
@@ -602,7 +627,10 @@ async def _pause(seconds: float, cancelled: Event) -> None:
         await asyncio.sleep(min(remaining, 0.05))
 
 
-async def _interruptible(operation: Awaitable[None], cancelled: Event) -> bool:
+async def _interruptible(
+    operation: Awaitable[None],
+    cancelled: Event,
+) -> bool:
     """
     Close an in-flight round's sockets as soon as a stop is requested.
 

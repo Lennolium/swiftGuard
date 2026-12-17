@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import hashlib
@@ -84,7 +84,9 @@ class VerificationTask(QRunnable):
     """
 
     def __init__(
-        self, state: ConfigurationState, signals: VerificationSignals
+        self,
+        state: ConfigurationState,
+        signals: VerificationSignals,
     ) -> None:
         """
         Capture expected state and the retained result bridge.
@@ -127,7 +129,11 @@ class ConfigurationIntegrityMonitor(QObject):
 
     failed = Signal()
 
-    def __init__(self, store: ConfigurationStore, parent: QObject) -> None:
+    def __init__(
+        self,
+        store: ConfigurationStore,
+        parent: QObject,
+    ) -> None:
         """
         Schedule serial verification without polling the Keychain.
 
@@ -176,7 +182,10 @@ class ConfigurationIntegrityMonitor(QObject):
         self.pool.start(VerificationTask(self.state(), self.signals))
 
     def completed(
-        self, state: ConfigurationState, valid: bool, reason: str = "unknown"
+        self,
+        state: ConfigurationState,
+        valid: bool,
+        reason: str = "unknown",
     ) -> None:
         """
         Ignore superseded results after an authorized settings commit.

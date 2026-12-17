@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -220,7 +220,10 @@ class ProtectionSession(QObject):
 
         self.helper.probe(background=True)
 
-    def sound_preference_changed(self, enabled: bool) -> None:
+    def sound_preference_changed(
+        self,
+        enabled: bool,
+    ) -> None:
         """
         Stop audio immediately on opt-out without restarting an alarm.
 
@@ -233,7 +236,10 @@ class ProtectionSession(QObject):
         if not enabled:
             self.countdown_audio.stop()
 
-    def close(self, save_preferences: bool = True) -> None:
+    def close(
+        self,
+        save_preferences: bool = True,
+    ) -> None:
         """
         Commit or discard edits, then retire all work before the model.
 
@@ -271,7 +277,10 @@ class ProtectionSession(QObject):
         if failures:
             raise ExceptionGroup("Protection session cleanup failed", failures)
 
-    def _begin_response(self, incident: Incident) -> None:
+    def _begin_response(
+        self,
+        incident: Incident,
+    ) -> None:
         """
         Capture verified selections before later countdown edits.
 
@@ -294,7 +303,10 @@ class ProtectionSession(QObject):
         )
         self.responses.begin(incident)
 
-    def _submit_response(self, request: ResponseRequest) -> None:
+    def _submit_response(
+        self,
+        request: ResponseRequest,
+    ) -> None:
         """
         Attach only the matching incident's immutable file selection.
 
@@ -321,7 +333,10 @@ class ProtectionSession(QObject):
             )
         )
 
-    def set_developer_helper_armed(self, armed: bool) -> None:
+    def set_developer_helper_armed(
+        self,
+        armed: bool,
+    ) -> None:
         """
         Gate real developer actions without persisting session consent.
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ctypes
@@ -253,7 +253,10 @@ class USBNotifications:
             )
         )
 
-    def _identity(self, entry: int) -> USBRegistryIdentity | None:
+    def _identity(
+        self,
+        entry: int,
+    ) -> USBRegistryIdentity | None:
         """
         Capture bounded registry metadata for later reconciliation.
 
@@ -305,7 +308,11 @@ class USBNotifications:
             return None
         return USBRegistryIdentity(vendor, product, location, serial.strip())
 
-    def _drain(self, iterator: int, connected: bool) -> None:
+    def _drain(
+        self,
+        iterator: int,
+        connected: bool,
+    ) -> None:
         """
         Consume every object, rearming the native notification.
 
@@ -345,7 +352,11 @@ class USBNotifications:
             finally:
                 self._io.IOObjectRelease(entry)
 
-    def _dispatch(self, iterator: int, connected: bool) -> None:
+    def _dispatch(
+        self,
+        iterator: int,
+        connected: bool,
+    ) -> None:
         """
         Prevent Python exceptions escaping a native callback.
 
@@ -363,7 +374,11 @@ class USBNotifications:
             LOGGER.error("USB notification failed: %s", type(error).__name__)
             self._failed()
 
-    def _arrived(self, _context: int, iterator: int) -> None:
+    def _arrived(
+        self,
+        _context: int,
+        iterator: int,
+    ) -> None:
         """
         Drain connected-device notifications.
 
@@ -377,7 +392,11 @@ class USBNotifications:
 
         self._dispatch(iterator, True)
 
-    def _removed(self, _context: int, iterator: int) -> None:
+    def _removed(
+        self,
+        _context: int,
+        iterator: int,
+    ) -> None:
         """
         Drain disconnected-device notifications.
 

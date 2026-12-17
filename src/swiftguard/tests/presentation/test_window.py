@@ -14,12 +14,13 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
+import ast
 import hashlib
 import os
 import plistlib
@@ -47,6 +48,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
     QTimer,
+    QUrl,
 )
 from PySide6.QtGui import (
     QAccessible,
@@ -102,6 +104,78 @@ from ui import (
     interface_text,
     tray_template,
 )
+
+
+def assert_parameter_layout(
+    case: unittest.TestCase,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    location: str,
+) -> None:
+    """
+    Require a separate line for each of multiple parameters.
+
+    :param case: Test case used to report the violation.
+    :type case: unittest.TestCase
+    :param node: Function definition to inspect.
+    :type node: ast.FunctionDef | ast.AsyncFunctionDef
+    :param location: File and definition for diagnostics.
+    :type location: str
+    :return: None.
+    :rtype: None
+    """
+
+    arguments = [
+        *node.args.posonlyargs,
+        *node.args.args,
+        *node.args.kwonlyargs,
+        *[arg for arg in (node.args.vararg, node.args.kwarg) if arg],
+    ]
+    if len(arguments) > 1:
+        lines = [argument.lineno for argument in arguments]
+        case.assertGreater(min(lines), node.lineno, location)
+        case.assertEqual(len(lines), len(set(lines)), location)
+
+
+class ParameterLayoutTests(unittest.TestCase):
+    """
+    Verify the maintained Python signature convention.
+    """
+
+    def test_multiple_parameters_require_separate_lines(self) -> None:
+        """
+        Include receivers, positional-only and variadic parameters.
+
+        :return: None.
+        :rtype: None
+        """
+
+        valid = (
+            "def f(self): pass",
+            "def f(\n self,\n x,\n /,\n *args,\n y,\n **kwargs,\n): pass",
+        )
+        invalid = (
+            "def f(self, x): pass",
+            "def f(self,\n x,\n): pass",
+            "def f(\n self, x,\n): pass",
+            "async def f(\n x, /, y,\n): pass",
+        )
+        for source in valid:
+            with self.subTest(source=source):
+                node = ast.parse(source).body[0]
+                assert isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                assert_parameter_layout(self, node, source)
+        for source in invalid:
+            with (
+                self.subTest(source=source),
+                self.assertRaises(AssertionError),
+            ):
+                node = ast.parse(source).body[0]
+                assert isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                assert_parameter_layout(self, node, source)
 
 
 def approve_picker_paths(
@@ -891,7 +965,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 control.cursor().shape(), Qt.CursorShape.ArrowCursor
             )
         connected = sum(
-            device.connected for device in s.model.devices.values()
+            device.connected for device in device_representatives(s).values()
         )
         self.assertEqual(s.open_buttons["sensors"].locked_hint, "Locked")
         self.assertEqual(s.open_buttons["responses"].locked_hint, "Locked")
@@ -1331,6 +1405,92 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 self.assertEqual(vertical.sizeHint().width(), 6)
                 horizontal.setValue(horizontal.maximum())
                 self.assertEqual(horizontal.value(), horizontal.maximum())
+                self.assertIn(
+                    "QTextBrowser#acknowledgementsText::corner",
+                    s.boxes["acknowledgements"].styleSheet(),
+                )
+
+    def test_acknowledgements_links_and_license_navigation(self) -> None:
+        """
+        Open approved links and the license, rejecting unsafe URLs.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("acknowledgements")
+        browser = s.acknowledgements_text
+        browser.scrollToAnchor("")
+        cursor = browser.document().find("@aleksandr-vin")
+        self.assertFalse(cursor.isNull())
+        cursor.setPosition(cursor.selectionStart() + 2)
+        position = browser.cursorRect(cursor).center()
+        with patch(
+            "presentation.pages.main.QDesktopServices.openUrl",
+            return_value=True,
+        ) as opened:
+            QTest.mouseClick(
+                browser.viewport(), Qt.MouseButton.LeftButton, pos=position
+            )
+            self.assertEqual(
+                opened.call_args.args[0].toString(),
+                "https://github.com/aleksandr-vin",
+            )
+            opened.reset_mock()
+            for url in (
+                "file:///etc/passwd",
+                "javascript:alert(1)",
+                "https://user@example.com/",
+                "https://example.com:444/",
+                "../LICENSE",
+            ):
+                browser.anchorClicked.emit(QUrl(url))
+            opened.assert_not_called()
+            self.assertIn("Could not open", s.notification_text)
+            browser.anchorClicked.emit(QUrl("LICENSE"))
+            self.assertTrue(s.boxes["license"].isVisible())
+            opened.assert_not_called()
+        with patch(
+            "presentation.pages.main.QDesktopServices.openUrl",
+            return_value=False,
+        ):
+            browser.anchorClicked.emit(QUrl("https://example.com/"))
+            self.assertIn("Could not open", s.notification_text)
+
+    def test_licenses_button_resets_after_navigation_and_hiding(self) -> None:
+        """
+        Clear the license button state after navigation and hiding.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        s.reveal_box("about")
+        button = s.boxes["about"].findChild(
+            QPushButton, "aboutAcknowledgements"
+        )
+        assert button is not None
+        button.setFocus()
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.assertFalse(button.hasFocus())
+        s.boxes["acknowledgements"].close()
+        s.reveal_box("about")
+        button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+        with patch(
+            "presentation.window.QCursor.pos",
+            return_value=button.mapToGlobal(QPoint(-100, -100)),
+        ):
+            s.sync_open_buttons()
+        self.assertFalse(button.underMouse())
+        self.assertFalse(button.isDown())
+        s.hide()
+        s.show()
+        s.reveal_box("about")
+        QTest.qWait(250)
+        self.assertFalse(button.isDown())
+        self.assertFalse(button.property("feedback"))
 
     def test_about_license_link_opens_bundled_full_text(self) -> None:
         """
@@ -1789,11 +1949,22 @@ class SwiftGuardWindowTests(unittest.TestCase):
         for value in (
             "Kingston",
             "DataTraveler",
-            "0x0951",
-            "0x1666",
+            "VID: 0951",
+            "PID: 1666",
             "ABC123",
         ):
             self.assertIn(value, details)
+        self.assertNotIn("0x0951", details)
+        self.assertNotIn("0x1666", details)
+        self.assertIn(
+            "VID: 0951 · PID: 1666 · S/N: 0xABC123",
+            s.event_details(
+                replace(
+                    event,
+                    device="Drive · 0X0951:1666:0xABC123:0x00100000 / 1",
+                )
+            ),
+        )
         store = EventStore(enforce_age=False)
         try:
             store.save(event, None)
@@ -1849,8 +2020,8 @@ class SwiftGuardWindowTests(unittest.TestCase):
             for value in (
                 "Kingston",
                 "DataTraveler",
-                "0x0951",
-                "0x1666",
+                "VID: 0951",
+                "PID: 1666",
                 "ABC123",
             ):
                 self.assertIn(value, details)
@@ -4855,7 +5026,10 @@ class SwiftGuardWindowTests(unittest.TestCase):
                 for part, weight in zip(linear, (0.2126, 0.7152, 0.0722))
             )
 
-        def contrast(first: str, second: str) -> float:
+        def contrast(
+            first: str,
+            second: str,
+        ) -> float:
             """
             Calculate the WCAG contrast ratio between two sRGB colors.
 
@@ -4973,6 +5147,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                         if isinstance(
                             node, (ast.FunctionDef, ast.AsyncFunctionDef)
                         ):
+                            assert_parameter_layout(self, node, location)
                             self.assertIn(":return:", docstring, location)
                             self.assertIn(":rtype:", docstring, location)
                             arguments = [
@@ -5087,6 +5262,7 @@ class SwiftGuardWindowTests(unittest.TestCase):
                         if isinstance(
                             node, (ast.FunctionDef, ast.AsyncFunctionDef)
                         ):
+                            assert_parameter_layout(self, node, location)
                             self.assertIsNotNone(node.returns, location)
                             self.assertIn(":return:", docstring, location)
                             self.assertIn(":rtype:", docstring, location)
@@ -5562,6 +5738,81 @@ with tempfile.TemporaryDirectory() as directory:
         s.refresh_devices()
         self.assertIn(untrusted.name, s.device_rows)
 
+    def test_device_tile_counts_connected_display_groups(self) -> None:
+        """
+        Count grouped connected devices consistently across the UI.
+
+        :return: None.
+        :rtype: None
+        """
+
+        from core.protection.model import Device, DeviceIdentity
+        from presentation.views.status import _render_navigation_lock
+
+        s = self.controller
+
+        def usb(
+            name: str,
+            serial: str,
+            location: str,
+        ) -> Device:
+            """
+            Create a connected USB fixture with a stable identity.
+
+            :param name: Display name.
+            :type name: str
+            :param serial: Device serial number.
+            :type serial: str
+            :param location: USB location.
+            :type location: str
+            :return: Connected USB fixture.
+            :rtype: Device
+            """
+
+            return Device(
+                name,
+                "USB",
+                "",
+                True,
+                DeviceIdentity(
+                    "USB",
+                    (
+                        ("vendor_id", "2109"),
+                        ("product_id", "0817"),
+                        ("serial_num", serial),
+                        ("location", location),
+                    ),
+                ),
+            )
+
+        first = usb("Hub A", "", "A")
+        second = usb("Hub B", "", "B")
+        approved = usb("Hub C", "", "C")
+        unique = usb("Drive", "serial", "D")
+        s.model.devices = {
+            entry.name: entry for entry in (first, second, approved, unique)
+        }
+        s.model.trusted = {approved.name}
+        s.model.dead_man_switches.clear()
+        s.refresh()
+        self.assertEqual(len(s.model.devices), 4)
+        self.assertEqual(s.open_buttons["devices"].hint, "3 connected")
+        self.assertIn("3 connected", s.open_buttons["devices"].toolTip())
+        self.assertIn("3", s.device_sections[True][1].text())
+        self.assertIn("3", s.device_scope.itemText(1))
+
+        s.device_search.setText("no match")
+        s.refresh()
+        self.assertEqual(s.open_buttons["devices"].hint, "3 connected")
+        _render_navigation_lock(s, True)
+        self.assertEqual(s.open_buttons["devices"].locked_hint, "3 connected")
+        _render_navigation_lock(s, False)
+        s.device_search.clear()
+        s.model.devices[unique.name] = replace(unique, connected=False)
+        s.refresh()
+        self.assertEqual(s.open_buttons["devices"].hint, "2 connected")
+        self.assertIn("2", s.device_scope.itemText(1))
+
     def test_cleared_device_rows_stay_hidden_after_restart(self) -> None:
         """
         Persist clearing and reset the filter after a fresh connection.
@@ -5770,7 +6021,10 @@ with tempfile.TemporaryDirectory() as directory:
 
             texts: ClassVar[list[tuple[object, ...]]] = []
 
-            def drawText(self, *args: object) -> QRect | None:
+            def drawText(
+                self,
+                *args: object,
+            ) -> QRect | None:
                 """
                 Record arguments and forward a text-painting call to the
                 real painter.
@@ -7342,7 +7596,8 @@ with tempfile.TemporaryDirectory() as directory:
                 drag = QDrag(paths)
 
                 def native_drop(
-                    actions: Qt.DropAction, default: Qt.DropAction
+                    actions: Qt.DropAction,
+                    default: Qt.DropAction,
                 ) -> Qt.DropAction:
                     """
                     Move the Qt model inside the native drag loop.
@@ -7455,6 +7710,18 @@ with tempfile.TemporaryDirectory() as directory:
             interface_text(device.name),
             "Drive · 1234:5678:0xABCD",
         )
+        self.assertEqual(
+            interface_text("Hub · 0x2109:0x0817::0x01200000 / 1"),
+            "Hub · 2109:0817",
+        )
+        self.assertEqual(
+            interface_text("Hub · 0x2109:0x0817::"),
+            "Hub · 2109:0817",
+        )
+        self.assertEqual(
+            interface_text("Hub · 0x2109:0x0817:serial:"),
+            "Hub · 2109:0817:serial",
+        )
         self.assertEqual(device_label(device), "Vendor Drive")
         self.assertIn("0x1234", device.name)
         self.assertEqual(
@@ -7473,7 +7740,18 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(device_label(unnamed), "0xABCD")
         window = SwiftGuardWindow(monitoring=False)
         try:
+            no_serial = usb_devices(snapshot(serial=""))[0]
             window.model.devices[device.name] = device
+            window.model.devices[no_serial.name] = no_serial
+            window.refresh_devices()
+            row_labels = {
+                label.text()
+                for label in window.device_rows[no_serial.name].findChildren(
+                    QLabel
+                )
+            }
+            self.assertIn("Drive · 1234:5678", row_labels)
+            self.assertTrue(no_serial.name.endswith("::0x00100000"))
             window.model.add_event(
                 "Device connected", device.name, "USB", device=device.name
             )
@@ -8116,7 +8394,10 @@ with tempfile.TemporaryDirectory() as directory:
             Model an item-view binding whose update requires an index.
             """
 
-            def update(self, index: object) -> None:  # type: ignore[override]
+            def update(
+                self,
+                index: object,
+            ) -> None:  # type: ignore[override]
                 """
                 Reject repaint calls routed through this overload.
 

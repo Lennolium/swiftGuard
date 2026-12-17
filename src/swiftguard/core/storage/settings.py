@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import copy
@@ -67,7 +67,11 @@ class PasswordStore(Protocol):
     Limit the key-store boundary to password reads and explicit writes.
     """
 
-    def get_password(self, service: str, username: str) -> str | None:
+    def get_password(
+        self,
+        service: str,
+        username: str,
+    ) -> str | None:
         """
         Retrieve a key or anchor without creating an entry.
 
@@ -81,7 +85,12 @@ class PasswordStore(Protocol):
 
         ...
 
-    def set_password(self, service: str, username: str, password: str) -> None:
+    def set_password(
+        self,
+        service: str,
+        username: str,
+        password: str,
+    ) -> None:
         """
         Store a value in the explicitly selected namespace.
 
@@ -115,7 +124,11 @@ class MacPasswords:
 
         self.backend = Keyring()
 
-    def get_password(self, service: str, username: str) -> str | None:
+    def get_password(
+        self,
+        service: str,
+        username: str,
+    ) -> str | None:
         """
         Read an existing Keychain value without automatic creation.
 
@@ -135,7 +148,12 @@ class MacPasswords:
         except KeyringError:
             raise SettingsTransferError("Keychain read failed") from None
 
-    def set_password(self, service: str, username: str, password: str) -> None:
+    def set_password(
+        self,
+        service: str,
+        username: str,
+        password: str,
+    ) -> None:
         """
         Write only the explicitly requested Keychain entry.
 
@@ -250,7 +268,10 @@ class ConfigurationStore:
         elif self.source is not None:
             LOGGER.info("Encrypted configuration authenticated")
 
-    def is_approved(self, device: Device) -> bool:
+    def is_approved(
+        self,
+        device: Device,
+    ) -> bool:
         """
         Resolve identities while honoring explicit revocations.
 
@@ -308,7 +329,10 @@ class ConfigurationStore:
         self.document = document
         self.created = True
 
-    def resolve_approval(self, device: Device) -> bool:
+    def resolve_approval(
+        self,
+        device: Device,
+    ) -> bool:
         """
         Resolve one uncached identity using current approvals.
 
@@ -461,7 +485,10 @@ class ConfigurationStore:
         self.approval_cache.clear()
         self.created = False
 
-    def write(self, document: dict[str, object]) -> None:
+    def write(
+        self,
+        document: dict[str, object],
+    ) -> None:
         """
         Publish flushed ciphertext and update the shared hash anchor.
 
@@ -603,7 +630,10 @@ def read_regular_file(path: Path) -> bytes:
     return contents
 
 
-def read_settings(path: Path, passwords: PasswordStore) -> bytes:
+def read_settings(
+    path: Path,
+    passwords: PasswordStore,
+) -> bytes:
     """
     Verify and decrypt the current encrypted configuration.
 
@@ -630,7 +660,10 @@ def read_settings(path: Path, passwords: PasswordStore) -> bytes:
     return decrypt_settings(ciphertext, key)
 
 
-def read_pending_settings(path: Path, key: str | None) -> bytes:
+def read_pending_settings(
+    path: Path,
+    key: str | None,
+) -> bytes:
     """
     Authenticate an unanchored first publication with its root key.
 
@@ -650,7 +683,10 @@ def read_pending_settings(path: Path, key: str | None) -> bytes:
     return decrypt_settings(ciphertext, key)
 
 
-def decrypt_settings(ciphertext: bytes, key: str) -> bytes:
+def decrypt_settings(
+    ciphertext: bytes,
+    key: str,
+) -> bytes:
     """
     Decrypt one configuration token and require a JSON object.
 
@@ -692,7 +728,10 @@ def pending_anchor(key: str) -> str:
     )
 
 
-def is_pending_anchor(anchor: str | None, key: str | None) -> bool:
+def is_pending_anchor(
+    anchor: str | None,
+    key: str | None,
+) -> bool:
     """
     Accept only a pending anchor that matches the stored root.
 

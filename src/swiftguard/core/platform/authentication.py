@@ -15,9 +15,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -55,7 +55,10 @@ class AuthenticationService(QObject):
     active_changed = Signal(bool)
     _reply = Signal(int, bool)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+    ) -> None:
         """
         Initialize the native request lifetime and queued reply bridge.
 
@@ -131,7 +134,12 @@ class AuthenticationService(QObject):
             LOGGER.warning("Touch ID capability check failed")
             return False
 
-    def request(self, token: int, touch_id: bool, reason: str) -> None:
+    def request(
+        self,
+        token: int,
+        touch_id: bool,
+        reason: str,
+    ) -> None:
         """
         Start a fresh native challenge, denying unsupported platforms.
 
@@ -163,7 +171,10 @@ class AuthenticationService(QObject):
             if not available or error is not None:
                 raise RuntimeError("Native authentication unavailable")
 
-            def reply(success: bool, failure: object) -> None:
+            def reply(
+                success: bool,
+                failure: object,
+            ) -> None:
                 """
                 Forward only an error-free native success through Qt.
 
@@ -202,7 +213,11 @@ class AuthenticationService(QObject):
             LOGGER.warning("Native authentication could not be started")
             self._reply.emit(token, False)
 
-    def _complete(self, token: int, success: bool) -> None:
+    def _complete(
+        self,
+        token: int,
+        success: bool,
+    ) -> None:
         """
         Discard stale replies and consume each live result only once.
 

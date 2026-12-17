@@ -8,9 +8,9 @@ tests/production_install_test.py: Test isolated deployment fixtures.
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -184,8 +184,10 @@ class InstallerEntrypointTests(unittest.TestCase):
         self.assertEqual(
             installer.plistlib.loads(installer.development_plist()),
             installer.plistlib.loads(
-                (ROOT / "deployment/"
-                 "dev.lennolium.swiftguardhelper.development.plist").read_bytes()
+                (
+                    ROOT / "deployment/"
+                    "dev.lennolium.swiftguardhelper.development.plist"
+                ).read_bytes()
             ),
         )
 
@@ -216,7 +218,7 @@ class InstallerEntrypointTests(unittest.TestCase):
             acl_mock = root / "mock-ls"
             acl_mock.write_text(
                 "#!/bin/sh\n"
-                "case \"$2\" in *badacl*) "
+                'case "$2" in *badacl*) '
                 "printf '%s\\n' '-rwxr-xr-x+ file' ' 0: allow write';; "
                 "*) printf '%s\\n' '-rwxr-xr-x file';; esac\n"
             )
@@ -395,8 +397,12 @@ class ProductionInstallerTests(unittest.TestCase):
                             installer.HELPER.stat().st_mode & 0o777, 0o755
                         )
                         self.assertEqual(
-                            installer.plistlib.loads(installer.PLIST.read_bytes()),
-                            installer.plistlib.loads(installer.development_plist()),
+                            installer.plistlib.loads(
+                                installer.PLIST.read_bytes()
+                            ),
+                            installer.plistlib.loads(
+                                installer.development_plist()
+                            ),
                         )
                         self.assertFalse(old.exists())
                         self.assertTrue(
@@ -525,7 +531,8 @@ class ProductionInstallerTests(unittest.TestCase):
         lib.acl_get_permset.assert_not_called()
 
         def allow_entry(
-            _entry: object, tag: OutputReference[ctypes.c_int]
+            _entry: object,
+            tag: OutputReference[ctypes.c_int],
         ) -> int:
             """
             Mark a synthetic ACL entry as an allow entry.
@@ -625,8 +632,9 @@ class ProductionInstallerTests(unittest.TestCase):
             patch.object(installer.os.path, "lexists", return_value=True),
             patch.object(installer, "check_path"),
             patch.object(installer, "open_path", return_value=42),
-            patch.object(installer.fcntl, "flock", side_effect=BlockingIOError)
-            as flock,
+            patch.object(
+                installer.fcntl, "flock", side_effect=BlockingIOError
+            ) as flock,
             patch.object(installer.time, "monotonic", side_effect=[0, 45]),
             patch.object(installer.time, "sleep") as sleep,
         ):

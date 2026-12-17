@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import struct
@@ -34,7 +34,10 @@ ICON_SIZES = {
 }
 
 
-def render_png(source: Path, size: int) -> bytes:
+def render_png(
+    source: Path,
+    size: int,
+) -> bytes:
     """
     Render a transparent icon with standard macOS outer spacing.
 
@@ -69,7 +72,10 @@ def render_png(source: Path, size: int) -> bytes:
     return bytes(buffer.data().data())
 
 
-def build_icons(output: Path, source: Path = SOURCE) -> Path:
+def build_icons(
+    output: Path,
+    source: Path = SOURCE,
+) -> Path:
     """
     Generate a PNG preview and a multi-resolution macOS ICNS container.
 

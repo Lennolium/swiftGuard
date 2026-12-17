@@ -12,8 +12,10 @@ opened an issue or discussion, or taken part in one:
 [@driftcowl](https://github.com/driftcowl),
 [@DuckyScript](https://github.com/DuckyScript),
 [@fh314](https://github.com/fh314),
+Johannes G.,
 [@leander-hass](https://github.com/leander-hass),
 [@maltfield](https://github.com/maltfield),
+[@Moritz921](https://github.com/Moritz921),
 [@NestaNat](https://github.com/NestaNat),
 [@ortiz3m](https://github.com/ortiz3m),
 [@pascal-kuschkowitz](https://github.com/pascal-kuschkowitz),
@@ -35,16 +37,21 @@ license notice** for source-code publication and for the free redistribution
 of the macOS application and its packaged artifacts (including `.app`, `.pkg`
 and related GitHub Release files).
 
-The release inventory was checked on 2026-12-07 against both packages in the
-swiftGuard 1.0.0 draft, build 2026.40, produced by
-[release workflow run 47691680540](https://github.com/Lennolium/swiftGuard/actions/runs/47691680540)
-from commit `bfe30aaff8bc425a20e6d8dcf904033edcaf92a7`. Both downloaded packages
-matched the release's `SHA256SUMS`. Their payloads, native library dependencies
-and embedded version strings were inspected without running the application.
-Python distribution versions below come from the corresponding build logs;
-installed distributions are distinguished from observed native payloads.
-Cargo versions come from `src/swiftguardhelper/Cargo.lock` at that commit.
-These are release snapshots, not immutable Python dependency pins.
+This notice is prepared for **swiftGuard 1.0.2, build 2026.43**. Its release
+workflow, package contents and dependency versions have not yet been verified.
+Before publication, review the final build and update this inventory as needed.
+
+The latest verified reference is swiftGuard 1.0.1, build 2026.42, produced by
+[release workflow run 49839407869](https://github.com/Lennolium/swiftGuard/actions/runs/49839407869)
+from commit `bd38c23400ab24988f3c88118b7f6487b449bec5`. On 2026-12-17,
+both downloaded packages were checked against their entries in the release's
+`SHA256SUMS` and inspected without running the application. The Python versions
+below were checked against the workflow's build logs; native observations are
+distinguished from installed distributions. The Cargo lockfile is unchanged
+from the previously inspected 1.0.0 draft. This review does not independently
+verify every native dependency, source archive or build input. These are
+release snapshots, not immutable Python dependency pins or proof of the 1.0.2
+package contents.
 
 The production builder copies this file and `LICENSE` into the app's
 `Contents/Resources` before signing. Verbatim third-party license and
@@ -54,8 +61,8 @@ macOS Cargo graph, conservatively including build/test dependencies.
 Copyright and license comments embedded in Python, FFmpeg and SQLite cipher
 C source are retained as separate notice files without implementation code.
 Versioned Qt, PySide, FFmpeg, Python and SQLite cipher source archives are
-provided separately as `third-party-sources.tar.gz` on the
-[same release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.0);
+intended to be provided separately as `third-party-sources.tar.gz` on the
+[1.0.2 release page](https://github.com/Lennolium/swiftGuard/releases/tag/v1.0.2);
 they are not included in the app or installer. The source download includes
 upstream URLs, SHA-256 hashes, Qt provisioning recipes and per-architecture
 build information. This conservative collection does not assert that every
@@ -104,13 +111,13 @@ Installed Python runtime dependencies pulled in by those requirements:
 | --- | --- | --- | --- |
 | PySide6_Addons | 6.12.1 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | PySide6 requirement; [Qt for Python](https://doc.qt.io/qtforpython-6/) |
 | PySide6_Essentials | 6.12.1 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | PySide6 requirement; [Qt for Python](https://doc.qt.io/qtforpython-6/) |
-| PySide6_Pdf | 6.12.1.140 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | Installed; native QtPdf is bundled through the PDF image plugin |
+| PySide6_Pdf | 6.12.1.140 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | Installed; native QtPdf and the PDF image plugin were not found in either 1.0.1 package |
 | PySide6_WebEngine | 6.12.1.140 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | Installed, but no QtWebEngine library or process was found in either release payload |
 | shiboken6 | 6.12.1 | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` | PySide6 binding runtime; [Qt for Python](https://doc.qt.io/qtforpython-6/) |
 | cffi | 2.1.1 | `MIT-0` | cryptography; [cffi](https://github.com/python-cffi/cffi) |
 | pycparser | 3.12 | `BSD-3-Clause` | cffi; [pycparser](https://github.com/eliben/pycparser) |
 | dnspython | 2.9.2 | `ISC` | email-validator; [dnspython](https://github.com/rthalley/dnspython) |
-| idna | 3.21 | `BSD-3-Clause` | email-validator; [idna](https://github.com/kjd/idna) |
+| idna | 3.22 | `BSD-3-Clause` | email-validator; [idna](https://github.com/kjd/idna) |
 | jaraco.classes | 3.4.0 | MIT | keyring; [jaraco.classes](https://github.com/jaraco/jaraco.classes) |
 | jaraco.context | 6.1.2 | MIT | keyring; [jaraco.context](https://github.com/jaraco/jaraco.context) |
 | jaraco.functools | 4.6.0 | MIT | keyring; [jaraco.functools](https://github.com/jaraco/jaraco.functools) |
@@ -141,24 +148,18 @@ third-party-code list and SBOM information:
 
 ### Qt libraries and plugins observed in both packages
 
-Both payloads contain QtCore, QtGui, QtWidgets, QtNetwork, QtSvg,
-QtMultimedia, QtConcurrent, QtDBus and QtPdf, plus PySide6 and shiboken6
-binding libraries. The plugin groups are `iconengines`, `imageformats`,
-`multimedia`, `platforms`, `styles` and `tls`. These include JPEG, TIFF, WebP,
-SVG and PDF image plugins, Darwin and FFmpeg multimedia backends, and
-OpenSSL and Secure Transport TLS backends.
+The 1.0.1 payloads contain QtCore, QtGui, QtWidgets, QtNetwork, QtSvg,
+QtMultimedia, QtConcurrent and QtDBus, plus PySide6 and shiboken6 binding
+libraries. The plugin groups are `iconengines`, `imageformats`, `multimedia`,
+`platforms`, `styles` and `tls`. These include JPEG, TIFF, WebP and SVG image
+plugins, Darwin and FFmpeg multimedia backends, and OpenSSL and Secure Transport
+TLS backends.
 
-swiftGuard does not import QtPdf or QtWebEngine Python modules. Nevertheless,
-`imageformats/libqpdf.dylib` depends on QtPdf, so QtPdf is present in both
-packages. Absence of a Python import is not evidence that a native dependency
-is absent. No QtWebEngine library or QtWebEngineProcess was found; this does
-not exclude Chromium-derived code within QtPdf.
-
-The current builder excludes the PDF image plugin specifically, while keeping
-the other image plugins, and rejects a bundle that still contains that plugin
-or QtPdf (including a bare library or framework). The inventory above
-describes the earlier draft packages;
-the exclusion must be verified against newly built artifacts.
+Neither 1.0.1 package contained QtPdf, its PDF image plugin, a QtWebEngine
+library or QtWebEngineProcess. The builder excludes the PDF image plugin
+and rejects bundles containing QtPdf. Future builds still require their own
+artifact verification; absence of a Python import alone does not establish
+which native dependencies are present.
 
 Qt's upstream notices for the shipped module groups are:
 
@@ -167,7 +168,6 @@ Qt's upstream notices for the shipped module groups are:
 | QtCore | [QtCore third-party code](https://doc.qt.io/qt-6/licenses-used-in-qt.html#qt-core), including PCRE2, double-conversion, Unicode data and platform support code |
 | QtGui and platform plugins | [QtGui third-party code](https://doc.qt.io/qt-6/licenses-used-in-qt.html#qt-gui), including rasterization, text shaping, image codecs and Cocoa support |
 | QtMultimedia | [QtMultimedia third-party code](https://doc.qt.io/qt-6/licenses-used-in-qt.html#qt-multimedia), including FFmpeg and its separately licensed code |
-| QtPdf | [QtPdf third-party code](https://doc.qt.io/qt-6/licenses-used-in-qt.html#qt-pdf), including PDFium, Chromium project code, Abseil, FreeType, fast_float, ICU, libjpeg-turbo, libpng and zlib |
 
 These module lists cover multiple platforms and build configurations; they
 are not proof that every listed upstream component is compiled into these
@@ -175,7 +175,7 @@ macOS binaries. The separate source download includes the QtBase,
 QtImageFormats, QtMultimedia, QtSvg and PySide 6.12.1 source archives.
 The app retains their license and attribution files and the original files
 referenced by their attribution metadata.
-QtPdf is excluded from new builds, subject to artifact verification.
+QtPdf was not found in the inspected 1.0.1 packages.
 These files are not proof that Qt's build configuration or patches exactly
 match the wheel binaries; verify that provenance and any additional applicable
 notices before publishing.
@@ -266,7 +266,7 @@ and the versioned Qt supermodule archive containing
 [provisioning scripts](https://code.qt.io/cgit/qt/qt5.git/tree/coin/provisioning?h=v6.12.1).
 Qt's FFmpeg provisioning utility specifies the same source archive SHA-1
 (`40c70cddcdc2e32b1b0fad2c85915c9145532452`); its macOS recipe and
-configuration resemble the options embedded in the inspected draft binaries.
+configuration resemble the options embedded in the inspected 1.0.1 binaries.
 This does not independently establish that those recipes, sources and patches
 are the complete corresponding source of the wheel binaries.
 
@@ -282,7 +282,7 @@ dependency is distinct from this native library.
 
 ### Nuitka compiled runtime
 
-Nuitka 4.4.1 compiled the Python application. No standalone Nuitka compiler
+Nuitka 4.4.2 compiled the Python application. No standalone Nuitka compiler
 is distributed with it. The installed Nuitka C runtime headers and support
 code carry AGPLv3 notices with the **Nuitka Runtime Library Exception,
 Version 1.0**. This exception permits compilation output incorporating

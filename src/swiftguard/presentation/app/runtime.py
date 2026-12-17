@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -50,7 +50,9 @@ class RuntimeLifecycle(QObject):
     failed = Signal()
 
     def __init__(
-        self, app: QApplication, cleanup: Callable[[bool], None]
+        self,
+        app: QApplication,
+        cleanup: Callable[[bool], None],
     ) -> None:
         """
         Install owned hooks and a heartbeat for Python signal delivery.
@@ -93,7 +95,11 @@ class RuntimeLifecycle(QObject):
         self.heartbeat.timeout.connect(self.poll_signal)
         self.heartbeat.start()
 
-    def receive_signal(self, signum: int, frame: object) -> None:
+    def receive_signal(
+        self,
+        signum: int,
+        frame: object,
+    ) -> None:
         """
         Record termination without calling Qt from a signal handler.
 
@@ -166,7 +172,10 @@ class RuntimeLifecycle(QObject):
                 self.report_text = exception_type.__name__
         self.failed.emit()
 
-    def thread_exception_hook(self, args: threading.ExceptHookArgs) -> None:
+    def thread_exception_hook(
+        self,
+        args: threading.ExceptHookArgs,
+    ) -> None:
         """
         Route unhandled Python worker failures to the Qt main thread.
 
@@ -204,7 +213,10 @@ class RuntimeLifecycle(QObject):
             )
             self.report_finished()
 
-    def report_finished(self, result: int = 0) -> None:
+    def report_finished(
+        self,
+        result: int = 0,
+    ) -> None:
         """
         Exit after sharing a draft or explicitly closing the report.
 
@@ -231,7 +243,11 @@ class RuntimeLifecycle(QObject):
         return self.exit_code or 1
 
     def shutdown(
-        self, code: int, *, save_preferences: bool, exit_app: bool = True
+        self,
+        code: int,
+        *,
+        save_preferences: bool,
+        exit_app: bool = True,
     ) -> None:
         """
         Clean up once and end the event loop with an explicit exit code.

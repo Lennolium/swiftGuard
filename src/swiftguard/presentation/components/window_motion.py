@@ -11,9 +11,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -30,7 +30,10 @@ SLIDE_PX = 12
 
 
 def reveal_window(
-    window: QWidget, *, immediate: bool = False, slide: bool = False
+    window: QWidget,
+    *,
+    immediate: bool = False,
+    slide: bool = False,
 ) -> None:
     """
     Fade a newly shown panel in, optionally sliding it into place,
@@ -66,7 +69,11 @@ def reveal_window(
     fade.start()
 
 
-def dismiss_window(window: QWidget, *, immediate: bool = False) -> None:
+def dismiss_window(
+    window: QWidget,
+    *,
+    immediate: bool = False,
+) -> None:
     """
     Fade a panel out, sliding it back up, before hiding it.
 
@@ -113,7 +120,10 @@ def window_dismissing(window: QWidget) -> bool:
     return bool(window.property("windowDismissing"))
 
 
-def retarget_window_reveal(window: QWidget, origin: QPoint) -> bool:
+def retarget_window_reveal(
+    window: QWidget,
+    origin: QPoint,
+) -> bool:
     """
     Move a running slide to a new resting place instead of snapping.
 

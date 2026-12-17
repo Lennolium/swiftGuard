@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -110,7 +110,11 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.authentication_request = authentication.start()
         self.addCleanup(authentication.stop)
 
-    def window(self, *, theme: str = "system") -> SwiftGuardWindow:
+    def window(
+        self,
+        *,
+        theme: str = "system",
+    ) -> SwiftGuardWindow:
         """
         Build a non-monitoring fixture with deterministic teardown.
 
@@ -129,7 +133,10 @@ class PreferenceInterfaceTests(unittest.TestCase):
         self.addCleanup(self.dispose_window, window)
         return window
 
-    def dispose_window(self, window: SwiftGuardWindow) -> None:
+    def dispose_window(
+        self,
+        window: SwiftGuardWindow,
+    ) -> None:
         """
         Finish Qt deletion before the next fixture constructs widgets.
 

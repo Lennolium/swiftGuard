@@ -63,8 +63,9 @@ func cleanUser(_ removeData: Bool) throws {
     // A missing service is normal; all other launchctl failures are surfaced.
     for login in ["dev.lennolium.swiftguard", "dev.lennolium.swiftguard.login"] {
         let status = try run("/bin/launchctl", ["print", "gui/\(uid)/" + login],
-                             checked: false)
-        try require(status == 0 || status == 113, "Cannot determine login service state")
+                             checked: false, quietStderr: true)
+        try require(status == 0 || status == 113,
+                    "Cannot determine login service state for \(login) (exit \(status))")
         if status == 0 {
             try run("/bin/launchctl", ["bootout", "gui/\(uid)/" + login])
         }
@@ -73,25 +74,93 @@ func cleanUser(_ removeData: Bool) throws {
     if !removeData { return }
     try removeUserData(home: home, uid: uid)
 }
+func deleteClassicPassword(_ service: String, keychains: CFTypeRef? = nil) -> OSStatus {
+    let account = "swiftguard@lennolium.dev"
+    return service.withCString { serviceBytes in
+        account.withCString { accountBytes in
+            var removed = false
+            for _ in 0..<128 {
+                var item: SecKeychainItem?
+                let found = SecKeychainFindGenericPassword(
+                    keychains, UInt32(service.utf8.count), serviceBytes,
+                    UInt32(account.utf8.count), accountBytes, nil, nil, &item)
+                if found == errSecItemNotFound {
+                    return removed ? errSecSuccess : errSecInvalidOwnerEdit
+                }
+                guard found == errSecSuccess else { return found }
+                guard let item else { return errSecInternalComponent }
+                let deleted = SecKeychainItemDelete(item)
+                guard deleted == errSecSuccess else { return deleted }
+                removed = true
+            }
+            return errSecInternalComponent
+        }
+    }
+}
+func deleteClassicKey(_ query: [CFString: Any]) -> OSStatus {
+    var search = query
+    search[kSecReturnRef] = true
+    search[kSecMatchLimit] = kSecMatchLimitOne
+    var removed = false
+    for _ in 0..<128 {
+        var result: CFTypeRef?
+        let found = SecItemCopyMatching(search as CFDictionary, &result)
+        if found == errSecItemNotFound {
+            return removed ? errSecSuccess : errSecInvalidOwnerEdit
+        }
+        guard found == errSecSuccess else { return found }
+        guard let result, CFGetTypeID(result) == SecKeyGetTypeID() else {
+            return errSecInternalComponent
+        }
+        // On macOS, classic SecKey references are also keychain item references.
+        let item = unsafeBitCast(result, to: SecKeychainItem.self)
+        let deleted = SecKeychainItemDelete(item)
+        guard deleted == errSecSuccess else { return deleted }
+        removed = true
+    }
+    return errSecInternalComponent
+}
+func clearPreferences(_ domain: CFString) throws {
+    let user = kCFPreferencesCurrentUser
+    let host = kCFPreferencesAnyHost
+    try require(CFPreferencesSynchronize(domain, user, host),
+                "Cannot synchronize application preferences")
+    if let keys = CFPreferencesCopyKeyList(domain, user, host) {
+        CFPreferencesSetMultiple(nil, keys, domain, user, host)
+        try require(CFPreferencesSynchronize(domain, user, host),
+                    "Cannot remove application preferences")
+    }
+}
 func removeUserData(home: String, uid: uid_t) throws {
     for service in ["swiftGuard-hash", "swiftGuard-key"] {
-        let status = SecItemDelete([
+        var status = SecItemDelete([
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: "swiftguard@lennolium.dev"
         ] as CFDictionary)
+        if status == errSecInvalidOwnerEdit {
+            status = deleteClassicPassword(service)
+        }
         try require(status == errSecSuccess || status == errSecItemNotFound,
-                    "Cannot remove configuration Keychain item (\(status))")
+                    "Cannot remove configuration Keychain item \(service) (\(status))")
     }
-    let status = SecItemDelete([
+    let keyQuery: [CFString: Any] = [
         kSecClass: kSecClassKey,
         kSecAttrApplicationTag: Data(
             "dev.lennolium.swiftguard.helper-signing.v1.\(uid)".utf8),
         kSecAttrKeyClass: kSecAttrKeyClassPrivate,
         kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom
-    ] as CFDictionary)
+    ]
+    var status = SecItemDelete(keyQuery as CFDictionary)
+    if status == errSecInvalidOwnerEdit {
+        status = deleteClassicKey(keyQuery)
+    }
     try require(status == errSecSuccess || status == errSecItemNotFound,
                 "Cannot remove helper signing key (\(status))")
+    try clearPreferences("dev.lennolium.swiftguard" as CFString)
+    try removeUserDataFiles(home: home, uid: uid)
+}
+func removeUserDataFiles(home: String, uid: uid_t) throws {
     for folder in ["Application Support", "Logs", "Caches"] {
         try removeExact(home + "/Library/" + folder + "/dev.lennolium.swiftguard",
                         owner: uid)

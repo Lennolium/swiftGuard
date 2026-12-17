@@ -183,13 +183,15 @@ func manifest(_ data: Data) throws -> [String: Any] {
     return result
 }
 @discardableResult
-func run(_ executable: String, _ arguments: [String], checked: Bool = true) throws -> Int32 {
+func run(_ executable: String, _ arguments: [String], checked: Bool = true,
+         quietStderr: Bool = false) throws -> Int32 {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
     process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
     process.currentDirectoryURL = URL(fileURLWithPath: "/")
     process.standardInput = FileHandle.nullDevice
+    if quietStderr { process.standardError = FileHandle.nullDevice }
     try process.run()
     let deadline = Date().addingTimeInterval(180)
     while process.isRunning && Date() < deadline { usleep(100_000) }
