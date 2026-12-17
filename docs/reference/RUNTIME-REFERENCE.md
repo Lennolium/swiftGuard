@@ -135,6 +135,10 @@ approvals compare vendor ID, product ID and serial exactly: an absent serial
 does not match a present one. A serial-less approval cannot distinguish
 different devices reporting the same vendor and product IDs. Names, manufacturer
 and product version are used for presentation, not approval.
+The inventory key retains the USB port location but excludes the transient
+device number that `system_profiler` may append after a slash. The complete
+reported location remains available in the device attributes. Existing
+approvals and dead-man switches continue to match their saved identities.
 Available data types alone cannot prove that a snapshot is complete.
 The app registers IOKit first-match and termination notifications before the
 initial snapshot, drains both iterators and keeps their callbacks on the Cocoa
@@ -443,8 +447,10 @@ semantic version ordering, including prerelease precedence. Only published
 stable releases are considered. `core.config.APPLICATION_VERSION` is the
 shared runtime/update version; the release builder synchronizes it with
 bundle metadata from `release-metadata.json`. Release notes are displayed as
-bounded plain text in a nonmodal app-themed notice. The browser opens only after
-a click and only at a URL constructed for this repository's release tag. The checker
+bounded Markdown in a nonmodal app-themed notice. Raw HTML is not interpreted,
+and embedded resources are not loaded. A clicked notes link opens only if it is
+an absolute HTTPS URL without user information or a nonstandard port. The
+download button opens the locally constructed repository release URL. The checker
 does not download, install, execute or verify release binaries, and does not
 contact or update the privileged helper. A newer release automatically opens
 its notice once per version per application session. Closing the notice leaves
@@ -595,6 +601,21 @@ The first start writes these defaults as
 encrypted settings before the event history opens, because both use the same
 Keychain root. Unsupported schemas and malformed settings fail explicitly
 instead of being overwritten or treated as defaults.
+
+Versions 1.0.0 and 1.0.1 both write `Redesign` schema version 1. For
+schema-1 configurations, missing fields added after those releases are filled
+from current defaults, including fields in the existing sensor, rule, SMTP and
+shredding sections. Existing optional fields retain their compatibility
+defaults; required fields and device identities remain strictly validated.
+Present values are validated rather than replaced. Loading an authenticated
+file alone does not rewrite it. A later successful settings edit writes the
+current representation while retaining approvals, dead-man switches and
+revocations. New fields still require decoder support and a safe default;
+renamed fields, changed meanings, identity changes and new schema versions
+require explicit migration.
+Unknown top-level document sections are preserved on save, but unknown fields
+inside `Redesign` are not guaranteed to survive. In particular, downgrading an
+app after a future configuration change is not guaranteed to preserve settings.
 
 The configuration Keychain entries remain:
 `swiftGuard-key` and `swiftGuard-hash`, account `swiftguard@lennolium.dev`.

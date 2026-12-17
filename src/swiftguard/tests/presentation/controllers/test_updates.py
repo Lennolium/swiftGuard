@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -20,9 +20,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, QRect, QUrl
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTextBrowser
 
 from core.platform.updates import Release
 from core.storage.preferences import (
@@ -31,6 +33,8 @@ from core.storage.preferences import (
     encode_preferences,
 )
 from core.storage.settings import ConfigurationStore
+from presentation.components.controls import CheckOption
+from presentation.components.widgets import clamp_rect
 from presentation.controllers.updates import WEEK
 from presentation.window import SwiftGuardWindow
 from tests.core.storage.test_settings import MemoryPasswords
@@ -298,6 +302,206 @@ class UpdateInterfaceTests(unittest.TestCase):
             self.assertIn("Zeit", window.update_status.text())
             window.updates.completed(None)
             self.assertIn("Version", window.update_status.text())
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_release_markdown_is_inert_and_only_https_links_open(self) -> None:
+        window = SwiftGuardWindow(monitoring=False)
+        try:
+            window.updates.completed(
+                Release(
+                    "2.0.0",
+                    "https://github.com/Lennolium/swiftGuard/releases/tag/v2.0.0",
+                    "## Heading\n\n**Bold** and a soft\nwrapped line.\n\n"
+                    "<script>alert(1)</script> <b>raw</b>\n\n"
+                    "[safe](https://example.com) "
+                    "![image](file:///etc/passwd)",
+                )
+            )
+            dialog = window.updates.dialog
+            assert dialog is not None
+            notes = dialog.findChild(QTextBrowser, "releaseNotes")
+            assert notes is not None
+            rendered = notes.document().toHtml()
+            self.assertIn("<h2", rendered)
+            self.assertIn("font-weight:700", rendered)
+            self.assertIn('href="https://example.com"', rendered)
+            self.assertIn("color:#236aa6", rendered)
+            self.assertIn("soft wrapped line", notes.toPlainText())
+            self.assertIn("&lt;script&gt;", rendered)
+            self.assertIn("&lt;b&gt;raw&lt;/b&gt;", rendered)
+            self.assertIsNone(
+                notes.document().loadResource(2, QUrl("file:///etc/passwd"))
+            )
+            self.assertFalse(notes.openLinks())
+            self.assertFalse(notes.openExternalLinks())
+            with patch(
+                "presentation.controllers.updates.QDesktopServices.openUrl",
+                return_value=True,
+            ) as browser:
+                for url in (
+                    "file:///etc/passwd",
+                    "javascript:alert(1)",
+                    "https://user@example.com/",
+                    "https://example.com:444/",
+                    "/relative",
+                ):
+                    notes.anchorClicked.emit(QUrl(url))
+                browser.assert_not_called()
+                error = dialog.findChild(QLabel, "linkError")
+                assert error is not None
+                self.assertFalse(error.isHidden())
+                notes.anchorClicked.emit(QUrl("https://example.com/path"))
+                browser.assert_called_once()
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_notice_checkbox_syncs_persists_and_respects_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "settings.enc"
+            passwords = MemoryPasswords()
+            window = SwiftGuardWindow(
+                monitoring=False,
+                configuration_store=ConfigurationStore(path, passwords),
+            )
+            try:
+                window.updates.start()
+                window.updates.completed(
+                    Release("2.0.0", "https://github.com/", "Notes")
+                )
+                dialog = window.updates.dialog
+                assert dialog is not None
+                option = dialog.findChild(CheckOption, "automaticUpdates")
+                assert option is not None
+                self.assertFalse(option.isChecked())
+                option.click()
+                self.assertTrue(window.check_updates.isChecked())
+                self.assertTrue(window.updates.timer.isActive())
+                window.check_updates.setChecked(False)
+                self.assertFalse(option.isChecked())
+                self.assertFalse(window.updates.timer.isActive())
+                option.click()
+                self.assertTrue(window.preferences.writer.flush())
+                restored = ConfigurationStore(path, passwords)
+                self.assertTrue(restored.preferences.check_updates)
+                with patch(
+                    "presentation.views.integrity_alert.SoundPlayer.play"
+                ):
+                    window.configuration_failed("Fixture failure")
+                self.assertFalse(option.isEnabled())
+            finally:
+                window.close()
+                window.deleteLater()
+
+    def test_notice_opens_at_start_and_displays_app_icon(self) -> None:
+        window = SwiftGuardWindow(monitoring=False)
+        try:
+            notes_text = (
+                "## Beginning\n\n"
+                + "A long release note with details.\n\n" * 50
+                + "[Last link](https://example.com)"
+            )
+            window.updates.completed(
+                Release("2.0.0", "https://github.com/", notes_text)
+            )
+            dialog = window.updates.dialog
+            assert dialog is not None
+            notes = dialog.findChild(QTextBrowser, "releaseNotes")
+            icon = dialog.findChild(QLabel, "updateAppIcon")
+            title = dialog.findChild(QLabel, "updateTitle")
+            assert notes is not None
+            assert icon is not None
+            assert title is not None
+            QTest.qWait(50)
+            self.assertGreater(notes.verticalScrollBar().maximum(), 0)
+            self.assertEqual(notes.verticalScrollBar().value(), 0)
+            self.assertIsNotNone(icon.pixmap())
+            self.assertFalse(icon.pixmap().isNull())
+            self.assertEqual(
+                icon.geometry().center().y(), title.geometry().center().y()
+            )
+            notes.verticalScrollBar().setValue(
+                notes.verticalScrollBar().maximum()
+            )
+            self.assertGreater(notes.verticalScrollBar().value(), 0)
+            dialog.close()
+            window.updates.show_notice()
+            reopened = window.updates.dialog
+            assert reopened is not None
+            reopened_notes = reopened.findChild(QTextBrowser, "releaseNotes")
+            assert reopened_notes is not None
+            QTest.qWait(50)
+            self.assertEqual(reopened_notes.verticalScrollBar().value(), 0)
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_notice_is_positioned_from_tray_with_hidden_parent(self) -> None:
+        window = SwiftGuardWindow(monitoring=False)
+        try:
+            window.hide()
+            screen = self.app.primaryScreen()
+            assert screen is not None
+            area = screen.availableGeometry()
+            tray = MagicMock()
+            tray.geometry.return_value = QRect(
+                area.center().x(), area.top() - 24, 24, 24
+            )
+            with patch.object(window, "tray", tray):
+                window.updates.completed(
+                    Release("2.0.0", "https://github.com/", "Notes")
+                )
+                dialog = window.updates.dialog
+                assert dialog is not None
+                expected = clamp_rect(
+                    QRect(
+                        QPoint(
+                            tray.geometry().center().x() - dialog.width() // 2,
+                            area.top() + 2,
+                        ),
+                        dialog.size(),
+                    ),
+                    area,
+                )
+                self.assertEqual(dialog.pos(), expected.topLeft())
+                buttons = {
+                    button.text(): button
+                    for button in dialog.findChildren(QPushButton)
+                }
+                self.assertEqual(buttons["Later"].y(), buttons["Download"].y())
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_notice_retries_delayed_tray_geometry(self) -> None:
+        window = SwiftGuardWindow(monitoring=False)
+        try:
+            screen = self.app.primaryScreen()
+            assert screen is not None
+            area = screen.availableGeometry()
+            target = QRect(area.center().x(), area.top() - 24, 24, 24)
+            tray = MagicMock()
+            tray.geometry.side_effect = [QRect(), target]
+            with patch.object(window, "tray", tray):
+                window.updates.completed(
+                    Release("2.0.0", "https://github.com/", "Notes")
+                )
+                dialog = window.updates.dialog
+                assert dialog is not None
+                QTest.qWait(120)
+                expected = clamp_rect(
+                    QRect(
+                        QPoint(
+                            target.center().x() - dialog.width() // 2,
+                            area.top() + 2,
+                        ),
+                        dialog.size(),
+                    ),
+                    area,
+                )
+                self.assertEqual(dialog.pos(), expected.topLeft())
         finally:
             window.close()
             window.deleteLater()

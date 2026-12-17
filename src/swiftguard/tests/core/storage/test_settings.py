@@ -12,9 +12,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import base64
@@ -869,6 +869,262 @@ class ConfigurationStoreTests(unittest.TestCase):
         )
         self.assertFalse(persisted.preferences.sensors["Bluetooth"])
         self.assertNotIn(b"old-secret", self.path.read_bytes())
+
+    def test_published_v1_settings_survive_load_edit_and_restart(self) -> None:
+        # The v1.0.0 and v1.0.1 encoders have the same schema.
+        extension: dict[str, object] = {
+            "version": 1,
+            "sensors": {
+                "USB": True,
+                "Bluetooth": True,
+                "Wi-Fi": False,
+                "Power": True,
+            },
+            "rule": {
+                "action": "Hibernate",
+                "email": True,
+                "grace_seconds": 30,
+                "webcam": True,
+            },
+            "approvals": [
+                {
+                    "name": "Fixture USB",
+                    "sensor": "USB",
+                    "description": "Fixture",
+                    "attributes": {
+                        "name": "Fixture USB",
+                        "vendor_id": "1234",
+                        "product_id": "abcd",
+                        "serial_num": "serial-1",
+                        "manufacturer": "Fixture",
+                        "location": "0x00100000",
+                    },
+                },
+                {
+                    "name": "Fixture Bluetooth",
+                    "sensor": "Bluetooth",
+                    "description": "Fixture",
+                    "attributes": {
+                        "name": "Fixture Bluetooth",
+                        "address": "00:11:22:33:44:55",
+                        "vendor_id": "1234",
+                        "product_id": "abcd",
+                        "serial_num": "",
+                        "type": "Keyboard",
+                    },
+                },
+            ],
+            "dead_man_switches": [
+                {
+                    "name": "Fixture network",
+                    "sensor": "Wi-Fi",
+                    "description": "Fixture",
+                    "attributes": {"name": "Fixture network"},
+                }
+            ],
+            "revoked": [
+                {
+                    "name": "Revoked network",
+                    "sensor": "Wi-Fi",
+                    "description": "Fixture",
+                    "attributes": {"name": "Revoked network"},
+                }
+            ],
+            "forgotten_device_rows": ["Hidden fixture"],
+            "appearance": "system",
+            "language": "de",
+            "require_auth": True,
+            "require_access_auth": True,
+            "require_critical_auth": True,
+            "touch_id": False,
+            "countdown_sound": False,
+            "countdown_volume": 50,
+            "check_updates": False,
+            "last_update_check": 0,
+            "armed": True,
+            "setup_completed": True,
+            "hotkey_defuse": "",
+            "hotkey_pause": "",
+            "smtp": {
+                "smtp_host": "smtp.example.test",
+                "smtp_port": "587",
+                "smtp_security": "STARTTLS",
+                "smtp_user": "fixture",
+                "smtp_password": "fixture-secret",
+                "email_sender": "sender@example.test",
+                "email_recipients": "recipient@example.test",
+            },
+            "shred": {
+                "shred_enabled": True,
+                "shred_paths": ["/fixture/path"],
+                "shred_force": False,
+                "access_notice_hidden": True,
+                "access_notice_seen": True,
+            },
+        }
+        self.assertEqual(
+            set(extension) - {"revoked"},
+            preference_module._RELEASE_1_FIELDS[""],
+        )
+        for section in ("sensors", "rule", "smtp", "shred"):
+            value = extension[section]
+            assert isinstance(value, dict)
+            self.assertEqual(
+                set(value), preference_module._RELEASE_1_FIELDS[section]
+            )
+        self.store().initialize()
+        original = self.write_document({"Redesign": extension})
+        writes = list(self.passwords.writes)
+        store = self.store()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.passwords.writes, writes)
+        self.assertEqual(len(store.preferences.approvals), 2)
+        self.assertTrue(
+            all(
+                store.is_approved(device)
+                for device in store.preferences.approvals
+            )
+        )
+        self.assertEqual(len(store.preferences.dead_man_switches), 1)
+        self.assertEqual(len(store.revoked), 1)
+        self.assertFalse(store.is_approved(store.revoked[0]))
+        before = store.preferences
+        encoded = encode_preferences(before)
+        for key, value in extension.items():
+            if key == "revoked":
+                continue
+            with self.subTest(field=key):
+                if isinstance(value, dict):
+                    section = encoded[key]
+                    self.assertIsInstance(section, dict)
+                    for field, expected in value.items():
+                        self.assertEqual(section[field], expected)
+                else:
+                    self.assertEqual(encoded[key], value)
+        revoked = store.revoked
+        store.update(preferences=replace(before, language="en"))
+        reopened = self.store()
+        self.assertEqual(reopened.preferences, replace(before, language="en"))
+        self.assertEqual(reopened.revoked, revoked)
+        self.assertTrue(
+            all(reopened.is_approved(device) for device in before.approvals)
+        )
+        self.assertFalse(reopened.is_approved(revoked[0]))
+
+    def test_unsupported_future_schema_is_not_overwritten(self) -> None:
+        self.store().initialize()
+        extension = encode_preferences(Preferences())
+        extension["version"] = 2
+        original = self.write_document({"Redesign": extension})
+        writes = list(self.passwords.writes)
+        with self.assertRaises(SettingsTransferError):
+            self.store()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.passwords.writes, writes)
+
+    def test_release_defaults_only_fill_new_fields_without_mutation(
+        self,
+    ) -> None:
+        defaults = encode_preferences(Preferences())
+        defaults["future_option"] = {"enabled": False}
+        for section in ("sensors", "rule", "smtp", "shred"):
+            values = defaults[section]
+            assert isinstance(values, dict)
+            values["future_field"] = False
+        saved = encode_preferences(Preferences())
+        sensors = saved["sensors"]
+        rule = saved["rule"]
+        assert isinstance(sensors, dict)
+        assert isinstance(rule, dict)
+        sensors["USB"] = False
+        sensors["future_field"] = True
+        rule["email"] = True
+        del saved["countdown_sound"]
+        del saved["shred"]
+        extended = preference_module._add_release_defaults(saved, defaults)
+        self.assertEqual(extended["future_option"], {"enabled": False})
+        self.assertNotIn("future_option", saved)
+        self.assertNotIn("countdown_sound", extended)
+        self.assertNotIn("shred", saved)
+        self.assertEqual(extended["shred"], {"future_field": False})
+        self.assertEqual(
+            extended["sensors"], {**sensors, "future_field": True}
+        )
+        self.assertEqual(extended["rule"], {**rule, "future_field": False})
+        extended["future_option"]["enabled"] = True
+        self.assertEqual(defaults["future_option"], {"enabled": False})
+        self.assertNotIn("future_field", rule)
+
+    def test_release_defaults_never_repair_invalid_published_fields(
+        self,
+    ) -> None:
+        defaults = encode_preferences(Preferences())
+        default_sensors = defaults["sensors"]
+        assert isinstance(default_sensors, dict)
+        default_sensors["future_sensor"] = False
+        for invalid in (None, "invalid", [], {"USB": False}):
+            with self.subTest(value=invalid):
+                saved = encode_preferences(Preferences())
+                saved["sensors"] = invalid
+                with (
+                    patch.object(
+                        preference_module,
+                        "encode_preferences",
+                        return_value=defaults,
+                    ),
+                    self.assertRaises((ValueError, KeyError, TypeError)),
+                ):
+                    decode_preferences({"Redesign": saved})
+
+    def test_new_smtp_field_defaults_on_encrypted_upgrade(self) -> None:
+        store = self.store()
+        device = usb_devices(snapshot())[0]
+        store.update(approval=(device, True))
+        before = self.path.read_bytes()
+        with patch.object(
+            preference_module,
+            "SMTP_FIELDS",
+            (*preference_module.SMTP_FIELDS, "future_smtp_field"),
+        ):
+            upgraded = self.store()
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(
+                upgraded.preferences.smtp["future_smtp_field"], ""
+            )
+            self.assertTrue(upgraded.is_approved(device))
+            upgraded.update(
+                preferences=replace(upgraded.preferences, language="de")
+            )
+            reopened = self.store()
+            self.assertEqual(
+                reopened.preferences.smtp["future_smtp_field"], ""
+            )
+            self.assertEqual(reopened.preferences.language, "de")
+            self.assertTrue(reopened.is_approved(device))
+            reopened.update(
+                preferences=replace(
+                    reopened.preferences,
+                    smtp={
+                        **reopened.preferences.smtp,
+                        "future_smtp_field": "user choice",
+                    },
+                )
+            )
+            reopened = self.store()
+            self.assertEqual(
+                reopened.preferences.smtp["future_smtp_field"], "user choice"
+            )
+            self.assertTrue(reopened.is_approved(device))
+            section = reopened.document["Redesign"]
+            assert isinstance(section, dict)
+            smtp = section["smtp"]
+            assert isinstance(smtp, dict)
+            self.assertEqual(smtp["future_smtp_field"], "user choice")
+            smtp["future_smtp_field"] = 1
+            corrupted = self.write_document(reopened.document)
+            with self.assertRaises(SettingsTransferError):
+                self.store()
+            self.assertEqual(self.path.read_bytes(), corrupted)
 
     def test_nonempty_old_only_schema_is_rejected_without_reset(self) -> None:
         """

@@ -15,10 +15,10 @@
   <a href="https://github.com/Lennolium/swiftGuard/commits/main"><img src="https://img.shields.io/github/last-commit/Lennolium/swiftGuard?label=Last%20Updated&amp;style=flat-square&amp;color=orange" alt="Letzte Aktualisierung"></a>
   <a href="https://github.com/Lennolium/swiftGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lennolium/swiftGuard/ci.yml?branch=main&amp;event=push&amp;style=flat-square&amp;label=CI" alt="CI-Status des Main-Branches"></a>
   <!-- ci:coverage --><a href="https://github.com/Lennolium/swiftGuard/actions/runs/49831854134"><img src="https://img.shields.io/badge/Coverage-92.4%25-brightgreen?style=flat-square" alt="ARM coverage snapshot: 92.4 percent"></a><!-- /ci:coverage -->
-  <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.0-brightgreen?style=flat-square" alt="Source version 1.0.0"><!-- /build:version -->
+  <!-- build:version --><img src="https://img.shields.io/badge/Version-1.0.2-brightgreen?style=flat-square" alt="Source version 1.0.2"><!-- /build:version -->
   <br>
   <a href="INSTALL.md#before-installing"><img src="https://img.shields.io/badge/macOS-15%2B-236aa6?style=flat-square&amp;logo=apple" alt="macOS 15 und neuer"></a>
-  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131.5%20MiB-yellow?style=flat-square" alt="App size: 131.5 MiB"></a><!-- /build:app-size -->
+  <!-- build:app-size --><a href="#installation"><img src="https://img.shields.io/badge/App%20size-131.6%20MiB-yellow?style=flat-square" alt="App size: 131.6 MiB"></a><!-- /build:app-size -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blueviolet?style=flat-square" alt="Lizenz GPL-3.0-only"></a>
 </div>
 <!-- markdownlint-enable MD033 -->
@@ -80,6 +80,8 @@
 - **Anpassbar:** Biometrische Authentifizierung (TouchID), Tastenkürzel und Countdown-Töne konfigurieren.
 - **Ressourcenschonend:** Auf geringen Ressourcenverbrauch für gute Leistung und Akkulaufzeit ausgelegt.
 - **Unauffällig:** Läuft in der macOS-Menüleiste und hält Unterbrechungen gering.
+
+![Bei aktivem Schutz bewertet swiftGuard überwachte Änderungen anhand deiner Einstellungen. Eine auslösende Änderung startet einen Countdown; wird er nicht entschärft, wird die konfigurierte Reaktion angefordert.](docs/branding/readme/protection-flow-de.svg)
 
 &nbsp;
 

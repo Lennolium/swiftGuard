@@ -14,10 +14,6 @@
         <translation>Authentication to defuse, pause or disable sensors</translation>
     </message>
     <message>
-        <source>Authentication to defuse or pause</source>
-        <translation type="vanished">Authentication to defuse or pause</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="175"/>
         <source>Event history warning</source>
         <translation>Event history warning</translation>
@@ -64,10 +60,6 @@
         <translation>Start the helper? Administrator approval is required.</translation>
     </message>
     <message>
-        <source>Restart the helper? Administrator approval is required.</source>
-        <translation type="vanished">Restart the helper? Administrator approval is required.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/maintenance.py" line="322"/>
         <source>Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required.</source>
         <translation>Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required.</translation>
@@ -95,10 +87,6 @@
         <translation>Start helper</translation>
     </message>
     <message>
-        <source>Start the privileged helper? Administrator approval is required. Pending actions are never replayed.</source>
-        <translation type="vanished">Start the privileged helper? Administrator approval is required. Pending actions are never replayed.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="227"/>
         <source>Helper actions unavailable · check or start the helper in Settings</source>
         <translation>Helper actions unavailable · check or start the helper in Settings</translation>
@@ -110,18 +98,10 @@
         <translation>Uninstall swiftGuard</translation>
     </message>
     <message>
-        <source>Open log folder</source>
-        <translation type="vanished">Open log folder</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/maintenance.py" line="275"/>
         <location filename="../../presentation/controllers/maintenance.py" line="283"/>
         <source>Could not open the log folder.</source>
         <translation>Could not open the log folder.</translation>
-    </message>
-    <message>
-        <source>Restart with administrator approval</source>
-        <translation type="vanished">Restart with administrator approval</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="686"/>
@@ -132,14 +112,6 @@
         <location filename="../../presentation/controllers/maintenance.py" line="304"/>
         <source>Maintenance is available only in the installed app. Install a current PKG first.</source>
         <translation>Maintenance is available only in the installed app. Install a current PKG first.</translation>
-    </message>
-    <message>
-        <source>Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required. Files selected for shredding are never deleted here.</source>
-        <translation type="vanished">Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required. Files selected for shredding are never deleted here.</translation>
-    </message>
-    <message>
-        <source>Restart the privileged helper? Helper actions will be unavailable until it reconnects. Administrator approval is required. Pending actions are never replayed.</source>
-        <translation type="vanished">Restart the privileged helper? Helper actions will be unavailable until it reconnects. Administrator approval is required. Pending actions are never replayed.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/maintenance.py" line="316"/>
@@ -258,14 +230,6 @@
         <location filename="../../core/protection/model.py" line="1325"/>
         <source>Monitoring area changed</source>
         <translation>Monitoring area changed</translation>
-    </message>
-    <message>
-        <source>Protection response triggered.</source>
-        <translation type="vanished">Protection response triggered.</translation>
-    </message>
-    <message>
-        <source>Response triggered</source>
-        <translation type="vanished">Response triggered</translation>
     </message>
     <message>
         <location filename="../../development/fixtures.py" line="174"/>
@@ -545,10 +509,6 @@
         <translation>Open swiftGuard license</translation>
     </message>
     <message>
-        <source>License: {license}</source>
-        <translation type="vanished">License: {license}</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/main.py" line="404"/>
         <source>Support</source>
         <translation>Support</translation>
@@ -614,10 +574,6 @@
         <translation>Connection and approval are independent. Approved devices do not trigger a response.</translation>
     </message>
     <message>
-        <source>Observation only. No alarm actions. Wi-Fi and power are not connected yet.</source>
-        <translation type="vanished">Observation only. No alarm actions. Wi-Fi and power are not connected yet.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="107"/>
         <source>Bluetooth observation only</source>
         <translation>Bluetooth observation only</translation>
@@ -679,10 +635,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>No matching devices.</translation>
     </message>
     <message>
-        <source>USB observation only. No alarm actions. Bluetooth, Wi-Fi and power are not connected yet.</source>
-        <translation type="vanished">USB observation only. No alarm actions. Bluetooth, Wi-Fi and power are not connected yet.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="98"/>
         <source>Observation only. No alarm actions.</source>
         <translation>Observation only. No alarm actions.</translation>
@@ -701,10 +653,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Dead-man switch</translation>
     </message>
     <message>
-        <source>Dead-man switch: connecting is always allowed. Disconnecting triggers an alarm only while protection and this sensor are active. Replaces device approval. Click again to disable.</source>
-        <translation type="vanished">Dead-man switch: connecting is always allowed. Disconnecting triggers an alarm only while protection and this sensor are active. Replaces device approval. Click again to disable.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="613"/>
         <source>✓ Approved</source>
         <translation>✓ Approved</translation>
@@ -718,10 +666,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/pages/devices.py" line="629"/>
         <source>Connected</source>
         <translation>Connected</translation>
-    </message>
-    <message>
-        <source>Approval is disabled while this device is a dead-man switch.</source>
-        <translation type="vanished">Approval is disabled while this device is a dead-man switch.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/devices.py" line="639"/>
@@ -784,14 +728,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Event history</translation>
     </message>
     <message>
-        <source>Email is sent after the countdown, including simulations. Local actions, photos and deletion are not connected. Defusing does not authenticate yet.</source>
-        <translation type="vanished">Email is sent after the countdown, including simulations. Local actions, photos and deletion are not connected. Defusing does not authenticate yet.</translation>
-    </message>
-    <message>
-        <source>For changes in monitored areas. Approved devices remain excluded.</source>
-        <translation type="vanished">For changes in monitored areas. Approved devices remain excluded.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/responses.py" line="79"/>
         <source>On this computer</source>
         <translation>On this computer</translation>
@@ -801,10 +737,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../core/protection/model.py" line="2253"/>
         <source>Local protection response</source>
         <translation>Local protection response</translation>
-    </message>
-    <message>
-        <source>The helper supports Hibernate and Shut down, not screen lock. Hibernate uses macOS sleepnow.</source>
-        <translation type="vanished">The helper supports Hibernate and Shut down, not screen lock. Hibernate uses macOS sleepnow.</translation>
     </message>
     <message>
         <source>Check helper connection</source>
@@ -925,21 +857,9 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Checking helper connection…</translation>
     </message>
     <message>
-        <source>Helper unavailable · protection actions unconfirmed</source>
-        <translation type="vanished">Helper unavailable · protection actions unconfirmed</translation>
-    </message>
-    <message>
-        <source>Root helper connected · policy limits apply</source>
-        <translation type="vanished">Root helper connected · policy limits apply</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="791"/>
         <source>Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3</source>
         <translation>Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3</translation>
-    </message>
-    <message>
-        <source>Configuration only. No files are deleted.</source>
-        <translation type="vanished">Configuration only. No files are deleted.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="176"/>
@@ -952,10 +872,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Time to defuse</translation>
     </message>
     <message>
-        <source>Turn the ring · 0–120 seconds</source>
-        <translation type="vanished">Turn the ring · 0–120 seconds</translation>
-    </message>
-    <message>
         <location filename="../../presentation/window.py" line="766"/>
         <source>Instant response · no time to defuse</source>
         <translation>Instant response · no time to defuse</translation>
@@ -964,10 +880,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/pages/developer.py" line="60"/>
         <source>Developer tools</source>
         <translation>Developer tools</translation>
-    </message>
-    <message>
-        <source>For the design preview only</source>
-        <translation type="vanished">For the design preview only</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/developer.py" line="104"/>
@@ -1112,14 +1024,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Security</translation>
     </message>
     <message>
-        <source>Authentication and alarm actions are not connected yet.</source>
-        <translation type="vanished">Authentication and alarm actions are not connected yet.</translation>
-    </message>
-    <message>
-        <source>Defusing and pausing protection use native system authentication.</source>
-        <translation type="vanished">Defusing and pausing protection use native system authentication.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
         <source>Authentication uses your macOS account password or Touch ID.</source>
         <translation>Authentication uses your macOS account password or Touch ID.</translation>
@@ -1226,22 +1130,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Stop with administrator approval</translation>
     </message>
     <message>
-        <source>Install helper</source>
-        <translation type="vanished">Install helper</translation>
-    </message>
-    <message>
-        <source>Uninstall helper</source>
-        <translation type="vanished">Uninstall helper</translation>
-    </message>
-    <message>
-        <source>Restart helper</source>
-        <translation type="vanished">Restart helper</translation>
-    </message>
-    <message>
-        <source>Not available yet. Helper installation and removal require a separate administrator-approved installer.</source>
-        <translation type="vanished">Not available yet. Helper installation and removal require a separate administrator-approved installer.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="582"/>
         <source>Updates</source>
         <translation>Updates</translation>
@@ -1303,21 +1191,9 @@ and this sensor are active. Replaces approval.</translation>
         <translation>No security incident triggered this message.</translation>
     </message>
     <message>
-        <source>No local protection action was executed.</source>
-        <translation type="vanished">No local protection action was executed.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="369"/>
         <source>Webcam photo not selected.</source>
         <translation>Webcam photo not selected.</translation>
-    </message>
-    <message>
-        <source>Unsecured: credentials and messages are sent in plain text. Use only for trusted local SMTP relays.</source>
-        <translation type="vanished">Unsecured: credentials and messages are sent in plain text. Use only for trusted local SMTP relays.</translation>
-    </message>
-    <message>
-        <source>Plain text SMTP is disabled to protect credentials. Choose SSL/TLS or STARTTLS.</source>
-        <translation type="vanished">Plain text SMTP is disabled to protect credentials. Choose SSL/TLS or STARTTLS.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/notifications.py" line="184"/>
@@ -1353,10 +1229,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>swiftGuard: Test email</translation>
     </message>
     <message>
-        <source>This is a real test email from swiftGuard. No local protection action was executed.</source>
-        <translation type="vanished">This is a real test email from swiftGuard. No local protection action was executed.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="55"/>
         <source>Developer simulation</source>
         <translation>Developer simulation</translation>
@@ -1382,10 +1254,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>swiftGuard: Protection alarm</translation>
     </message>
     <message>
-        <source>The countdown expired without defusing. Local actions, webcam photos and deletion are not connected.</source>
-        <translation type="vanished">The countdown expired without defusing. Local actions, webcam photos and deletion are not connected.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="317"/>
         <source>Alarm email queued.</source>
         <translation>Alarm email queued.</translation>
@@ -1404,10 +1272,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/controllers/notifications.py" line="49"/>
         <source>Developer test · real helper actions</source>
         <translation>Developer test · real helper actions</translation>
-    </message>
-    <message>
-        <source>Countdown expired. Local execution is tracked separately; this email does not confirm execution.</source>
-        <translation type="vanished">Countdown expired. Local execution is tracked separately; this email does not confirm execution.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/notifications.py" line="394"/>
@@ -1473,14 +1337,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/controllers/notifications.py" line="544"/>
         <source>Email notification</source>
         <translation>Email notification</translation>
-    </message>
-    <message>
-        <source>Not implemented yet: no connection is made and no email is sent.</source>
-        <translation type="vanished">Not implemented yet: no connection is made and no email is sent.</translation>
-    </message>
-    <message>
-        <source>Separate multiple recipients with semicolons or commas.</source>
-        <translation type="vanished">Separate multiple recipients with semicolons or commas.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="881"/>
@@ -1636,10 +1492,6 @@ and this sensor are active. Replaces approval.</translation>
         </translation>
     </message>
     <message>
-        <source>Not defused · protection response triggered</source>
-        <translation type="vanished">Not defused · protection response triggered</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="221"/>
         <source>Not defused · {status}</source>
         <translation>Not defused · {status}</translation>
@@ -1658,10 +1510,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/views/status.py" line="242"/>
         <source>Monitoring suspended · no protection responses</source>
         <translation>Monitoring suspended · no protection responses</translation>
-    </message>
-    <message>
-        <source>Waiting for enabled sensors or acquisition failed.</source>
-        <translation type="vanished">Waiting for enabled sensors or acquisition failed.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/status.py" line="60"/>
@@ -1722,10 +1570,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation type="vanished">{reason} · {action} · {problem}.</translation>
     </message>
     <message>
-        <source>{reason} · Response triggered: {action}.</source>
-        <translation type="vanished">{reason} · Response triggered: {action}.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="549"/>
         <source>Instant response without delay</source>
         <translation>Instant response without delay</translation>
@@ -1750,10 +1594,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/views/status.py" line="588"/>
         <source>{action}  ·  {duration}  ·  {email}</source>
         <translation>{action}  ·  {duration}  ·  {email}</translation>
-    </message>
-    <message>
-        <source>Authentication failed or was cancelled. Protection remains active.</source>
-        <translation type="vanished">Authentication failed or was cancelled. Protection remains active.</translation>
     </message>
     <message>
         <location filename="../../presentation/window.py" line="1099"/>
@@ -1788,20 +1628,8 @@ and this sensor are active. Replaces approval.</translation>
         <translation>{count} of 4 selected</translation>
     </message>
     <message>
-        <source>Monitored · click to exclude</source>
-        <translation type="vanished">Monitored · click to exclude</translation>
-    </message>
-    <message>
         <source>Ready · protection paused</source>
         <translation type="vanished">Ready · protection paused</translation>
-    </message>
-    <message>
-        <source>Excluded · click to monitor</source>
-        <translation type="vanished">Excluded · click to monitor</translation>
-    </message>
-    <message>
-        <source>{count} of 4 active</source>
-        <translation type="vanished">{count} of 4 active</translation>
     </message>
     <message numerus="yes">
         <location filename="../../presentation/views/status.py" line="419"/>
@@ -1887,10 +1715,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Bluetooth observation unavailable</translation>
     </message>
     <message>
-        <source>Observation unavailable</source>
-        <translation type="vanished">Observation unavailable</translation>
-    </message>
-    <message>
         <source>Open separate developer tools</source>
         <translation type="vanished">Open separate developer tools</translation>
     </message>
@@ -1925,10 +1749,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>FileVault status could not be verified. Check disk encryption in macOS System Settings. Monitoring remains active.</translation>
     </message>
     <message>
-        <source>Configuration verification failed. No settings were reset and monitoring was not started.</source>
-        <translation type="vanished">Configuration verification failed. No settings were reset and monitoring was not started.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/components/controls.py" line="662"/>
         <source>Event timeline</source>
         <translation>Event timeline</translation>
@@ -1952,10 +1772,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/components/controls.py" line="1014"/>
         <source>Remaining time to defuse</source>
         <translation>Remaining time to defuse</translation>
-    </message>
-    <message>
-        <source>Turn the ring · 0 seconds: respond instantly, without a defuse period</source>
-        <translation type="vanished">Turn the ring · 0 seconds: respond instantly, without a defuse period</translation>
     </message>
     <message>
         <location filename="../../presentation/components/controls.py" line="1024"/>
@@ -2009,10 +1825,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/components/controls.py" line="1411"/>
         <source>Seconds</source>
         <translation>Seconds</translation>
-    </message>
-    <message>
-        <source>Outside-click observation uses Qt activation fallback: %s</source>
-        <translation type="vanished">Outside-click observation uses Qt activation fallback: %s</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="1006"/>
@@ -2246,10 +2058,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>No battery installed</translation>
     </message>
     <message>
-        <source>Power state changed</source>
-        <translation type="vanished">Power state changed</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="841"/>
         <source>USB observation starting</source>
         <translation>USB observation starting</translation>
@@ -2407,41 +2215,17 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Local execution requested; awaiting confirmation.</translation>
     </message>
     <message>
-        <source>The execution adapter confirmed the local action.</source>
-        <translation type="vanished">The execution adapter confirmed the local action.</translation>
-    </message>
-    <message>
-        <source>No local execution backend is connected.</source>
-        <translation type="vanished">No local execution backend is connected.</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="2166"/>
         <source>Simulation only; no local action was executed.</source>
         <translation>Simulation only; no local action was executed.</translation>
-    </message>
-    <message>
-        <source>Local response timed out; execution could not be confirmed.</source>
-        <translation type="vanished">Local response timed out; execution could not be confirmed.</translation>
-    </message>
-    <message>
-        <source>Response tracking stopped for a newer incident; execution is unconfirmed.</source>
-        <translation type="vanished">Response tracking stopped for a newer incident; execution is unconfirmed.</translation>
     </message>
     <message>
         <source>The local execution adapter reported an error.</source>
         <translation type="vanished">The local execution adapter reported an error.</translation>
     </message>
     <message>
-        <source>The local execution adapter returned an invalid result.</source>
-        <translation type="vanished">The local execution adapter returned an invalid result.</translation>
-    </message>
-    <message>
         <source>The helper submitted the power command. Sleep or shutdown is not confirmed.</source>
         <translation type="vanished">The helper submitted the power command. Sleep or shutdown is not confirmed.</translation>
-    </message>
-    <message>
-        <source>Execution may be partial or unconfirmed. The action will not be retried automatically.</source>
-        <translation type="vanished">Execution may be partial or unconfirmed. The action will not be retried automatically.</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="2193"/>
@@ -2544,14 +2328,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/controllers/preferences.py" line="877"/>
         <source>Authenticate to change security settings.</source>
         <translation>Authenticate to change security settings.</translation>
-    </message>
-    <message>
-        <source>Authenticate to defuse or pause protection.</source>
-        <translation type="vanished">Authenticate to defuse or pause protection.</translation>
-    </message>
-    <message>
-        <source>Observed only · no response</source>
-        <translation type="vanished">Observed only · no response</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="1041"/>
@@ -2728,10 +2504,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Recorded only · paused</translation>
     </message>
     <message>
-        <source>Countdown expired. Local actions were not executed.</source>
-        <translation type="vanished">Countdown expired. Local actions were not executed.</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="1849"/>
         <source>No matching rule</source>
         <translation>No matching rule</translation>
@@ -2768,22 +2540,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Shredding</translation>
     </message>
     <message>
-        <source>Choose files and folders for a future alarm response.</source>
-        <translation type="vanished">Choose files and folders for a future alarm response.</translation>
-    </message>
-    <message>
-        <source>Selection only. No files are deleted. The alarm and helper actions are not connected yet.</source>
-        <translation type="vanished">Selection only. No files are deleted. The alarm and helper actions are not connected yet.</translation>
-    </message>
-    <message>
-        <source>Selection only. No files are deleted. File deletion and helper actions are not connected yet.</source>
-        <translation type="vanished">Selection only. No files are deleted. File deletion and helper actions are not connected yet.</translation>
-    </message>
-    <message>
-        <source>Secure erasure cannot be guaranteed on SSDs/APFS, snapshots or backups.</source>
-        <translation type="vanished">Secure erasure cannot be guaranteed on SSDs/APFS, snapshots or backups.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1313"/>
         <source>Add files</source>
         <translation>Add files</translation>
@@ -2794,22 +2550,6 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Add folder</translation>
     </message>
     <message>
-        <source>Remove from selection</source>
-        <translation type="vanished">Remove from selection</translation>
-    </message>
-    <message>
-        <source>Move up</source>
-        <translation type="vanished">Move up</translation>
-    </message>
-    <message>
-        <source>Move down</source>
-        <translation type="vanished">Move down</translation>
-    </message>
-    <message>
-        <source>Back to protection responses</source>
-        <translation type="vanished">Back to protection responses</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1329"/>
         <source>Selected files and folders</source>
         <translation>Selected files and folders</translation>
@@ -2818,10 +2558,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/pages/shredding.py" line="1342"/>
         <source>No files or folders selected.</source>
         <translation>No files or folders selected.</translation>
-    </message>
-    <message>
-        <source>{count} selected · no deletion</source>
-        <translation type="vanished">{count} selected · no deletion</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="703"/>
@@ -2837,10 +2573,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/pages/shredding.py" line="946"/>
         <source>Remove</source>
         <translation>Remove</translation>
-    </message>
-    <message>
-        <source>Refresh estimate</source>
-        <translation type="vanished">Refresh estimate</translation>
     </message>
     <message>
         <location filename="../../presentation/components/collapse_button.py" line="71"/>
@@ -2863,22 +2595,10 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Drag the grip to reorder. Click the cross or press Delete to remove from selection.</translation>
     </message>
     <message>
-        <source>Checking deletion permissions…</source>
-        <translation type="vanished">Checking deletion permissions…</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="142"/>
         <location filename="../../presentation/pages/shredding.py" line="149"/>
         <source>Helper Full Disk Access</source>
         <translation>Helper Full Disk Access</translation>
-    </message>
-    <message>
-        <source>To delete privacy-protected files and folders, grant the swiftGuard helper Full Disk Access in macOS System Settings. Giving only swiftGuard access does not guarantee helper access.</source>
-        <translation type="vanished">To delete privacy-protected files and folders, grant the swiftGuard helper Full Disk Access in macOS System Settings. Giving only swiftGuard access does not guarantee helper access.</translation>
-    </message>
-    <message>
-        <source>Open Privacy &amp; Security &gt; Full Disk Access. Click +, press Shift-Command-G, paste the helper path below, add it and enable its switch. macOS may require restarting the helper.</source>
-        <translation type="vanished">Open Privacy &amp; Security &gt; Full Disk Access. Click +, press Shift-Command-G, paste the helper path below, add it and enable its switch. macOS may require restarting the helper.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="195"/>
@@ -2898,30 +2618,14 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Open System Settings</translation>
     </message>
     <message>
-        <source>swiftGuard cannot reliably check this macOS permission. Continuing or hiding this notice does not confirm access. The helper still checks each selection; Full Disk Access does not remove file locks or bypass safety limits.</source>
-        <translation type="vanished">swiftGuard cannot reliably check this macOS permission. Continuing or hiding this notice does not confirm access. The helper still checks each selection; Full Disk Access does not remove file locks or bypass safety limits.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="155"/>
         <source>Allow the helper to delete privacy-protected files and folders by granting Full Disk Access.</source>
         <translation>Allow the helper to delete privacy-protected files and folders by granting Full Disk Access.</translation>
     </message>
     <message>
-        <source>The helper&apos;s test access was denied. Check Full Disk Access using the steps below.</source>
-        <translation type="vanished">The helper&apos;s test access was denied. Check Full Disk Access using the steps below.</translation>
-    </message>
-    <message>
-        <source>The helper&apos;s test access could not be checked. Review Full Disk Access using the steps below.</source>
-        <translation type="vanished">The helper&apos;s test access could not be checked. Review Full Disk Access using the steps below.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="166"/>
         <source>1. Open System Settings &gt; Privacy &amp; Security &gt; Full Disk Access.</source>
         <translation>1. Open System Settings &gt; Privacy &amp; Security &gt; Full Disk Access.</translation>
-    </message>
-    <message>
-        <source>2. Click +, then press Shift-Command-G and paste this path to add the helper.</source>
-        <translation type="vanished">2. Click +, then press Shift-Command-G and paste this path to add the helper.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="180"/>
@@ -2934,26 +2638,14 @@ and this sensor are active. Replaces approval.</translation>
         <translation>3. Enable the helper&apos;s switch. If macOS requests it, restart the helper before continuing.</translation>
     </message>
     <message>
-        <source>Do not show again</source>
-        <translation type="vanished">Do not show again</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="243"/>
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>
     <message>
-        <source>Continue to selection</source>
-        <translation type="vanished">Continue to selection</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="396"/>
         <source>Could not open System Settings. Open Privacy &amp; Security &gt; Full Disk Access manually.</source>
         <translation>Could not open System Settings. Open Privacy &amp; Security &gt; Full Disk Access manually.</translation>
-    </message>
-    <message>
-        <source>Checking helper test access…</source>
-        <translation type="vanished">Checking helper test access…</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="231"/>
@@ -3042,22 +2734,10 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Targets not added: {count}. The helper could not access the filesystem. Check that the targets are available, then select them again.</translation>
     </message>
     <message>
-        <source>Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ; refresh after files change. Even shorter estimates may exceed the policy.</source>
-        <translation type="vanished">Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ; refresh after files change. Even shorter estimates may exceed the policy.</translation>
-    </message>
-    <message>
-        <source>Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ.</source>
-        <translation type="vanished">Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1351"/>
         <location filename="../../presentation/pages/shredding.py" line="1620"/>
         <source>Helper is checking deletion permissions (up to 2 minutes). Confirm any macOS access request.</source>
         <translation>Helper is checking deletion permissions (up to 2 minutes). Confirm any macOS access request.</translation>
-    </message>
-    <message>
-        <source>Check again</source>
-        <translation type="vanished">Check again</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="1507"/>
@@ -3075,25 +2755,9 @@ and this sensor are active. Replaces approval.</translation>
         <translation>Selection changed during the check. Select the new targets again.</translation>
     </message>
     <message>
-        <source>Targets not added: {count}. The permission check timed out after 2 minutes. Confirm the macOS access request, then click Check again.</source>
-        <translation type="vanished">Targets not added: {count}. The permission check timed out after 2 minutes. Confirm the macOS access request, then click Check again.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. A selected file is locked by another process. Close the file in that app, then click Check again.</source>
-        <translation type="vanished">Targets not added: {count}. A selected file is locked by another process. Close the file in that app, then click Check again.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. The helper is busy or the check was interrupted to give an alarm action priority. Click Check again when it has finished.</source>
-        <translation type="vanished">Targets not added: {count}. The helper is busy or the check was interrupted to give an alarm action priority. Click Check again when it has finished.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1771"/>
         <source>Targets not added: {count}. The selection exceeds the helper&apos;s safety limits.</source>
         <translation>Targets not added: {count}. The selection exceeds the helper&apos;s safety limits.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. The helper could not access the filesystem. Check that the targets are available, then click Check again.</source>
-        <translation type="vanished">Targets not added: {count}. The helper could not access the filesystem. Check that the targets are available, then click Check again.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="1782"/>
@@ -3119,10 +2783,6 @@ and this sensor are active. Replaces approval.</translation>
         <location filename="../../presentation/pages/shredding.py" line="1838"/>
         <source>Select folder</source>
         <translation>Select folder</translation>
-    </message>
-    <message>
-        <source>An unexpected error occurred. Monitoring has stopped. See the application log and restart swiftGuard.</source>
-        <translation type="vanished">An unexpected error occurred. Monitoring has stopped. See the application log and restart swiftGuard.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/integrity_alert.py" line="48"/>
@@ -3252,10 +2912,6 @@ This deletes saved preferences, approvals, email credentials, event history and 
         <translation>Sleep was requested through the helper as a safety measure.</translation>
     </message>
     <message>
-        <source>Emergency response: requesting sleep only. No shredding, email or camera action is triggered.</source>
-        <translation type="vanished">Emergency response: requesting sleep only. No shredding, email or camera action is triggered.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="250"/>
         <source>Affected configuration</source>
         <translation>Affected configuration</translation>
@@ -3271,34 +2927,14 @@ This deletes saved preferences, approvals, email credentials, event history and 
         <translation>What you can do</translation>
     </message>
     <message>
-        <source>Quit swiftGuard before repairing settings. First check the log, file permissions and Keychain access. If access was denied or Keychain was locked, resolve that and restart; do not reset settings unnecessarily.
-
-If the configuration cannot be recovered, run python3 scripts/reset_settings.py from the project directory. The script previews its targets and asks for confirmation. A reset removes configuration and associated keys, including saved preferences, approvals and email credentials. Logs and history remain. Afterwards restart and configure protection again.
-
-If you also suspect altered application files, reinstall from a trusted source. Reinstalling alone does not repair configuration or Keychain entries. This check verifies configuration, not application code.</source>
-        <translation type="vanished">Quit swiftGuard before repairing settings. First check the log, file permissions and Keychain access. If access was denied or Keychain was locked, resolve that and restart; do not reset settings unnecessarily.
-
-If the configuration cannot be recovered, run python3 scripts/reset_settings.py from the project directory. The script previews its targets and asks for confirmation. A reset removes configuration and associated keys, including saved preferences, approvals and email credentials. Logs and history remain. Afterwards restart and configure protection again.
-
-If you also suspect altered application files, reinstall from a trusted source. Reinstalling alone does not repair configuration or Keychain entries. This check verifies configuration, not application code.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="318"/>
         <source>Application log</source>
         <translation>Application log</translation>
     </message>
     <message>
-        <source>A verification failure does not by itself prove tampering.</source>
-        <translation type="vanished">A verification failure does not by itself prove tampering.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="332"/>
         <source>Understood</source>
         <translation>Understood</translation>
-    </message>
-    <message>
-        <source>The helper accepted the sleep request. Actual sleep is not confirmed. No automatic retry.</source>
-        <translation type="vanished">The helper accepted the sleep request. Actual sleep is not confirmed. No automatic retry.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/integrity_alert.py" line="395"/>
@@ -3376,6 +3012,19 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <translation>Later</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/updates.py" line="355"/>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Only HTTPS links can be opened.</source>
+        <translation>Only HTTPS links can be opened.</translation>
+    </message>
+    <message>
+        <source>The link could not be opened.</source>
+        <translation>The link could not be opened.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/controllers/updates.py" line="349"/>
         <source>The release page could not be opened.</source>
         <translation>The release page could not be opened.</translation>
@@ -3414,10 +3063,6 @@ If you also suspect altered application files, reinstall from a trusted source. 
         <location filename="../../core/protection/model.py" line="1418"/>
         <source>Disabled</source>
         <translation>Disabled</translation>
-    </message>
-    <message>
-        <source>Use Fn if your keyboard requires it for F1–F12. Some system or application conflicts may not be detected.</source>
-        <translation type="vanished">Use Fn if your keyboard requires it for F1–F12. Some system or application conflicts may not be detected.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="404"/>

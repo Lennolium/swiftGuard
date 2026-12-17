@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ast
@@ -87,6 +87,26 @@ class CIWorkflowTests(unittest.TestCase):
     """
     Keep event selection, matrix checks and badge artifacts aligned.
     """
+
+    def test_community_update_requires_review_before_release(self) -> None:
+        """
+        Keep community updates manual, isolated and reviewable.
+
+        :return: None.
+        :rtype: None
+        """
+
+        workflow = (
+            ROOT / ".github/workflows/community-acknowledgements.yml"
+        ).read_text()
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("scripts/community_acknowledgements.py", workflow)
+        self.assertIn("python -m scripts.build_resources", workflow)
+        self.assertIn("gh pr create --base main", workflow)
+        self.assertNotIn("gh pr merge", workflow)
+        self.assertNotIn("gh release", workflow)
+        self.assertIn("git diff --cached --check", workflow)
 
     def test_release_and_badge_writes_are_serialized(self) -> None:
         """

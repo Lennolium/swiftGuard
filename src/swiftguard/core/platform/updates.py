@@ -13,9 +13,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -60,7 +60,7 @@ class Release:
     :type version: str
     :param url: Fixed GitHub repository tag URL.
     :type url: str
-    :param notes: Bounded release notes to display as plain text.
+    :param notes: Bounded, untrusted Markdown release notes.
     :type notes: str
     """
 
@@ -163,8 +163,8 @@ def parse_release(payload: bytes, current_version: str) -> Release | None:
     """
     Validate a stable release and compare its tag to the installed app.
 
-    Notes remain unrendered text, not trusted HTML or Markdown. Missing
-    or null bodies become empty notes. The remote html_url is ignored.
+    Notes remain untrusted. Missing or null bodies become empty notes.
+    The remote html_url is ignored.
 
     :param payload: UTF-8 GitHub JSON response, at most 256 KiB.
     :type payload: bytes

@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -1804,6 +1804,13 @@ class SwiftGuardWindow(Box):
         )
         if hasattr(self, "settings_button"):
             launchers += [self.settings_button, self.about_button]
+        about = self.boxes.get("about")
+        if about is not None:
+            acknowledgements = about.findChild(
+                QPushButton, "aboutAcknowledgements"
+            )
+            if acknowledgements is not None:
+                launchers.append(acknowledgements)
         return launchers
 
     @staticmethod
@@ -2465,9 +2472,7 @@ class SwiftGuardWindow(Box):
         self.open_buttons["sensors"].hint = translate(
             "swiftGuard", "{count} of 4 selected"
         ).format(count=self.model.ready_count)
-        connected = sum(
-            device.connected for device in self.model.devices.values()
-        )
+        connected = devices.connected_device_count(self)
         self.open_buttons["devices"].hint = translate(
             "swiftGuard", "%n connected", None, connected
         )

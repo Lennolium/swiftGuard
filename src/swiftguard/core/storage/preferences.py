@@ -13,11 +13,12 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
+import copy
 from dataclasses import dataclass, field, replace
 
 from core.platform.shortcut import (
@@ -59,6 +60,58 @@ SMTP_FIELDS = (
     "email_sender",
     "email_recipients",
 )
+
+# Frozen keys emitted by the v1.0.0 and v1.0.1 settings encoders.
+_RELEASE_1_FIELDS = {
+    "": frozenset(
+        {
+            "version",
+            "sensors",
+            "rule",
+            "approvals",
+            "dead_man_switches",
+            "forgotten_device_rows",
+            "appearance",
+            "language",
+            "require_auth",
+            "require_access_auth",
+            "require_critical_auth",
+            "touch_id",
+            "countdown_sound",
+            "countdown_volume",
+            "check_updates",
+            "last_update_check",
+            "armed",
+            "setup_completed",
+            "hotkey_defuse",
+            "hotkey_pause",
+            "smtp",
+            "shred",
+        }
+    ),
+    "sensors": frozenset({"USB", "Bluetooth", "Wi-Fi", "Power"}),
+    "rule": frozenset({"action", "email", "grace_seconds", "webcam"}),
+    "smtp": frozenset(
+        {
+            "smtp_host",
+            "smtp_port",
+            "smtp_security",
+            "smtp_user",
+            "smtp_password",
+            "email_sender",
+            "email_recipients",
+        }
+    ),
+    "shred": frozenset(
+        {
+            "shred_enabled",
+            "shred_paths",
+            "shred_force",
+            "access_notice_hidden",
+            "access_notice_seen",
+        }
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -153,6 +206,38 @@ class Preferences:
     )
 
 
+def _add_release_defaults(
+    saved: dict[str, object], defaults: dict[str, object]
+) -> dict[str, object]:
+    """
+    Fill only fields introduced after the published schema-1 releases.
+    """
+
+    result = dict(saved)
+    for key in defaults.keys() - _RELEASE_1_FIELDS[""]:
+        if key not in result:
+            result[key] = copy.deepcopy(defaults[key])
+    for section in ("sensors", "rule", "smtp", "shred"):
+        default_value = defaults.get(section)
+        if not isinstance(default_value, dict):
+            continue
+        additions = default_value.keys() - _RELEASE_1_FIELDS[section]
+        if not additions:
+            continue
+        if section not in result:
+            if section != "shred":
+                continue
+            result[section] = {}
+        saved_value = result[section]
+        if isinstance(saved_value, dict):
+            updated = dict(saved_value)
+            for key in additions:
+                if key not in updated:
+                    updated[key] = copy.deepcopy(default_value[key])
+            result[section] = updated
+    return result
+
+
 def _decode_sections(
     new: dict[str, object], defaults: Preferences
 ) -> tuple[dict[str, object], dict[str, object], int, dict[str, object]]:
@@ -236,7 +321,9 @@ def decode_preferences(document: dict[str, object]) -> Preferences:
         return replace(defaults, armed=False, setup_completed=False)
     if "Redesign" not in document:
         raise ValueError("Unsupported settings schema")
-    new = object_map(document["Redesign"])
+    new = _add_release_defaults(
+        object_map(document["Redesign"]), encode_preferences(defaults)
+    )
     shred, shred_paths, shred_enabled, shred_force = _decode_shred(new)
     forgotten_rows = _decode_forgotten(new)
     sensors, rule, seconds, smtp_fields = _decode_sections(new, defaults)
