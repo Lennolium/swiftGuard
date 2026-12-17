@@ -80,7 +80,9 @@
 - **Lightweight:** Designed to consume minimal system resources for optimal performance and battery life.
 - **Discreet:** Operates in the macOS system tray, minimizing interruptions.
 
-![With protection active, swiftGuard evaluates monitored changes against your settings. A triggering change starts a countdown; if not defused, the configured response is requested.](docs/branding/readme/protection-flow-en.svg)
+<picture>
+  <img src="docs/branding/readme/protection-flow-en.svg" alt="With protection active, swiftGuard evaluates monitored changes against your settings. A triggering change starts a countdown; if not defused, the configured response is requested.">
+</picture>
 
 &nbsp;
 

@@ -81,7 +81,9 @@
 - **Ressourcenschonend:** Auf geringen Ressourcenverbrauch für gute Leistung und Akkulaufzeit ausgelegt.
 - **Unauffällig:** Läuft in der macOS-Menüleiste und hält Unterbrechungen gering.
 
-![Bei aktivem Schutz bewertet swiftGuard überwachte Änderungen anhand deiner Einstellungen. Eine auslösende Änderung startet einen Countdown; wird er nicht entschärft, wird die konfigurierte Reaktion angefordert.](docs/branding/readme/protection-flow-de.svg)
+<picture>
+  <img src="docs/branding/readme/protection-flow-de.svg" alt="Bei aktivem Schutz bewertet swiftGuard überwachte Änderungen anhand deiner Einstellungen. Eine auslösende Änderung startet einen Countdown; wird er nicht entschärft, wird die konfigurierte Reaktion angefordert.">
+</picture>
 
 &nbsp;
 
