@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: commit-attribution-${{ github.event.pull_request.number }}
@@ -29,11 +30,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/$PR_NUMBER/head"
-          actual_head="$(git rev-parse "refs/remotes/pull/$PR_NUMBER/head")"
-          if [ "$actual_head" != "$HEAD_SHA" ]; then
-            echo "Pull request head changed; check the latest workflow run." >&2
-            exit 1
-          fi
+          bash .github/scripts/fetch_pr_head.sh "$PR_NUMBER" "$HEAD_SHA"
           python3 .github/scripts/check_commit_attribution.py "$BASE_SHA" "$HEAD_SHA"
