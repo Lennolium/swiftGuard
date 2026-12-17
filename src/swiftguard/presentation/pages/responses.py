@@ -19,7 +19,7 @@ __status__ = "Development"
 # Imports.
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
@@ -57,7 +57,13 @@ def build_responses(window: SwiftGuardWindow) -> None:
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     content = QWidget()
+    window.response_content = content
+    window.response_layout_timer = QTimer(box)
+    window.response_layout_timer.setSingleShot(True)
+    window.response_layout_timer.timeout.connect(window.arrange)
+    content.installEventFilter(window)
     scroll.setWidget(content)
     columns = horizontal(24)
     content.setLayout(columns)
