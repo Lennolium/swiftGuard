@@ -14,10 +14,6 @@
         <translation>Authentifizierung beim Entschärfen, Pausieren und Sensordeaktivieren</translation>
     </message>
     <message>
-        <source>Authentication to defuse or pause</source>
-        <translation type="vanished">Authentifizierung beim Entschärfen und Pausieren</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="175"/>
         <source>Event history warning</source>
         <translation>Warnung zum Ereignisprotokoll</translation>
@@ -64,10 +60,6 @@
         <translation>Helper starten? Dafür ist eine Administratorfreigabe erforderlich.</translation>
     </message>
     <message>
-        <source>Restart the helper? Administrator approval is required.</source>
-        <translation type="vanished">Helper neu starten? Dafür ist eine Administratorfreigabe erforderlich.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/maintenance.py" line="322"/>
         <source>Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required.</source>
         <translation>swiftGuard und den privilegierten Helper deinstallieren? Die App wird geschlossen und der Schutz beendet. Eine Administratorfreigabe ist erforderlich.</translation>
@@ -95,10 +87,6 @@
         <translation>Helper starten</translation>
     </message>
     <message>
-        <source>Start the privileged helper? Administrator approval is required. Pending actions are never replayed.</source>
-        <translation type="vanished">Den privilegierten Helper starten? Eine Administratorfreigabe ist erforderlich. Ausstehende Aktionen werden niemals erneut ausgeführt.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="227"/>
         <source>Helper actions unavailable · check or start the helper in Settings</source>
         <translation>Helper-Aktionen nicht verfügbar · Helper in den Einstellungen prüfen oder starten</translation>
@@ -110,18 +98,10 @@
         <translation>swiftGuard deinstallieren</translation>
     </message>
     <message>
-        <source>Open log folder</source>
-        <translation type="vanished">Logordner öffnen</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/maintenance.py" line="275"/>
         <location filename="../../presentation/controllers/maintenance.py" line="283"/>
         <source>Could not open the log folder.</source>
         <translation>Der Logordner konnte nicht geöffnet werden.</translation>
-    </message>
-    <message>
-        <source>Restart with administrator approval</source>
-        <translation type="vanished">Mit Administratorfreigabe neu starten</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="686"/>
@@ -132,14 +112,6 @@
         <location filename="../../presentation/controllers/maintenance.py" line="304"/>
         <source>Maintenance is available only in the installed app. Install a current PKG first.</source>
         <translation>Die Wartung ist nur in der installierten App verfügbar. Installiere zuerst eine aktuelle PKG.</translation>
-    </message>
-    <message>
-        <source>Uninstall swiftGuard and its privileged helper? The app will close and protection will stop. Administrator approval is required. Files selected for shredding are never deleted here.</source>
-        <translation type="vanished">swiftGuard und den privilegierten Helper deinstallieren? Die App wird geschlossen und der Schutz beendet. Eine Administratorfreigabe ist erforderlich. Zum Shredden ausgewählte Dateien werden hierbei niemals gelöscht.</translation>
-    </message>
-    <message>
-        <source>Restart the privileged helper? Helper actions will be unavailable until it reconnects. Administrator approval is required. Pending actions are never replayed.</source>
-        <translation type="vanished">Den privilegierten Helper neu starten? Helper-Aktionen sind bis zur erneuten Verbindung nicht verfügbar. Eine Administratorfreigabe ist erforderlich. Ausstehende Aktionen werden niemals erneut ausgeführt.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/maintenance.py" line="316"/>
@@ -258,14 +230,6 @@
         <location filename="../../core/protection/model.py" line="1325"/>
         <source>Monitoring area changed</source>
         <translation>Überwachungsbereich geändert</translation>
-    </message>
-    <message>
-        <source>Protection response triggered.</source>
-        <translation type="vanished">Schutzreaktion ausgelöst.</translation>
-    </message>
-    <message>
-        <source>Response triggered</source>
-        <translation type="vanished">Reaktion ausgelöst</translation>
     </message>
     <message>
         <location filename="../../development/fixtures.py" line="174"/>
@@ -545,10 +509,6 @@
         <translation>swiftGuard-Lizenz öffnen</translation>
     </message>
     <message>
-        <source>License: {license}</source>
-        <translation type="vanished">Lizenz: {license}</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/main.py" line="404"/>
         <source>Support</source>
         <translation>Support</translation>
@@ -614,10 +574,6 @@
         <translation>Verbindung und Freigabe sind unabhängig. Freigegebene Geräte lösen keine Reaktion aus.</translation>
     </message>
     <message>
-        <source>Observation only. No alarm actions. Wi-Fi and power are not connected yet.</source>
-        <translation type="vanished">Nur Beobachtung. Keine Alarmaktionen. WLAN und Stromversorgung sind noch nicht angebunden.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="107"/>
         <source>Bluetooth observation only</source>
         <translation>Nur Bluetooth-Beobachtung</translation>
@@ -679,10 +635,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Keine passenden Geräte.</translation>
     </message>
     <message>
-        <source>USB observation only. No alarm actions. Bluetooth, Wi-Fi and power are not connected yet.</source>
-        <translation type="vanished">Nur USB-Beobachtung. Keine Alarmaktionen. Bluetooth, WLAN und Stromversorgung sind noch nicht angebunden.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="98"/>
         <source>Observation only. No alarm actions.</source>
         <translation>Nur Beobachtung. Keine Alarmaktionen.</translation>
@@ -701,10 +653,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Dead-Man-Switch</translation>
     </message>
     <message>
-        <source>Dead-man switch: connecting is always allowed. Disconnecting triggers an alarm only while protection and this sensor are active. Replaces device approval. Click again to disable.</source>
-        <translation type="vanished">Dead-Man-Switch: Verbinden ist immer erlaubt. Eine Trennung löst nur bei aktivem Schutz und eingeschaltetem Sensor Alarm aus. Ersetzt die Gerätefreigabe. Zum Deaktivieren erneut klicken.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/devices.py" line="613"/>
         <source>✓ Approved</source>
         <translation>✓ Freigegeben</translation>
@@ -718,10 +666,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/pages/devices.py" line="629"/>
         <source>Connected</source>
         <translation>Verbunden</translation>
-    </message>
-    <message>
-        <source>Approval is disabled while this device is a dead-man switch.</source>
-        <translation type="vanished">Die Freigabe ist deaktiviert, solange dieses Gerät als Dead-Man-Switch eingerichtet ist.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/devices.py" line="639"/>
@@ -784,14 +728,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Ereignisverlauf</translation>
     </message>
     <message>
-        <source>Email is sent after the countdown, including simulations. Local actions, photos and deletion are not connected. Defusing does not authenticate yet.</source>
-        <translation type="vanished">E-Mail nach Ablauf der Frist, auch bei Simulationen. Systemaktionen, Fotos und Löschen sind noch nicht angebunden. Entschärfen erfolgt noch ohne Authentifizierung.</translation>
-    </message>
-    <message>
-        <source>For changes in monitored areas. Approved devices remain excluded.</source>
-        <translation type="vanished">Bei Änderungen in aktiven Bereichen. Freigegebene Geräte bleiben ausgenommen.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/responses.py" line="79"/>
         <source>On this computer</source>
         <translation>Auf diesem Computer</translation>
@@ -801,10 +737,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../core/protection/model.py" line="2253"/>
         <source>Local protection response</source>
         <translation>Lokale Schutzreaktion</translation>
-    </message>
-    <message>
-        <source>The helper supports Hibernate and Shut down, not screen lock. Hibernate uses macOS sleepnow.</source>
-        <translation type="vanished">Der Helper unterstützt Hibernate und Herunterfahren, nicht die Bildschirmsperre. Hibernate verwendet macOS sleepnow.</translation>
     </message>
     <message>
         <source>Check helper connection</source>
@@ -925,21 +857,9 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Helper-Verbindung wird geprüft…</translation>
     </message>
     <message>
-        <source>Helper unavailable · protection actions unconfirmed</source>
-        <translation type="vanished">Helper nicht verfügbar · Schutzaktionen unbestätigt</translation>
-    </message>
-    <message>
-        <source>Root helper connected · policy limits apply</source>
-        <translation type="vanished">Root-Helper verbunden · Richtlinie begrenzt Aktionen</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="791"/>
         <source>Helper capabilities: shutdown %1 · hibernate %2 · filesystem %3</source>
         <translation>Helper-Freigaben: Herunterfahren %1 · Hibernate %2 · Dateizugriff %3</translation>
-    </message>
-    <message>
-        <source>Configuration only. No files are deleted.</source>
-        <translation type="vanished">Nur Konfiguration. Es werden keine Dateien gelöscht.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/responses.py" line="176"/>
@@ -952,10 +872,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Zeit zum Entschärfen</translation>
     </message>
     <message>
-        <source>Turn the ring · 0–120 seconds</source>
-        <translation type="vanished">Am Ring drehen · 0–120 Sekunden</translation>
-    </message>
-    <message>
         <location filename="../../presentation/window.py" line="766"/>
         <source>Instant response · no time to defuse</source>
         <translation>Sofortreaktion · keine Zeit zum Entschärfen</translation>
@@ -964,10 +880,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/pages/developer.py" line="60"/>
         <source>Developer tools</source>
         <translation>Entwicklerwerkzeuge</translation>
-    </message>
-    <message>
-        <source>For the design preview only</source>
-        <translation type="vanished">Nur für die Designvorschau</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/developer.py" line="104"/>
@@ -1112,14 +1024,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Sicherheit</translation>
     </message>
     <message>
-        <source>Authentication and alarm actions are not connected yet.</source>
-        <translation type="vanished">Authentifizierung und Alarmaktionen sind noch nicht angebunden.</translation>
-    </message>
-    <message>
-        <source>Defusing and pausing protection use native system authentication.</source>
-        <translation type="vanished">Entschärfen und Pausieren verwenden die native Systemauthentifizierung.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="314"/>
         <source>Authentication uses your macOS account password or Touch ID.</source>
         <translation>Die Authentifizierung verwendet dein macOS-Benutzerpasswort oder Touch ID.</translation>
@@ -1226,22 +1130,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Mit Administratorfreigabe stoppen</translation>
     </message>
     <message>
-        <source>Install helper</source>
-        <translation type="vanished">Helper installieren</translation>
-    </message>
-    <message>
-        <source>Uninstall helper</source>
-        <translation type="vanished">Helper deinstallieren</translation>
-    </message>
-    <message>
-        <source>Restart helper</source>
-        <translation type="vanished">Helper neu starten</translation>
-    </message>
-    <message>
-        <source>Not available yet. Helper installation and removal require a separate administrator-approved installer.</source>
-        <translation type="vanished">Noch nicht verfügbar. Installation und Entfernung benötigen einen separaten Installer mit Administratorfreigabe.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/settings.py" line="582"/>
         <source>Updates</source>
         <translation>Updates</translation>
@@ -1303,21 +1191,9 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Diese Nachricht wurde nicht durch einen Sicherheitsvorfall ausgelöst.</translation>
     </message>
     <message>
-        <source>No local protection action was executed.</source>
-        <translation type="vanished">Es wurde keine lokale Schutzaktion ausgeführt.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="369"/>
         <source>Webcam photo not selected.</source>
         <translation>Webcam-Foto nicht ausgewählt.</translation>
-    </message>
-    <message>
-        <source>Unsecured: credentials and messages are sent in plain text. Use only for trusted local SMTP relays.</source>
-        <translation type="vanished">Ungesichert: Zugangsdaten und Nachrichten werden im Klartext übertragen. Nur für vertrauenswürdige lokale SMTP-Relays verwenden.</translation>
-    </message>
-    <message>
-        <source>Plain text SMTP is disabled to protect credentials. Choose SSL/TLS or STARTTLS.</source>
-        <translation type="vanished">Unverschlüsseltes SMTP ist zum Schutz der Zugangsdaten deaktiviert. SSL/TLS oder STARTTLS auswählen.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/notifications.py" line="184"/>
@@ -1353,10 +1229,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>swiftGuard: Test-E-Mail</translation>
     </message>
     <message>
-        <source>This is a real test email from swiftGuard. No local protection action was executed.</source>
-        <translation type="vanished">Dies ist eine echte Test-E-Mail von swiftGuard. Es wurde keine lokale Schutzaktion ausgeführt.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="55"/>
         <source>Developer simulation</source>
         <translation>Entwickler-Simulation</translation>
@@ -1382,10 +1254,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>swiftGuard: Schutzalarm</translation>
     </message>
     <message>
-        <source>The countdown expired without defusing. Local actions, webcam photos and deletion are not connected.</source>
-        <translation type="vanished">Die Frist ist ohne Entschärfung abgelaufen. Systemaktionen, Webcam-Fotos und Löschen sind noch nicht angebunden.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/controllers/notifications.py" line="317"/>
         <source>Alarm email queued.</source>
         <translation>Alarm-E-Mail zum Versand vorgemerkt.</translation>
@@ -1404,10 +1272,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/controllers/notifications.py" line="49"/>
         <source>Developer test · real helper actions</source>
         <translation>Entwicklertest · echte Helper-Aktionen</translation>
-    </message>
-    <message>
-        <source>Countdown expired. Local execution is tracked separately; this email does not confirm execution.</source>
-        <translation type="vanished">Die Frist ist abgelaufen. Die lokale Ausführung wird separat erfasst; diese E-Mail bestätigt keine Ausführung.</translation>
     </message>
     <message>
         <location filename="../../presentation/controllers/notifications.py" line="394"/>
@@ -1473,14 +1337,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/controllers/notifications.py" line="544"/>
         <source>Email notification</source>
         <translation>E-Mail-Benachrichtigung</translation>
-    </message>
-    <message>
-        <source>Not implemented yet: no connection is made and no email is sent.</source>
-        <translation type="vanished">Noch ohne Funktion: Es wird keine Verbindung aufgebaut und keine E-Mail versendet.</translation>
-    </message>
-    <message>
-        <source>Separate multiple recipients with semicolons or commas.</source>
-        <translation type="vanished">Mehrere Empfänger mit Semikolon oder Komma trennen.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="881"/>
@@ -1636,10 +1492,6 @@ Ersetzt die Gerätefreigabe.</translation>
         </translation>
     </message>
     <message>
-        <source>Not defused · protection response triggered</source>
-        <translation type="vanished">Nicht entschärft · Schutzreaktion ausgelöst</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="221"/>
         <source>Not defused · {status}</source>
         <translation>Nicht entschärft · {status}</translation>
@@ -1658,10 +1510,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/views/status.py" line="242"/>
         <source>Monitoring suspended · no protection responses</source>
         <translation>Überwachung ausgesetzt · keine Schutzreaktionen</translation>
-    </message>
-    <message>
-        <source>Waiting for enabled sensors or acquisition failed.</source>
-        <translation type="vanished">Sensorabfragen stehen aus oder sind fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/status.py" line="60"/>
@@ -1722,10 +1570,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation type="vanished">{reason} · {action} · {problem}.</translation>
     </message>
     <message>
-        <source>{reason} · Response triggered: {action}.</source>
-        <translation type="vanished">{reason} · {action} ausgelöst.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/status.py" line="549"/>
         <source>Instant response without delay</source>
         <translation>Sofortreaktion ohne Wartezeit</translation>
@@ -1750,10 +1594,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/views/status.py" line="588"/>
         <source>{action}  ·  {duration}  ·  {email}</source>
         <translation>{action}  ·  {duration}  ·  {email}</translation>
-    </message>
-    <message>
-        <source>Authentication failed or was cancelled. Protection remains active.</source>
-        <translation type="vanished">Authentifizierung fehlgeschlagen oder abgebrochen. Schutz bleibt aktiv.</translation>
     </message>
     <message>
         <location filename="../../presentation/window.py" line="1099"/>
@@ -1788,20 +1628,8 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>{count} von 4 ausgewählt</translation>
     </message>
     <message>
-        <source>Monitored · click to exclude</source>
-        <translation type="vanished">Überwacht · klicken zum Ausnehmen</translation>
-    </message>
-    <message>
         <source>Ready · protection paused</source>
         <translation type="vanished">Bereit · Schutz pausiert</translation>
-    </message>
-    <message>
-        <source>Excluded · click to monitor</source>
-        <translation type="vanished">Ausgenommen · klicken zum Überwachen</translation>
-    </message>
-    <message>
-        <source>{count} of 4 active</source>
-        <translation type="vanished">{count} von 4 aktiv</translation>
     </message>
     <message numerus="yes">
         <location filename="../../presentation/views/status.py" line="419"/>
@@ -1887,10 +1715,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Bluetooth-Beobachtung nicht verfügbar</translation>
     </message>
     <message>
-        <source>Observation unavailable</source>
-        <translation type="vanished">Beobachtung nicht verfügbar</translation>
-    </message>
-    <message>
         <source>Open separate developer tools</source>
         <translation type="vanished">Open separate developer tools</translation>
     </message>
@@ -1925,10 +1749,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Der FileVault-Status konnte nicht geprüft werden. Prüfe die Festplattenverschlüsselung in den macOS-Systemeinstellungen. Die Überwachung bleibt aktiv.</translation>
     </message>
     <message>
-        <source>Configuration verification failed. No settings were reset and monitoring was not started.</source>
-        <translation type="vanished">Konfigurationsprüfung fehlgeschlagen. Es wurden keine Einstellungen zurückgesetzt und die Überwachung wurde nicht gestartet.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/components/controls.py" line="662"/>
         <source>Event timeline</source>
         <translation>Ereigniszeitstrahl</translation>
@@ -1952,10 +1772,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/components/controls.py" line="1014"/>
         <source>Remaining time to defuse</source>
         <translation>Verbleibende Entschärfungszeit</translation>
-    </message>
-    <message>
-        <source>Turn the ring · 0 seconds: respond instantly, without a defuse period</source>
-        <translation type="vanished">Am Ring drehen · 0 Sekunden: sofort reagieren, ohne Entschärfungsfrist</translation>
     </message>
     <message>
         <location filename="../../presentation/components/controls.py" line="1024"/>
@@ -2009,10 +1825,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/components/controls.py" line="1411"/>
         <source>Seconds</source>
         <translation>Sekunden</translation>
-    </message>
-    <message>
-        <source>Outside-click observation uses Qt activation fallback: %s</source>
-        <translation type="vanished">Outside-click observation uses Qt activation fallback: %s</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="1006"/>
@@ -2246,10 +2058,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Kein Akku installiert</translation>
     </message>
     <message>
-        <source>Power state changed</source>
-        <translation type="vanished">Stromversorgungszustand geändert</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="841"/>
         <source>USB observation starting</source>
         <translation>USB-Beobachtung startet</translation>
@@ -2407,41 +2215,17 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Lokale Ausführung angefordert; Bestätigung ausstehend.</translation>
     </message>
     <message>
-        <source>The execution adapter confirmed the local action.</source>
-        <translation type="vanished">Der Ausführungsadapter hat die lokale Aktion bestätigt.</translation>
-    </message>
-    <message>
-        <source>No local execution backend is connected.</source>
-        <translation type="vanished">Es ist kein Backend für die lokale Ausführung angebunden.</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="2166"/>
         <source>Simulation only; no local action was executed.</source>
         <translation>Nur Simulation; es wurde keine lokale Aktion ausgeführt.</translation>
-    </message>
-    <message>
-        <source>Local response timed out; execution could not be confirmed.</source>
-        <translation type="vanished">Zeitüberschreitung der lokalen Reaktion; die Ausführung konnte nicht bestätigt werden.</translation>
-    </message>
-    <message>
-        <source>Response tracking stopped for a newer incident; execution is unconfirmed.</source>
-        <translation type="vanished">Die Reaktionsverfolgung wurde für einen neueren Vorfall beendet; die Ausführung ist unbestätigt.</translation>
     </message>
     <message>
         <source>The local execution adapter reported an error.</source>
         <translation type="vanished">Der lokale Ausführungsadapter hat einen Fehler gemeldet.</translation>
     </message>
     <message>
-        <source>The local execution adapter returned an invalid result.</source>
-        <translation type="vanished">Der lokale Ausführungsadapter hat ein ungültiges Ergebnis geliefert.</translation>
-    </message>
-    <message>
         <source>The helper submitted the power command. Sleep or shutdown is not confirmed.</source>
         <translation type="vanished">Der Helper hat den Systembefehl übermittelt. Ruhezustand oder Herunterfahren ist nicht bestätigt.</translation>
-    </message>
-    <message>
-        <source>Execution may be partial or unconfirmed. The action will not be retried automatically.</source>
-        <translation type="vanished">Die Ausführung kann teilweise erfolgt oder unbestätigt sein. Die Aktion wird nicht automatisch wiederholt.</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="2193"/>
@@ -2544,14 +2328,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/controllers/preferences.py" line="877"/>
         <source>Authenticate to change security settings.</source>
         <translation>Zum Ändern der Sicherheitseinstellungen authentifizieren.</translation>
-    </message>
-    <message>
-        <source>Authenticate to defuse or pause protection.</source>
-        <translation type="vanished">Zum Entschärfen oder Pausieren authentifizieren.</translation>
-    </message>
-    <message>
-        <source>Observed only · no response</source>
-        <translation type="vanished">Nur beobachtet · keine Reaktion</translation>
     </message>
     <message>
         <location filename="../../core/protection/model.py" line="1041"/>
@@ -2728,10 +2504,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Nur erfasst · pausiert</translation>
     </message>
     <message>
-        <source>Countdown expired. Local actions were not executed.</source>
-        <translation type="vanished">Frist abgelaufen. Keine lokalen Aktionen ausgeführt.</translation>
-    </message>
-    <message>
         <location filename="../../core/protection/model.py" line="1849"/>
         <source>No matching rule</source>
         <translation>Keine passende Regel</translation>
@@ -2768,22 +2540,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Shredding</translation>
     </message>
     <message>
-        <source>Choose files and folders for a future alarm response.</source>
-        <translation type="vanished">Dateien und Ordner für eine spätere Alarmaktion auswählen.</translation>
-    </message>
-    <message>
-        <source>Selection only. No files are deleted. The alarm and helper actions are not connected yet.</source>
-        <translation type="vanished">Nur Auswahl. Es werden keine Dateien gelöscht. Alarm- und Helper-Aktionen sind noch nicht angebunden.</translation>
-    </message>
-    <message>
-        <source>Selection only. No files are deleted. File deletion and helper actions are not connected yet.</source>
-        <translation type="vanished">Nur Auswahl. Es werden keine Dateien gelöscht. Löschen und Helper-Aktionen sind noch nicht angebunden.</translation>
-    </message>
-    <message>
-        <source>Secure erasure cannot be guaranteed on SSDs/APFS, snapshots or backups.</source>
-        <translation type="vanished">Sicheres Löschen ist auf SSDs/APFS sowie in Snapshots oder Backups nicht garantiert.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1313"/>
         <source>Add files</source>
         <translation>Dateien hinzufügen</translation>
@@ -2794,22 +2550,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Ordner hinzufügen</translation>
     </message>
     <message>
-        <source>Remove from selection</source>
-        <translation type="vanished">Aus Auswahl entfernen</translation>
-    </message>
-    <message>
-        <source>Move up</source>
-        <translation type="vanished">Nach oben</translation>
-    </message>
-    <message>
-        <source>Move down</source>
-        <translation type="vanished">Nach unten</translation>
-    </message>
-    <message>
-        <source>Back to protection responses</source>
-        <translation type="vanished">Zurück zu Schutzaktionen</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1329"/>
         <source>Selected files and folders</source>
         <translation>Ausgewählte Dateien und Ordner</translation>
@@ -2818,10 +2558,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/pages/shredding.py" line="1342"/>
         <source>No files or folders selected.</source>
         <translation>Keine Dateien oder Ordner ausgewählt.</translation>
-    </message>
-    <message>
-        <source>{count} selected · no deletion</source>
-        <translation type="vanished">{count} ausgewählt · kein Löschen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="703"/>
@@ -2837,10 +2573,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/pages/shredding.py" line="946"/>
         <source>Remove</source>
         <translation>Entfernen</translation>
-    </message>
-    <message>
-        <source>Refresh estimate</source>
-        <translation type="vanished">Schätzung aktualisieren</translation>
     </message>
     <message>
         <location filename="../../presentation/components/collapse_button.py" line="71"/>
@@ -2863,22 +2595,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Am Griff ziehen, um die Reihenfolge zu ändern. Das Kreuz anklicken oder die Löschtaste drücken, um den Eintrag aus der Auswahl zu entfernen.</translation>
     </message>
     <message>
-        <source>Checking deletion permissions…</source>
-        <translation type="vanished">Löschberechtigungen werden geprüft…</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="142"/>
         <location filename="../../presentation/pages/shredding.py" line="149"/>
         <source>Helper Full Disk Access</source>
         <translation>Festplattenvollzugriff für den Helper</translation>
-    </message>
-    <message>
-        <source>To delete privacy-protected files and folders, grant the swiftGuard helper Full Disk Access in macOS System Settings. Giving only swiftGuard access does not guarantee helper access.</source>
-        <translation type="vanished">Zum Löschen datenschutzgeschützter Dateien und Ordner gewähre dem swiftGuard-Helper Festplattenvollzugriff in den macOS-Systemeinstellungen. Zugriff nur für swiftGuard garantiert keinen Zugriff für den Helper.</translation>
-    </message>
-    <message>
-        <source>Open Privacy &amp; Security &gt; Full Disk Access. Click +, press Shift-Command-G, paste the helper path below, add it and enable its switch. macOS may require restarting the helper.</source>
-        <translation type="vanished">Öffne Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff. Klicke auf +, drücke Umschalt-Befehl-G, füge den Helper-Pfad unten ein, füge ihn hinzu und aktiviere seinen Schalter. macOS kann einen Neustart des Helpers erfordern.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="195"/>
@@ -2898,30 +2618,14 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Systemeinstellungen öffnen</translation>
     </message>
     <message>
-        <source>swiftGuard cannot reliably check this macOS permission. Continuing or hiding this notice does not confirm access. The helper still checks each selection; Full Disk Access does not remove file locks or bypass safety limits.</source>
-        <translation type="vanished">swiftGuard kann diese macOS-Berechtigung nicht verlässlich prüfen. Fortfahren oder Ausblenden dieses Hinweises bestätigt keinen Zugriff. Der Helper prüft weiterhin jede Auswahl; Festplattenvollzugriff hebt keine Dateisperren oder Sicherheitsgrenzen auf.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="155"/>
         <source>Allow the helper to delete privacy-protected files and folders by granting Full Disk Access.</source>
         <translation>Gewähre dem Helper Festplattenvollzugriff, damit er datenschutzgeschützte Dateien und Ordner löschen kann.</translation>
     </message>
     <message>
-        <source>The helper&apos;s test access was denied. Check Full Disk Access using the steps below.</source>
-        <translation type="vanished">Der Testzugriff des Helpers wurde verweigert. Prüfe den Festplattenvollzugriff mit den folgenden Schritten.</translation>
-    </message>
-    <message>
-        <source>The helper&apos;s test access could not be checked. Review Full Disk Access using the steps below.</source>
-        <translation type="vanished">Der Testzugriff des Helpers konnte nicht geprüft werden. Prüfe den Festplattenvollzugriff mit den folgenden Schritten.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="166"/>
         <source>1. Open System Settings &gt; Privacy &amp; Security &gt; Full Disk Access.</source>
         <translation>1. Öffne Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff.</translation>
-    </message>
-    <message>
-        <source>2. Click +, then press Shift-Command-G and paste this path to add the helper.</source>
-        <translation type="vanished">2. Klicke auf +, drücke Umschalt-Befehl-G und füge diesen Pfad ein, um den Helper hinzuzufügen.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="180"/>
@@ -2934,26 +2638,14 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>3. Aktiviere den Schalter des Helpers. Falls macOS dazu auffordert, starte den Helper vor dem Fortfahren neu.</translation>
     </message>
     <message>
-        <source>Do not show again</source>
-        <translation type="vanished">Nicht erneut anzeigen</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="243"/>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <source>Continue to selection</source>
-        <translation type="vanished">Weiter zur Auswahl</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="396"/>
         <source>Could not open System Settings. Open Privacy &amp; Security &gt; Full Disk Access manually.</source>
         <translation>Die Systemeinstellungen konnten nicht geöffnet werden. Öffne Datenschutz &amp; Sicherheit &gt; Festplattenvollzugriff manuell.</translation>
-    </message>
-    <message>
-        <source>Checking helper test access…</source>
-        <translation type="vanished">Testzugriff des Helpers wird geprüft…</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="231"/>
@@ -3042,22 +2734,10 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Nicht hinzugefügte Ziele: {count}. Der Helper konnte nicht auf das Dateisystem zugreifen. Prüfe, ob die Ziele verfügbar sind, und wähle sie anschließend nochmals aus.</translation>
     </message>
     <message>
-        <source>Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ; refresh after files change. Even shorter estimates may exceed the policy.</source>
-        <translation type="vanished">Grobe Schätzung mit 50 MiB/s für Überschreiben und Überprüfung. Tatsächliche Dauer und Policy-Grenzen können abweichen; nach Dateiänderungen aktualisieren. Auch kürzere Schätzungen können die Policy überschreiten.</translation>
-    </message>
-    <message>
-        <source>Rough estimate using 50 MiB/s for overwrite and verification. Actual duration and policy limits may differ.</source>
-        <translation type="vanished">Grobe Schätzung mit 50 MiB/s für Überschreiben und Überprüfung. Tatsächliche Dauer und Policy-Grenzen können abweichen.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1351"/>
         <location filename="../../presentation/pages/shredding.py" line="1620"/>
         <source>Helper is checking deletion permissions (up to 2 minutes). Confirm any macOS access request.</source>
         <translation>Der Helper prüft die Löschberechtigungen (bis zu 2 Minuten). Bestätige gegebenenfalls die macOS-Zugriffsabfrage.</translation>
-    </message>
-    <message>
-        <source>Check again</source>
-        <translation type="vanished">Erneut prüfen</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="1507"/>
@@ -3075,25 +2755,9 @@ Ersetzt die Gerätefreigabe.</translation>
         <translation>Die Auswahl wurde während der Prüfung geändert. Bitte wähle die neuen Ziele erneut aus.</translation>
     </message>
     <message>
-        <source>Targets not added: {count}. The permission check timed out after 2 minutes. Confirm the macOS access request, then click Check again.</source>
-        <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Die Berechtigungsprüfung hat nach 2 Minuten das Zeitlimit überschritten. Bestätige die macOS-Zugriffsabfrage und klicke dann auf „Erneut prüfen“.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. A selected file is locked by another process. Close the file in that app, then click Check again.</source>
-        <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Eine ausgewählte Datei ist durch einen anderen Prozess gesperrt. Schließe die Datei in dieser App und klicke dann auf „Erneut prüfen“.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. The helper is busy or the check was interrupted to give an alarm action priority. Click Check again when it has finished.</source>
-        <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Der Helper ist beschäftigt oder die Prüfung wurde zugunsten einer Alarmaktion unterbrochen. Klicke anschließend auf „Erneut prüfen“.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/pages/shredding.py" line="1771"/>
         <source>Targets not added: {count}. The selection exceeds the helper&apos;s safety limits.</source>
         <translation>Nicht hinzugefügte Ziele: {count}. Die Auswahl überschreitet die Sicherheitsgrenzen des Helpers.</translation>
-    </message>
-    <message>
-        <source>Targets not added: {count}. The helper could not access the filesystem. Check that the targets are available, then click Check again.</source>
-        <translation type="vanished">Nicht hinzugefügte Ziele: {count}. Der Helper konnte nicht auf das Dateisystem zugreifen. Prüfe, ob die Ziele verfügbar sind, und klicke dann auf „Erneut prüfen“.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/shredding.py" line="1782"/>
@@ -3119,10 +2783,6 @@ Ersetzt die Gerätefreigabe.</translation>
         <location filename="../../presentation/pages/shredding.py" line="1838"/>
         <source>Select folder</source>
         <translation>Ordner auswählen</translation>
-    </message>
-    <message>
-        <source>An unexpected error occurred. Monitoring has stopped. See the application log and restart swiftGuard.</source>
-        <translation type="vanished">Ein unerwarteter Fehler ist aufgetreten. Die Überwachung wurde beendet. Prüfen Sie das Anwendungsprotokoll und starten Sie swiftGuard neu.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/integrity_alert.py" line="48"/>
@@ -3252,10 +2912,6 @@ Dabei werden gespeicherte Einstellungen, Freigaben, E-Mail-Zugangsdaten, Ereigni
         <translation>Der Ruhezustand wurde als Sicherheitsmaßnahme über den Helper angefordert.</translation>
     </message>
     <message>
-        <source>Emergency response: requesting sleep only. No shredding, email or camera action is triggered.</source>
-        <translation type="vanished">Notfallreaktion: Nur Ruhezustand wird angefordert. Es werden kein Shredding, kein E-Mail-Versand und keine Kameraaufnahme ausgelöst.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="250"/>
         <source>Affected configuration</source>
         <translation>Betroffene Konfiguration</translation>
@@ -3271,34 +2927,14 @@ Dabei werden gespeicherte Einstellungen, Freigaben, E-Mail-Zugangsdaten, Ereigni
         <translation>Was du tun kannst</translation>
     </message>
     <message>
-        <source>Quit swiftGuard before repairing settings. First check the log, file permissions and Keychain access. If access was denied or Keychain was locked, resolve that and restart; do not reset settings unnecessarily.
-
-If the configuration cannot be recovered, run python3 scripts/reset_settings.py from the project directory. The script previews its targets and asks for confirmation. A reset removes configuration and associated keys, including saved preferences, approvals and email credentials. Logs and history remain. Afterwards restart and configure protection again.
-
-If you also suspect altered application files, reinstall from a trusted source. Reinstalling alone does not repair configuration or Keychain entries. This check verifies configuration, not application code.</source>
-        <translation type="vanished">Beende swiftGuard vor einer Reparatur. Prüfe zuerst das Protokoll, die Dateirechte und den Schlüsselbund-Zugriff. Wurde der Zugriff verweigert oder war der Schlüsselbund gesperrt, behebe dies und starte neu; setze die Einstellungen nicht unnötig zurück.
-
-Falls die Konfiguration nicht wiederherstellbar ist, führe im Projektordner python3 scripts/reset_settings.py aus. Das Skript zeigt zunächst die betroffenen Einträge und fragt nach Bestätigung. Das Zurücksetzen entfernt die Konfiguration und zugehörige Schlüssel, einschließlich gespeicherter Einstellungen, Freigaben und E-Mail-Zugangsdaten. Protokolle und Verlauf bleiben erhalten. Starte anschließend neu und richte den Schutz wieder ein.
-
-Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App aus einer vertrauenswürdigen Quelle neu. Eine Neuinstallation allein repariert weder Konfiguration noch Schlüsselbund-Einträge. Diese Prüfung verifiziert die Konfiguration, nicht den Programmcode.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="318"/>
         <source>Application log</source>
         <translation>Anwendungsprotokoll</translation>
     </message>
     <message>
-        <source>A verification failure does not by itself prove tampering.</source>
-        <translation type="vanished">Eine fehlgeschlagene Prüfung allein belegt keine Manipulation.</translation>
-    </message>
-    <message>
         <location filename="../../presentation/views/integrity_alert.py" line="332"/>
         <source>Understood</source>
         <translation>Verstanden</translation>
-    </message>
-    <message>
-        <source>The helper accepted the sleep request. Actual sleep is not confirmed. No automatic retry.</source>
-        <translation type="vanished">Der Helper hat die Ruhezustandsanfrage angenommen. Der tatsächliche Ruhezustand ist nicht bestätigt. Kein automatischer Neuversuch.</translation>
     </message>
     <message>
         <location filename="../../presentation/views/integrity_alert.py" line="395"/>
@@ -3376,6 +3012,19 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <translation>Später</translation>
     </message>
     <message>
+        <location filename="../../presentation/controllers/updates.py" line="355"/>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Only HTTPS links can be opened.</source>
+        <translation>Nur HTTPS-Links können geöffnet werden.</translation>
+    </message>
+    <message>
+        <source>The link could not be opened.</source>
+        <translation>Der Link konnte nicht geöffnet werden.</translation>
+    </message>
+    <message>
         <location filename="../../presentation/controllers/updates.py" line="349"/>
         <source>The release page could not be opened.</source>
         <translation>Die Release-Seite konnte nicht geöffnet werden.</translation>
@@ -3414,10 +3063,6 @@ Falls du zusätzlich veränderte Programmdateien vermutest, installiere die App 
         <location filename="../../core/protection/model.py" line="1418"/>
         <source>Disabled</source>
         <translation>Deaktiviert</translation>
-    </message>
-    <message>
-        <source>Use Fn if your keyboard requires it for F1–F12. Some system or application conflicts may not be detected.</source>
-        <translation type="vanished">Verwenden Sie Fn, falls Ihre Tastatur dies für F1–F12 benötigt. Manche Konflikte mit System oder Anwendungen werden möglicherweise nicht erkannt.</translation>
     </message>
     <message>
         <location filename="../../presentation/pages/settings.py" line="404"/>

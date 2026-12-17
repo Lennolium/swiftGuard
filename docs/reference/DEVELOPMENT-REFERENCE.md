@@ -114,6 +114,36 @@ source files. Shared deterministic clocks live in `tests/support/`, and
 For example, run incident tests with
 `QT_QPA_PLATFORM=offscreen .venv-python315/bin/python -B -m unittest tests.core.protection.test_incident -q`.
 
+### Evolving encrypted settings
+
+The fixed schema-1 fixture in `tests/core/storage/test_settings.py` represents
+the encoders shipped in v1.0.0 and v1.0.1. Keep it independent of the current
+encoder and extend coverage with a fixed fixture for each new schema.
+`_RELEASE_1_FIELDS` is the frozen set of fields written by those releases; do
+not add later fields to it. Within the top level and the existing sensor, rule,
+SMTP and shredding sections, `_add_release_defaults` supplies current encoded
+defaults for missing later fields, without modifying the authenticated source.
+Existing fields keep their existing validation and compatibility defaults.
+Each new field still needs an encoder, typed decoder and validation; test both
+missing and invalid values, an existing explicit value, and encrypted save and
+reload. Keep defaults safe for existing users and preserve protection and
+consent semantics; never infer a device approval, switch or destructive action
+from missing data. If a new default would change existing behavior, explicitly
+implement and test a different upgrade value rather than changing behavior
+silently. Changes to required fields, identities, other nested structures or
+meanings require deliberate migration; the decoder cannot infer them.
+
+For incompatible changes, introduce a new schema version and explicit,
+validated migration from each supported previous version. Authenticate the
+existing ciphertext and anchor before decoding or migration, retain the
+existing write and failure guarantees, and never replace unreadable data with
+defaults. Test upgrades from every supported release schema, including an
+encrypted reload after an ordinary edit, approval and revocation behavior,
+invalid inputs, interrupted writes and unsupported newer versions. A new
+application release by itself does not change the schema version. Do not rely on
+older versions preserving unfamiliar fields inside `Redesign` on downgrade;
+block incompatible versions rather than silently losing settings.
+
 `presentation/app/session.py` owns the protection model, one shared preference
 writer, observation, notifications, mail, camera and countdown audio. The window
 keeps a model reference for rendering and commands, not a second owner. It binds

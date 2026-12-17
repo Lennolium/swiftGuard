@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import logging
@@ -25,11 +25,12 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QCheckBox, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from core.config import application_log_directory
 from core.platform import _production_identity
 from core.platform.autostart import _retire
+from presentation.components.controls import CheckOption
 from presentation.i18n import QT_TRANSLATE_NOOP, bind
 
 if TYPE_CHECKING:
@@ -344,17 +345,15 @@ class MaintenanceController(QObject):
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
         )
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        checkbox: QCheckBox | None = None
+        checkbox: CheckOption | None = None
         if operation is MaintenanceOperation.UNINSTALL:
-            checkbox = QCheckBox(dialog)
-            bind(
-                checkbox,
-                "text",
+            checkbox = CheckOption(
                 QT_TRANSLATE_NOOP(
                     "swiftGuard",
                     "Also delete my settings, history, logs "
                     "and Keychain items",
                 ),
+                self.window,
             )
             checkbox.setChecked(False)
             dialog.setCheckBox(checkbox)

@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 
@@ -341,6 +341,21 @@ def device_representatives(window: SwiftGuardWindow) -> dict[str, Device]:
         ) > (previous.connected, previous.name in window.device_rows):
             groups[key] = device
     return {device.name: device for device in groups.values()}
+
+
+def connected_device_count(window: SwiftGuardWindow) -> int:
+    """
+    Count connected presentation rows independently of search filters.
+
+    :param window: Controller with authoritative observed inventory.
+    :type window: SwiftGuardWindow
+    :return: Number of connected device representatives.
+    :rtype: int
+    """
+
+    return sum(
+        device.connected for device in device_representatives(window).values()
+    )
 
 
 def restore_remembered_devices(window: SwiftGuardWindow) -> None:

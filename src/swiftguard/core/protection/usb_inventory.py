@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import plistlib
@@ -151,7 +151,15 @@ def usb_devices(
             location = text(node, "location_id", required=False)
             serial = text(node, "serial_num", required=False)
             name = text(node, "_name", required=False) or "USB device"
-            identity = f"{name} · {vendor}:{product}:{serial}:{location}"
+            location_match = re.fullmatch(
+                r"(0x[0-9a-fA-F]{1,8})\s*/\s*\d+", location
+            )
+            instance_location = (
+                location_match.group(1) if location_match else location
+            )
+            identity = (
+                f"{name} · {vendor}:{product}:{serial}:{instance_location}"
+            )
             if identity in found and location:
                 raise ValueError("Duplicate USB identity in snapshot")
             base_identity = identity

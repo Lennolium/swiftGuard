@@ -9,9 +9,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import tempfile
@@ -20,7 +20,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from PySide6.QtCore import QByteArray, QProcess
+from PySide6.QtCore import QByteArray, QPoint, QProcess, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox
 
 from core.platform.helper import HelperHealth
@@ -313,10 +314,50 @@ class MaintenanceTests(unittest.TestCase):
             self.window.about_uninstall.click()
             dialog = self.controller.dialog
             assert dialog is not None
-            dialog.checkBox().setChecked(True)
+            self.app.processEvents()
+            checkbox = dialog.checkBox()
+            assert checkbox is not None
+            unchecked = checkbox.grab().toImage()
+            QTest.mouseClick(
+                checkbox,
+                Qt.MouseButton.LeftButton,
+                pos=QPoint(9, checkbox.height() // 2),
+            )
+            self.assertTrue(checkbox.isChecked())
+            self.app.processEvents()
+            self.assertNotEqual(unchecked, checkbox.grab().toImage())
             dialog.done(QMessageBox.StandardButton.Ok)
             start.assert_called_once_with(
                 maintenance.MaintenanceOperation.UNINSTALL, True
+            )
+
+    def test_uninstall_checkbox_keyboard_and_unchecked_confirmation(
+        self,
+    ) -> None:
+        """
+        Allow keyboard selection and preserve explicit opt-in semantics.
+
+        :return: None.
+        :rtype: None
+        """
+
+        with (
+            patch.object(maintenance, "available", return_value=True),
+            patch.object(self.controller, "start") as start,
+        ):
+            self.window.about_uninstall.click()
+            dialog = self.controller.dialog
+            assert dialog is not None
+            checkbox = dialog.checkBox()
+            assert checkbox is not None
+            checkbox.setFocus()
+            QTest.keyClick(checkbox, Qt.Key.Key_Space)
+            self.assertTrue(checkbox.isChecked())
+            QTest.keyClick(checkbox, Qt.Key.Key_Space)
+            self.assertFalse(checkbox.isChecked())
+            dialog.done(QMessageBox.StandardButton.Ok)
+            start.assert_called_once_with(
+                maintenance.MaintenanceOperation.UNINSTALL, False
             )
 
     def test_stop_requires_confirmation_and_has_no_delete_option(

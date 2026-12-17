@@ -242,6 +242,19 @@ The runner is ephemeral, but GitHub Secrets are not an HSM and do not provide
 the same isolation as keeping the keys offline. Do not configure production
 secrets until the workflow and runner trust have been reviewed.
 
+Before preparing a release, run **Prepare community acknowledgements** from
+`main`. It reads paginated GitHub contributors, issues, pull requests,
+reviews, discussions, comments and discussion replies. Human GitHub accounts
+are added to the Community section without removing existing entries; the
+project owner and bot accounts are excluded. Deleted accounts cannot be
+attributed. The workflow opens a pull request for review and does not merge
+it automatically. Review and merge it before preparing the release; if no
+names are new, no pull request is created. API failures stop the workflow
+without changing the document. The existing `BADGE_UPDATE_TOKEN` secret must
+be able to push a branch and create a pull request, and the workflow's
+`GITHUB_TOKEN` must be able to read discussions. This workflow must not be
+run concurrently with an active release preparation.
+
 Prepare a release on a clean local branch first. Allocate the version/build
 once with `prepare_metadata`, commit its changes and a dated changelog section
 of the form `## [1.2.3] - YYYY-MM-DD`, and merge the reviewed commit to
@@ -540,7 +553,7 @@ build/test crates, and are kept under `ThirdParty/Notices/rust`.
 Verify source and build instructions permit recipients to rebuild,
 re-sign and install modified versions without distributing private keys.
 The builder warns about the outstanding review; it does not certify
-compliance. See `ACKNOWLEDGEMENTS.md` for the inspected draft inventory.
+compliance. See `ACKNOWLEDGEMENTS.md` for the inspected release inventory.
 
 The builder excludes both the unused PDF image plugin and its native QtPdf
 library by their Nuitka DLL destination paths. Excluding the plugin alone

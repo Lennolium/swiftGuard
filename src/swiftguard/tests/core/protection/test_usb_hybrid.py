@@ -9,15 +9,16 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 import ctypes
 import plistlib
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -766,6 +767,54 @@ class USBHybridTests(unittest.TestCase):
         self.assertEqual(self.uncertain.count(), 0)
         self.assertFalse(model.alarm)
         self.assertIn(usb_devices(moved)[0].name, model.trusted)
+
+    def test_legacy_numbered_policy_survives_profiler_renumbering(
+        self,
+    ) -> None:
+        for policy in ("approval", "dead_man_switch"):
+            with (
+                self.subTest(policy=policy),
+                tempfile.TemporaryDirectory() as path,
+            ):
+                store = ConfigurationStore(
+                    Path(path) / "settings.json", MemoryPasswords()
+                )
+                device = usb_devices(snapshot())[0]
+                legacy = replace(device, name=device.name + " / 1")
+                if policy == "approval":
+                    store.update(approval=(legacy, True))
+                else:
+                    store.update(dead_man_switch=(legacy, True))
+                model = ProtectionModel(
+                    configuration_store=store, unified_reactions=True
+                )
+                try:
+                    model.armed = False
+                    model.enable_usb_observation()
+                    model.apply_usb_snapshot((device,))
+                    selected = (
+                        model.trusted
+                        if policy == "approval"
+                        else model.dead_man_switches
+                    )
+                    self.assertIn(device.name, selected)
+                    before = len(model.events)
+                    renumbered = usb_devices(
+                        snapshot().replace(
+                            b"0x00100000 / 1", b"0x00100000 / 2"
+                        )
+                    )[0]
+                    model.apply_usb_snapshot((renumbered,))
+                    self.assertIn(device.name, selected)
+                    self.assertEqual(len(model.events), before)
+                    model.apply_usb_snapshot(())
+                    if policy == "dead_man_switch":
+                        self.assertEqual(
+                            model.events[-1].title,
+                            "Dead-man switch disconnected",
+                        )
+                finally:
+                    model.close()
 
     def test_uncertain_signal_uses_normal_alarm_path(self) -> None:
         """

@@ -10,9 +10,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QLabel,
+    QPushButton,
     QSizePolicy,
     QTextBrowser,
     QVBoxLayout,
@@ -412,9 +413,10 @@ def build_about(window: SwiftGuardWindow) -> None:
         QT_TRANSLATE_NOOP("swiftGuard", "Open your email client for help"),
     )
     links.addWidget(support, 1)
+    acknowledgements: QPushButton
     acknowledgements = action(
         QT_TRANSLATE_NOOP("swiftGuard", "Licenses"),
-        lambda: window.reveal_box("acknowledgements"),
+        lambda: open_acknowledgements(window, acknowledgements),
         "license",
     )
     acknowledgements.setObjectName("aboutAcknowledgements")
@@ -451,6 +453,9 @@ def build_about(window: SwiftGuardWindow) -> None:
     window.acknowledgements_text.setObjectName("acknowledgementsText")
     window.acknowledgements_text.setOpenLinks(False)
     window.acknowledgements_text.setOpenExternalLinks(False)
+    window.acknowledgements_text.anchorClicked.connect(
+        lambda url: open_acknowledgements_link(window, url)
+    )
     bind(
         window.acknowledgements_text,
         "accessibleName",
@@ -499,6 +504,42 @@ def build_about(window: SwiftGuardWindow) -> None:
     license_box.body.addWidget(window.license_text, 1)
 
 
+def open_acknowledgements(
+    window: SwiftGuardWindow, button: QPushButton
+) -> None:
+    button.clearFocus()
+    window.reveal_box("acknowledgements")
+
+
+def open_acknowledgements_link(window: SwiftGuardWindow, url: QUrl) -> None:
+    if url.toString() == "LICENSE":
+        window.reveal_box("license")
+        return
+    if (
+        not url.isValid()
+        or url.isRelative()
+        or url.scheme().lower() != "https"
+        or not url.host()
+        or url.userInfo()
+        or url.port() not in (-1, 443)
+    ):
+        logging.getLogger(__name__).warning("Blocked unsafe license link")
+        about_link_failed(window)
+        return
+    open_about_link(window, url.toString())
+
+
+def about_link_failed(window: SwiftGuardWindow) -> None:
+    window.set_notification(
+        QT_TRANSLATE_NOOP(
+            "swiftGuard",
+            "Could not open the link. Check your default browser "
+            "or email application.",
+        ),
+        "about",
+    )
+
+
 def open_about_link(window: SwiftGuardWindow, url: str) -> None:
     """
     Open an explicit project/support destination and surface failure.
@@ -513,11 +554,4 @@ def open_about_link(window: SwiftGuardWindow, url: str) -> None:
 
     if not QDesktopServices.openUrl(QUrl(url)):
         logging.getLogger(__name__).error("Could not open About destination")
-        window.set_notification(
-            QT_TRANSLATE_NOOP(
-                "swiftGuard",
-                "Could not open the link. Check your default browser "
-                "or email application.",
-            ),
-            "about",
-        )
+        about_link_failed(window)

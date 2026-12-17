@@ -14,9 +14,9 @@ from __future__ import annotations
 __author__ = "Lennart Haack"
 __email__ = "swiftguard@lennolium.dev"
 __license__ = "GNU GPLv3"
-__version__ = "1.0.1"
-__build__ = "2026.42"
-__date__ = "2026-12-16"
+__version__ = "1.0.2"
+__build__ = "2026.43"
+__date__ = "2026-12-17"
 __status__ = "Development"
 
 # Imports.
@@ -204,8 +204,11 @@ def interface_text(value: str) -> str:
     value = re.sub(
         r"( · )(?:0x)?([0-9a-fA-F]+|apple_vendor_id):"
         r"(?:0x)?([0-9a-fA-F]+):(.*?):"
-        r"(?:0x)?([0-9a-fA-F]+)(?: / \d+)?(?= · |\n|$)",
-        r"\1\2:\3:\4",
+        r"(?:(?:0x)?[0-9a-fA-F]+(?: / \d+)?)?(?= · |\n|$)",
+        lambda match: (
+            f"{match[1]}{match[2]}:{match[3]}"
+            f"{':' + match[4] if match[4] else ''}"
+        ),
         value,
     )
     return display(value)
