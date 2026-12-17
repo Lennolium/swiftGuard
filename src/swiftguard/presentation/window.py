@@ -206,6 +206,8 @@ class SwiftGuardWindow(Box):
     dead_man_controls: dict[str, FeedbackButton]
     forget_devices: FeedbackButton
     devices_empty: QLabel
+    response_content: QWidget
+    response_layout_timer: QTimer
     rule_action: DesignComboBox
     rule_email: CheckOption
     email_settings: FeedbackButton
@@ -2045,9 +2047,7 @@ class SwiftGuardWindow(Box):
                         )
                 height = min(
                     preferred_height
-                    if key in ("about", "sensors")
-                    else max(440, preferred_height)
-                    if key == "responses"
+                    if key in ("about", "sensors", "responses")
                     else 500
                     if key in ("events", "devices")
                     else 440,
@@ -2194,6 +2194,13 @@ class SwiftGuardWindow(Box):
         :rtype: bool
         """
 
+        if (
+            hasattr(self, "response_content")
+            and watched is self.response_content
+            and event.type() == QEvent.Type.LayoutRequest
+            and self.boxes["responses"].isVisible()
+        ):
+            self.response_layout_timer.start(0)
         if hasattr(self, "preferences") and not getattr(
             self, "_resources_closed", False
         ):

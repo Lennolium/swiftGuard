@@ -4045,6 +4045,56 @@ class SwiftGuardWindowTests(unittest.TestCase):
             area.contains(clamp_rect(QRect(-800, -200, 700, 500), area))
         )
 
+    def test_responses_resize_with_visible_options(self) -> None:
+        """
+        Resize for option changes without showing a scrollbar.
+
+        :return: None.
+        :rtype: None
+        """
+
+        s = self.controller
+        with patch.object(s, "screen") as screen:
+            screen.return_value.availableGeometry.return_value = QRect(
+                0, 0, 1440, 1200
+            )
+            s.move(50, 50)
+            s.rule_email.setChecked(False)
+            s.countdown_sound.setChecked(False)
+            s.reveal_box("responses")
+            box = s.boxes["responses"]
+            scroll = box.findChild(QScrollArea)
+            self.assertIsNotNone(scroll)
+            assert scroll is not None
+            heights = {}
+            initial_height = None
+            for email, sound in (
+                (False, False),
+                (True, False),
+                (True, True),
+                (False, True),
+                (False, False),
+            ):
+                s.rule_email.setChecked(email)
+                s.countdown_sound.setChecked(sound)
+                for _ in range(5):
+                    self.app.processEvents()
+                    self.assertEqual(
+                        scroll.verticalScrollBarPolicy(),
+                        Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
+                    )
+                    self.assertFalse(scroll.verticalScrollBar().isVisible())
+                QTest.qWait(20)
+                self.assertEqual(scroll.verticalScrollBar().maximum(), 0)
+                if initial_height is None:
+                    initial_height = box.height()
+                heights[email, sound] = box.height()
+            self.assertEqual(box.height(), initial_height)
+            self.assertGreater(heights[True, False], heights[False, False])
+            self.assertGreater(heights[False, True], heights[False, False])
+            self.assertGreaterEqual(heights[True, True], heights[True, False])
+            self.assertLess(heights[False, False], 440)
+
     def test_responses_fit_content_and_scroll_on_small_screens(self) -> None:
         """
         Fit response controls and retain scrolling on small screens.
@@ -4094,8 +4144,32 @@ class SwiftGuardWindowTests(unittest.TestCase):
             )
             scrollbar = scroll.verticalScrollBar()
             self.assertGreater(scrollbar.maximum(), 0)
-            scrollbar.setValue(scrollbar.maximum())
-            self.assertEqual(scrollbar.value(), scrollbar.maximum())
+            self.assertFalse(scrollbar.isVisible())
+            wheel = QWheelEvent(
+                QPointF(30, 30),
+                QPointF(30, 30),
+                QPoint(),
+                QPoint(0, -120),
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+                Qt.ScrollPhase.NoScrollPhase,
+                False,
+            )
+            QApplication.sendEvent(scroll.viewport(), wheel)
+            self.assertGreater(scrollbar.value(), 0)
+            scrollbar.setValue(0)
+            s.rule_action.setFocus()
+            for _ in range(12):
+                if s.shred_settings.hasFocus():
+                    break
+                QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Tab)
+            self.assertTrue(s.shred_settings.hasFocus())
+            self.assertGreater(scrollbar.value(), 0)
+            target = QRect(
+                s.shred_settings.mapTo(scroll.viewport(), QPoint()),
+                s.shred_settings.size(),
+            )
+            self.assertTrue(scroll.viewport().rect().contains(target))
 
     def test_dismiss_preserves_live_settings_countdown_and_reopens_compact(
         self,
