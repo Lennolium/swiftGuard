@@ -116,6 +116,8 @@ class CIBadgeTests(unittest.TestCase):
         8,996 of 10,000 lines is 89.96 percent, which the badge
         displays as 90.0; it must not show that number in yellow.
         The same applies at the 75 percent boundary.
+
+        :return: None.
         """
 
         for covered, expected in (
