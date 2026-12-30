@@ -141,10 +141,16 @@ def _coverage(
     ):
         raise ValueError("Invalid coverage totals")
     value = (python_covered + rust_covered) / total * 100
+    percent = f"{value:.1f}"
+    displayed = float(percent)
     color = (
-        "brightgreen" if value >= 90 else "yellow" if value >= 75 else "red"
+        "brightgreen"
+        if displayed >= 90
+        else "yellow"
+        if displayed >= 75
+        else "red"
     )
-    return f"{value:.1f}", color
+    return percent, color
 
 
 def _scan_counts(scan_report: Path) -> dict[str, int]:

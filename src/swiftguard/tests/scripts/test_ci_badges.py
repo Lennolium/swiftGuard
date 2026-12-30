@@ -109,6 +109,49 @@ class CIBadgeTests(unittest.TestCase):
         self.assertFalse(self.refresh("456"))
         self.assertEqual(self.readme.read_text(), text)
 
+    def test_coverage_color_matches_displayed_percentage(self) -> None:
+        """
+        Color the badge by the rounded percentage it displays.
+
+        8,996 of 10,000 lines is 89.96 percent, which the badge
+        displays as 90.0; it must not show that number in yellow.
+        The same applies at the 75 percent boundary.
+        """
+
+        for covered, expected in (
+            (8596, "Coverage-90.0%25-brightgreen"),
+            (7096, "Coverage-75.0%25-yellow"),
+        ):
+            with self.subTest(expected=expected):
+                self.python.write_text(
+                    json.dumps(
+                        {
+                            "totals": {
+                                "covered_lines": covered,
+                                "num_statements": 9500,
+                            }
+                        }
+                    )
+                )
+                self.rust.write_text(
+                    json.dumps(
+                        {
+                            "data": [
+                                {
+                                    "totals": {
+                                        "lines": {
+                                            "covered": 400,
+                                            "count": 500,
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    )
+                )
+                self.assertTrue(self.refresh())
+                self.assertIn(expected, self.readme.read_text())
+
     def test_incomplete_or_invalid_reports_are_rejected(self) -> None:
         """
         Reject invalid results without changing the README.
