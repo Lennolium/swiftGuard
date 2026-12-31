@@ -118,6 +118,7 @@ class CIBadgeTests(unittest.TestCase):
         The same applies at the 75 percent boundary.
 
         :return: None.
+        :rtype: None
         """
 
         for covered, expected in (
