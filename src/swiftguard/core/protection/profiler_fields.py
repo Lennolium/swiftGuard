@@ -59,5 +59,5 @@ def identifier(
     """
 
     value = text(record, key, required=False)
-    match = re.search(r"0x([0-9a-fA-F]{4})", value)
+    match = re.search(r"(?<![0-9A-Za-z_])0[xX]([0-9a-fA-F]{4})(?![0-9A-Za-z])", value)
     return match[1].lower() if match else value
